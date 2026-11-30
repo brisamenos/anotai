@@ -4251,10 +4251,24 @@ function linkCardapioTenant(tid) {
   // continua usando /l/<slug> só internamente) — uma vez que o cliente
   // clica em "Instalar", o app passa a usar o endereço do manifesto, não
   // o link original que ele recebeu.
+  // Link curto: https://dominio/<slug>. Os links antigos (index.html?slug=)
+  // continuam abrindo normalmente. Slug com caractere diferente, ou igual a
+  // um nome usado pelo sistema, segue no formato antigo.
+  if (_slugServeLinkCurto(slug)) return `${base}/${slug}`
   const param = slug
     ? `slug=${encodeURIComponent(slug)}`
     : `tenant=${encodeURIComponent(tid || '')}`
   return `${base}/index.html?${param}`
+}
+
+// Nomes que não podem virar link curto de loja (são páginas/rotas do sistema)
+const _SLUG_RESERVADO = new Set(['admin', 'gestor', 'login', 'api', 'app', 'garcom', 'entregador', 'cozinha', 'kds', 'tv', 'app-tv',
+  'totem', 'site', 'l', 'c', 'cardapio', 'uploads', 'webhook', 'sse', 'mobile', 'outdoor', 'index', 'estimafood', 'indicador',
+  'vissetv', 'marca-vissetv', 'bf-assets', 'node_modules', 'data', 'favicon', 'manifest', 'robots', 'sitemap', '_global', 'system'])
+function _slugServeLinkCurto(slug) {
+  const s = String(slug || '')
+  return /^[A-Za-z0-9][A-Za-z0-9_-]{1,79}$/.test(s) && !_SLUG_RESERVADO.has(s.toLowerCase()) &&
+    !fs.existsSync(path.join(__dirname, s))
 }
 
 function aplicarLinkCardapioMensagem(text, linkCardapio) {
@@ -4266,8 +4280,10 @@ function aplicarLinkCardapioMensagem(text, linkCardapio) {
   } catch {}
   for (const host of hosts) {
     const esc = host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    out = out.replace(new RegExp(`https?://${esc}(?:/(?:index\\.html)?)?(?:\\?(?:slug|tenant)=[A-Za-z0-9._~-]+)?`, 'gi'), linkCardapio)
-    out = out.replace(new RegExp(`(^|[^/])\\b${esc}(?:/(?:index\\.html)?)?(?:\\?(?:slug|tenant)=[A-Za-z0-9._~-]+)?`, 'gi'), (_, prefix) => `${prefix}${linkCardapio}`)
+    // (?![...]) no fim: não mexe num link que continua com um caminho (ex.: o
+    // link curto https://dominio/<slug>), senão ele ficava com o slug repetido.
+    out = out.replace(new RegExp(`https?://${esc}(?:/(?:index\\.html)?)?(?:\\?(?:slug|tenant)=[A-Za-z0-9._~-]+)?(?![A-Za-z0-9._~%/-])`, 'gi'), linkCardapio)
+    out = out.replace(new RegExp(`(^|[^/])\\b${esc}(?:/(?:index\\.html)?)?(?:\\?(?:slug|tenant)=[A-Za-z0-9._~-]+)?(?![A-Za-z0-9._~%/-])`, 'gi'), (_, prefix) => `${prefix}${linkCardapio}`)
   }
   return out
 }
@@ -10297,7 +10313,7 @@ const server = http.createServer(async (req,res) => {
     res.end(JSON.stringify(manifest))
     return
   }
-  if(req.method==='GET'&&upath==='/api/tenant-slug'){const tid=req.headers['x-tenant-id']||params.get('tenant_id')||'';if(!tid){send(res,400,{error:'x-tenant-id obrigatório'});return};const row=db.prepare('SELECT slug FROM tenants WHERE id=?').get(tid);send(res,200,{slug:row?.slug||''});return}
+  if(req.method==='GET'&&upath==='/api/tenant-slug'){const tid=req.headers['x-tenant-id']||params.get('tenant_id')||'';if(!tid){send(res,400,{error:'x-tenant-id obrigatório'});return};const row=db.prepare('SELECT slug FROM tenants WHERE id=?').get(tid);send(res,200,{slug:row?.slug||'',link:row?linkCardapioTenant(tid):''});return}
   if(req.method==='GET'&&upath==='/api/tenant-info-gestor'){const tid=req.headers['x-tenant-id']||params.get('tenant_id')||'';if(!tid){send(res,400,{error:'x-tenant-id obrigatório'});return};const row=db.prepare('SELECT id,nome,slug,plano,ativo,expires_at,valor_mensalidade,valor_mensalidade_expira_em FROM tenants WHERE id=?').get(tid);if(!row){send(res,404,{error:'Tenant não encontrado'});return};const cfg=db.prepare('SELECT store_name FROM store_config WHERE tenant_id=?').get(tid);send(res,200,{...row,store_name:cfg?.store_name||row.nome||''});return}
 
   // ── Histórico de pedidos (busca com filtros) ──
@@ -10967,8 +10983,11 @@ const server = http.createServer(async (req,res) => {
   }
 
   const _lPathMatch = upath.match(/^\/l\/([^/]+)\/?$/)
-  if (req.method === 'GET' && (upath === '/' || upath === '/index.html' || _lPathMatch)) {
-    const slugQ = _lPathMatch ? decodeURIComponent(_lPathMatch[1]) : (params.get('slug') || '')
+  // Link curto da loja: /<slug>
+  const _curtoMatch = !_lPathMatch && req.method === 'GET' ? upath.match(/^\/([A-Za-z0-9][A-Za-z0-9_-]{1,79})\/?$/) : null
+  const _slugCurto = _curtoMatch && _slugServeLinkCurto(_curtoMatch[1]) ? _curtoMatch[1] : ''
+  if (req.method === 'GET' && (upath === '/' || upath === '/index.html' || _lPathMatch || _slugCurto)) {
+    const slugQ = _lPathMatch ? decodeURIComponent(_lPathMatch[1]) : (_slugCurto || params.get('slug') || '')
     const tenantQ = params.get('tenant') || ''
     let t = null
     if (slugQ) t = db.prepare('SELECT id,nome,slug,segmento FROM tenants WHERE slug=? AND ativo=1').get(slugQ)
@@ -11010,6 +11029,12 @@ const server = http.createServer(async (req,res) => {
           `<meta name="twitter:description" content="${descricao}">`,
           `<meta name="twitter:image" content="${ogImg}">`
         ].join('\n'))
+        // Link curto: o cardápio (lado do navegador) lê a loja pelo ?slug=.
+        // Troca o endereço na barra antes de qualquer script rodar.
+        if (_slugCurto) {
+          const destino = JSON.stringify('/index.html?slug=' + encodeURIComponent(t.slug))
+          html = html.replace('<head>', `<head><script>try{history.replaceState(null,'',${destino}+(location.search?'&'+location.search.slice(1):'')+location.hash)}catch(e){location.replace(${destino})}</script>`)
+        }
         res.setHeader('Content-Type', 'text/html; charset=utf-8')
         res.setHeader('Cache-Control', 'no-cache')
         res.writeHead(200)

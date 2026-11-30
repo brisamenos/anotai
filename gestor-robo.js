@@ -554,7 +554,7 @@ async function _evoCardapioLinkAtual() {
   let slug = '';
   try {
     const res = await fetch('/api/tenant-slug', { headers: { 'Content-Type': 'application/json', 'x-tenant-id': tid } }).catch(()=>null);
-    if (res?.ok) slug = (await res.json().catch(()=>({}))).slug || '';
+    if (res?.ok) { const _d = await res.json().catch(()=>({})); slug = _d.slug || ''; if (_d.link) { _evoCardapioLinkCache = _d.link; return _d.link; } }
   } catch(e) {}
   _evoCardapioLinkCache = slug
     ? `${window.location.origin}/index.html?slug=${encodeURIComponent(slug)}`
@@ -571,8 +571,8 @@ function _evoAplicarLinkCardapio(text, linkCardapio) {
   } catch(e) {}
   hosts.forEach(host => {
     const esc = host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    out = out.replace(new RegExp(`https?://${esc}(?:/(?:index\\.html)?)?(?:\\?(?:slug|tenant)=[A-Za-z0-9._~-]+)?`, 'gi'), linkCardapio);
-    out = out.replace(new RegExp(`(^|[^/])\\b${esc}(?:/(?:index\\.html)?)?(?:\\?(?:slug|tenant)=[A-Za-z0-9._~-]+)?`, 'gi'), (_, prefix) => `${prefix}${linkCardapio}`);
+    out = out.replace(new RegExp(`https?://${esc}(?:/(?:index\\.html)?)?(?:\\?(?:slug|tenant)=[A-Za-z0-9._~-]+)?(?![A-Za-z0-9._~%/-])`, 'gi'), linkCardapio);
+    out = out.replace(new RegExp(`(^|[^/])\\b${esc}(?:/(?:index\\.html)?)?(?:\\?(?:slug|tenant)=[A-Za-z0-9._~-]+)?(?![A-Za-z0-9._~%/-])`, 'gi'), (_, prefix) => `${prefix}${linkCardapio}`);
   });
   return out;
 }
@@ -1914,12 +1914,13 @@ function _evoSetStatus(type,txt) {
 async function topnavCopiarCardapio(btn) {
   try {
     const tid = _sessao?.tenant_id || '';
-    let slug = '';
+    let slug = '', _linkCurto = '';
     try {
       const _slugRes2 = await fetch('/api/tenant-slug', { headers: { 'Content-Type': 'application/json', 'x-tenant-id': tid } }).catch(()=>null);
-      slug = (_slugRes2?.ok ? (await _slugRes2.json().catch(()=>({}))).slug : '') || '';
+      const _d2 = _slugRes2?.ok ? await _slugRes2.json().catch(()=>({})) : {};
+      slug = _d2.slug || ''; _linkCurto = _d2.link || '';
     } catch(e) {}
-    const url = slug
+    const url = _linkCurto || slug
       ? `${window.location.origin}/index.html?slug=${encodeURIComponent(slug)}`
       : `${window.location.origin}/index.html?tenant=${encodeURIComponent(tid)}`;
     await navigator.clipboard.writeText(url);
@@ -2256,13 +2257,13 @@ async function cpMontarLink() {
   const tid  = _sessao?.tenant_id || '';
   const base = window.location.origin;
 
-  let slug = '';
+  let slug = '', _linkCurto3 = '';
   try {
     const _slugRes3 = await fetch('/api/tenant-slug', { headers: { 'Content-Type': 'application/json', 'x-tenant-id': tid } }).catch(()=>null);
-    if (_slugRes3?.ok) { slug = (await _slugRes3.json().catch(()=>({}))).slug || ''; }
+    if (_slugRes3?.ok) { const _d3 = await _slugRes3.json().catch(()=>({})); slug = _d3.slug || ''; _linkCurto3 = _d3.link || ''; }
   } catch(e) {}
 
-  const urlCardapio = slug
+  const urlCardapio = _linkCurto3 || slug
     ? `${base}/index.html?slug=${encodeURIComponent(slug)}`
     : `${base}/index.html?tenant=${encodeURIComponent(tid)}`;
 
