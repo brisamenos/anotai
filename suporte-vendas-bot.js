@@ -96,10 +96,30 @@ function phoneVariants(n) {
 // isso so tinha o telefone puro, que a WuzAPI as vezes recusa nesse caso).
 const _resolved = new Map()
 
+// Antes de enviar, descobre se o número está no WhatsApp com ou sem o 9.
+// Mandar para a forma errada não dá erro: aparece como enviada e não chega.
+async function destinoWuz(token, to) {
+  const known = _resolved.get(to)
+  if (known && Date.now() - known.at < (known.ttl || 24 * 3600 * 1000)) return known.to
+  const variantes = phoneVariants(to)
+  if (variantes.length < 2) return null
+  try {
+    const users = await wuzapi.checkUsers(token, variantes, 8000)
+    const found = users.find(u => (u.IsInWhatsapp || u.isInWhatsapp) && (u.JID || u.jid))
+    if (found) {
+      const r = String(found.JID || found.jid).split('@')[0].split(':')[0]
+      _resolved.set(to, { to: r, at: Date.now() })
+      return r
+    }
+    _resolved.set(to, { to, at: Date.now(), ttl: 3600 * 1000 })
+  } catch (e) { /* consulta falhou: envia como veio */ }
+  return null
+}
+
 async function wuzSend(phone, fn) {
   const token = wuzToken()
   const to = num55(phone)
-  const cached = altLid.get(to) || _resolved.get(to)?.to
+  const cached = altLid.get(to) || await destinoWuz(token, to)
   try {
     return await fn(token, cached || to)
   } catch (err) {

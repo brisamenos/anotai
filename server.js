@@ -4483,10 +4483,11 @@ async function sendWACarousel(phone, inst, opts) {
   }
 }
 
-// Mensagem com o link do cardápio (loja na WuzAPI): sai como card com a
-// imagem da loja no topo, o texto e o botão "Abrir cardápio" embaixo.
-// Se a WuzAPI recusar o botão, manda o texto normal com o link (que ainda
-// chega com a prévia do site). Desliga com WA_BOTAO_CARDAPIO=0.
+// Mensagem com o link do cardápio. PADRÃO: texto normal com o link.
+// O card com botão "Cardápio completo" ficou DESLIGADO: em vários celulares o
+// WhatsApp descartava a mensagem em silêncio (a WuzAPI dizia "enviado", o
+// cliente não recebia nada, nem a saudação, que ia dentro do card).
+// Para voltar a usar o botão: variável de ambiente WA_BOTAO_CARDAPIO=1.
 //
 // Mensagem com botão é instável no WhatsApp (não é a API oficial): às vezes a
 // WuzAPI diz "enviado" e o aparelho do cliente não mostra nada. Por isso:
@@ -4500,7 +4501,7 @@ async function sendWALinkCardapio(phone, inst, tenantId, texto, link, delayMs, e
   const ultimoBotao = _cardapioComBotao.get(chaveBotao)
   const jaFoiComBotao = !!ultimoBotao && Date.now() - ultimoBotao < CARDAPIO_BOTAO_JANELA
   if (_cardapioComBotao.size > 5000) { const lim = Date.now() - CARDAPIO_BOTAO_JANELA; for (const [k, t] of _cardapioComBotao) if (t < lim) _cardapioComBotao.delete(k) }
-  const usaBotao = process.env.WA_BOTAO_CARDAPIO !== '0' && link && String(texto || '').includes(link) &&
+  const usaBotao = process.env.WA_BOTAO_CARDAPIO === '1' && link && String(texto || '').includes(link) &&
     typeof inst === 'string' && inst.startsWith(WUZAPI_SENTINEL) && !jaFoiComBotao
   if (jaFoiComBotao && link && String(texto || '').includes(link)) log('ℹ️', `Cardápio de novo para ${phone}: agora vai o link em texto (o botão pode não ter aparecido no aparelho do cliente)`)
   if (usaBotao) {

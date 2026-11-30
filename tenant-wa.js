@@ -129,13 +129,39 @@ function phoneVariants(n) {
 }
 const _resolved = new Map();
 
+// Descobre, ANTES de enviar, como o número está registrado no WhatsApp (com ou
+// sem o 9). Mandar para a forma errada não dá erro: a mensagem aparece como
+// enviada, mas não chega a ninguém. Muitos números antigos do Nordeste (ex: DDD
+// 88) estão no WhatsApp sem o 9, enquanto o cadastro do cliente tem o 9.
+// A resposta fica guardada 24 h por número, então só a 1ª mensagem consulta.
+const _UM_DIA = 24 * 3600 * 1000;
+async function destino(tenantId, token, digits) {
+  const k = `${tenantId}:${digits}`;
+  const known = _resolved.get(k);
+  if (known && Date.now() - known.at < (known.ttl || _UM_DIA)) return known.to;
+  const variantes = phoneVariants(digits);
+  if (variantes.length < 2) return digits; // fixo, outro país etc.: não tem dúvida
+  try {
+    const users = await wuzapi.checkUsers(token, variantes, 8000);
+    const found = users.find(u => (u.IsInWhatsapp || u.isInWhatsapp) && (u.JID || u.jid));
+    if (found) {
+      const to = String(found.JID || found.jid).split('@')[0].split(':')[0];
+      _resolved.set(k, { to, at: Date.now() });
+      if (_resolved.size > 20000) _resolved.clear();
+      return to;
+    }
+    // Nenhuma das formas está no WhatsApp: tenta como veio e só pergunta de novo em 1 h
+    _resolved.set(k, { to: digits, at: Date.now(), ttl: 3600 * 1000 });
+  } catch (e) { /* consulta falhou: envia como veio, sem guardar */ }
+  return digits;
+}
+
 async function sendText(tenantId, phone, text) {
   const cfg = getConfig(tenantId);
   if (!cfg.wuzapi_token) throw new Error('WhatsApp (WuzAPI) não conectado para esta loja');
   const n = String(phone || '').replace(/\D/g, '');
   const digits = n.startsWith('55') ? n : `55${n}`;
-  const known = _resolved.get(`${tenantId}:${digits}`);
-  const first = known && Date.now() - known.at < 24 * 3600 * 1000 ? known.to : digits;
+  const first = await destino(tenantId, cfg.wuzapi_token, digits);
   try {
     return await wuzapi.sendText(cfg.wuzapi_token, first, text);
   } catch (err) {
@@ -144,6 +170,7 @@ async function sendText(tenantId, phone, text) {
     const found = users.find(u => u.IsInWhatsapp || u.isInWhatsapp);
     if (!found) throw err;
     const to = String(found.JID || found.jid || found.Query).split('@')[0];
+    if (to === first) throw err;
     _resolved.set(`${tenantId}:${digits}`, { to, at: Date.now() });
     return wuzapi.sendText(cfg.wuzapi_token, to, text);
   }
@@ -161,8 +188,7 @@ async function sendImage(tenantId, phone, imageBase64, caption) {
   if (!cfg.wuzapi_token) throw new Error('WhatsApp (WuzAPI) não conectado para esta loja');
   const n = String(phone || '').replace(/\D/g, '');
   const digits = n.startsWith('55') ? n : `55${n}`;
-  const known = _resolved.get(`${tenantId}:${digits}`);
-  const first = known && Date.now() - known.at < 24 * 3600 * 1000 ? known.to : digits;
+  const first = await destino(tenantId, cfg.wuzapi_token, digits);
   return wuzapi.sendImage(cfg.wuzapi_token, first, imageBase64, caption || '');
 }
 
@@ -173,8 +199,7 @@ async function sendList(tenantId, phone, opts) {
   if (!cfg.wuzapi_token) throw new Error('WhatsApp (WuzAPI) não conectado para esta loja');
   const n = String(phone || '').replace(/\D/g, '');
   const digits = n.startsWith('55') ? n : `55${n}`;
-  const known = _resolved.get(`${tenantId}:${digits}`);
-  const first = known && Date.now() - known.at < 24 * 3600 * 1000 ? known.to : digits;
+  const first = await destino(tenantId, cfg.wuzapi_token, digits);
   return wuzapi.sendList(cfg.wuzapi_token, first, opts);
 }
 
@@ -185,8 +210,7 @@ async function sendButtons(tenantId, phone, opts) {
   if (!cfg.wuzapi_token) throw new Error('WhatsApp (WuzAPI) não conectado para esta loja');
   const n = String(phone || '').replace(/\D/g, '');
   const digits = n.startsWith('55') ? n : `55${n}`;
-  const known = _resolved.get(`${tenantId}:${digits}`);
-  const first = known && Date.now() - known.at < 24 * 3600 * 1000 ? known.to : digits;
+  const first = await destino(tenantId, cfg.wuzapi_token, digits);
   try {
     return await wuzapi.sendButtons(cfg.wuzapi_token, first, opts);
   } catch (err) {
@@ -208,8 +232,7 @@ async function sendCarousel(tenantId, phone, opts) {
   if (!cfg.wuzapi_token) throw new Error('WhatsApp (WuzAPI) não conectado para esta loja');
   const n = String(phone || '').replace(/\D/g, '');
   const digits = n.startsWith('55') ? n : `55${n}`;
-  const known = _resolved.get(`${tenantId}:${digits}`);
-  const first = known && Date.now() - known.at < 24 * 3600 * 1000 ? known.to : digits;
+  const first = await destino(tenantId, cfg.wuzapi_token, digits);
   return wuzapi.sendCarousel(cfg.wuzapi_token, first, opts);
 }
 

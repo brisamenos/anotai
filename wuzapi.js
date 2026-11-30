@@ -59,8 +59,8 @@ async function wzFetch(path, { method = 'GET', body, token, admin = false, timeo
 
 // Confere quais numeros existem no WhatsApp e o JID certo de cada um
 // (ex: celular cadastrado com o 9 extra, mas registrado no WhatsApp sem ele)
-async function checkUsers(token, phones) {
-  const data = await wzFetch('/user/check', { method: 'POST', token, body: { Phone: phones } });
+async function checkUsers(token, phones, timeoutMs = 30000) {
+  const data = await wzFetch('/user/check', { method: 'POST', token, body: { Phone: phones }, timeoutMs });
   return Array.isArray(data?.Users) ? data.Users : [];
 }
 
