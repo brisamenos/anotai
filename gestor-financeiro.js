@@ -266,9 +266,19 @@ async function renderTaxaPage() {
   const errBox = document.getElementById('taxa-load-error');
   if (errBox) errBox.style.display = 'none';
   try {
-    const { data } = await sb.from('store_config').select('delivery_fee_config,store_lat,store_lng').single();
-    _taxaConfig = (data && data.delivery_fee_config) ? data.delivery_fee_config : { tipo: 'fixo', valor: 5, faixas: [] };
+    const { data, error } = await sb.from('store_config').select('delivery_fee_config,store_lat,store_lng').single();
+    // O sb não dá erro "jogado": quando a leitura falha ele devolve data vazio.
+    // Sem esta checagem a tela mostrava "Fixo, R$5" e deixava salvar por cima
+    // da configuração real.
+    if (error || !data) throw new Error((error && error.message) || 'sem resposta do servidor');
+    _taxaConfig = (data.delivery_fee_config && typeof data.delivery_fee_config === 'object') ? data.delivery_fee_config : {};
     _taxaConfigLoaded = true;
+    // Loja sem tipo de cobrança salvo: o cardápio recusa as entregas. Avisa aqui,
+    // porque a tela abaixo mostra "Fixo" marcado e parece que está tudo certo.
+    if (errBox && !['fixo', 'por_km', 'por_bairro'].includes(_taxaConfig.tipo)) {
+      errBox.style.display = 'block';
+      errBox.textContent = '⚠️ A taxa de entrega desta loja não está salva. Enquanto isso, o cardápio não aceita pedidos para entrega. Confira os valores abaixo e clique em Salvar.';
+    }
     // Mapa: pino da loja e áreas desenhadas (também atualiza o aviso de localização)
     try { amCarregarDados(_taxaConfig, data?.store_lat, data?.store_lng); } catch (e) { console.warn('[mapa entrega]', e); }
   } catch(e) {

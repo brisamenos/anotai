@@ -290,6 +290,14 @@ function getTaxa() {
 function validarDelivery() {
   if (deliveryType !== 'delivery') return { ok: true };
 
+  // A configuração de entrega ainda não chegou do servidor (internet fraca ou
+  // servidor ocupado). Não é a loja que está sem configuração: busca de novo
+  // e pede para o cliente tentar outra vez.
+  if (typeof _feeConfigCarregado !== 'undefined' && !_feeConfigCarregado) {
+    if (typeof _recarregarConfigEntrega === 'function') _recarregarConfigEntrega();
+    return { ok: false, motivo: 'Não conseguimos carregar as informações de entrega da loja. Confira sua internet e toque de novo para continuar.' };
+  }
+
   // Normaliza para comparação case-insensitive e sem acentos
   const _norm = s => (s || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 

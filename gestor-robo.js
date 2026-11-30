@@ -2993,8 +2993,11 @@ async function cpPausaDeliveryConfirmar() {
 
   const pausadoAte = duracaoMin > 0 ? new Date(Date.now() + duracaoMin * 60000).toISOString() : null;
   try {
-    const { data } = await sb.from('store_config').select('delivery_fee_config').single();
-    const cfg = (data && typeof data.delivery_fee_config === 'object') ? data.delivery_fee_config : {};
+    const { data, error: _errLer } = await sb.from('store_config').select('delivery_fee_config').single();
+    // Se a leitura falhar, NÃO salva: gravar por cima apagaria a taxa de entrega
+    // (o cardápio passava a dizer que a entrega não está configurada).
+    if (_errLer || !data || typeof data.delivery_fee_config === 'string') { sbToast('err', 'Não deu para ler a configuração de entrega agora. Tente de novo em alguns segundos.'); return; }
+    const cfg = (data.delivery_fee_config && typeof data.delivery_fee_config === 'object') ? data.delivery_fee_config : {};
     cfg.delivery_pausado = true;
     cfg.delivery_pausado_modalidades = modalidades;
     cfg.delivery_pausado_ate = pausadoAte;
@@ -3009,8 +3012,11 @@ async function cpPausaDeliveryConfirmar() {
 
 async function cpPausaDeliveryReativar() {
   try {
-    const { data } = await sb.from('store_config').select('delivery_fee_config').single();
-    const cfg = (data && typeof data.delivery_fee_config === 'object') ? data.delivery_fee_config : {};
+    const { data, error: _errLer } = await sb.from('store_config').select('delivery_fee_config').single();
+    // Se a leitura falhar, NÃO salva: gravar por cima apagaria a taxa de entrega
+    // (o cardápio passava a dizer que a entrega não está configurada).
+    if (_errLer || !data || typeof data.delivery_fee_config === 'string') { sbToast('err', 'Não deu para ler a configuração de entrega agora. Tente de novo em alguns segundos.'); return; }
+    const cfg = (data.delivery_fee_config && typeof data.delivery_fee_config === 'object') ? data.delivery_fee_config : {};
     cfg.delivery_pausado = false;
     const { error } = await sb.from('store_config').upsert({ tenant_id: _sessao?.tenant_id, delivery_fee_config: cfg });
     if (error) throw error;

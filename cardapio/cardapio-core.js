@@ -1151,6 +1151,7 @@ async function init() {
     if (cfgR.data) {
       const c = cfgR.data;
       feeConfig     = c.delivery_fee_config || {};
+      _feeConfigCarregado = true;
       promoAutomatica = c.promo_automatica || {};
       _pedidoMinimo = parseFloat(c.pedido_minimo) || 0;
       _pedidoMinimoRetirada = c.pedido_minimo_retirada === 1 || c.pedido_minimo_retirada === true || c.pedido_minimo_retirada === '1';
@@ -1259,6 +1260,11 @@ async function init() {
         if (_waNumero.length <= 11) _waNumero = '55' + _waNumero;
       }
     }
+
+    // A configuração da loja não chegou (internet fraca ou servidor ocupado):
+    // tenta de novo por trás. Sem isso, na hora de finalizar, o cliente via
+    // "a taxa de entrega ainda não foi configurada pela loja" por engano.
+    if (!cfgR.data) _recarregarConfigEntrega();
 
     // _pixAtivoGestor decide se o fluxo tenta gerar QR online (vs cair pro PIX
     // manual). Cai pro "MP configurado" (tenant OU global) SÓ quando o gestor
@@ -1707,3 +1713,27 @@ document.addEventListener('DOMContentLoaded', clearSearchInput);
 window.addEventListener('load', clearSearchInput);
 setTimeout(clearSearchInput, 100);
 setTimeout(clearSearchInput, 400);
+
+// Busca de novo só a configuração de entrega, quando ela não chegou junto com
+// o resto do cardápio. Tenta algumas vezes, com intervalo crescente.
+let _recarregandoEntrega = null;
+function _recarregarConfigEntrega() {
+  if (_feeConfigCarregado) return Promise.resolve(true);
+  if (_recarregandoEntrega) return _recarregandoEntrega;
+  _recarregandoEntrega = (async () => {
+    for (const espera of [0, 2000, 5000, 10000]) {
+      if (espera) await new Promise(r => setTimeout(r, espera));
+      try {
+        const { data } = await sb.from('store_config').select('delivery_fee_config').single();
+        if (data) {
+          feeConfig = data.delivery_fee_config || {};
+          _feeConfigCarregado = true;
+          break;
+        }
+      } catch (e) { /* tenta de novo */ }
+    }
+    _recarregandoEntrega = null;
+    return _feeConfigCarregado;
+  })();
+  return _recarregandoEntrega;
+}

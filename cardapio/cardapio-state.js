@@ -28,6 +28,7 @@ let _cbUsar        = false; // cliente optou por usar cashback
 
 // ── Taxas / entrega ──
 let feeConfig     = {};
+let _feeConfigCarregado = false; // true quando a config de entrega chegou do servidor
 let promoAutomatica = {};
 let selectedFaixa = 0;
 let _pedidoMinimo = 0;
