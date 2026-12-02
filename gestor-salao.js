@@ -2454,7 +2454,7 @@ async function gestorImprimirContaMesa() {
   // 2. Electron
   if (window.ElectronPrint && window.ElectronPrint.printHtml) {
     try {
-      await window.ElectronPrint.printHtml(html, { printer: localStorage.getItem('printPrinter') || '', paperWidth: 80 });
+      await window.ElectronPrint.printHtml(html, { printer: (window._printImpressoraLocal ? window._printImpressoraLocal((localStorage.getItem('printPrinter') || '')) : (localStorage.getItem('printPrinter') || '')), paperWidth: 80 });
       sbToast('ok', '🖨️ Conta impressa!');
       return;
     } catch(e) { console.warn('[GESTOR PRINT CONTA] Electron falhou:', e.message); }

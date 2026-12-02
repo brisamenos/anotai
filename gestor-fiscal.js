@@ -368,7 +368,7 @@
       // 1. App do computador (Electron)
       if (window.ElectronPrint && window.ElectronPrint.printHtml) {
         try {
-          const er = await window.ElectronPrint.printHtml(html, { printer, paperWidth: fmt === '58mm' ? 58 : 80, landscape: false, scaleFactor: 100 });
+          const er = await window.ElectronPrint.printHtml(html, { printer: (window._printImpressoraLocal ? window._printImpressoraLocal(printer) : printer), paperWidth: fmt === '58mm' ? 58 : 80, landscape: false, scaleFactor: 100 });
           if (er && er.ok) { if (typeof sbToast === 'function') sbToast('ok', 'Cupom fiscal impresso'); return; }
         } catch (e) { console.warn('[fiscal] Electron falhou:', e.message); }
       }

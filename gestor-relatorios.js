@@ -2197,7 +2197,7 @@ async function relImprimirCaixa() {
     const _caixaPrinter = localStorage.getItem('printPrinter') || '';
     if (window.ElectronPrint?.printHtml) {
       try {
-        await window.ElectronPrint.printHtml(html, { printer: _caixaPrinter, paperWidth: 80 });
+        await window.ElectronPrint.printHtml(html, { printer: (window._printImpressoraLocal ? window._printImpressoraLocal(_caixaPrinter) : _caixaPrinter), paperWidth: 80 });
         sbToast('ok', '🖨️ Relatório impresso!');
         return;
       } catch(e) { console.warn('[REL PRINT] Electron falhou:', e.message); }
@@ -6717,13 +6717,10 @@ async function _printPorComputador(order, ticket, cfg, fmt, opts = {}) {
   let impressora = pc.printer || '';
 
   if (opts.manualChoice) {
-    // Reimpressão manual: o usuário escolhe os itens, sai na impressora
-    // deste computador (ou na que ele forçar no modal).
-    const choice = await _printAskReprintItemChoice(order, ticket);
-    if (!choice) return;
-    meus = choice.selectedItems || [];
-    incluirRecibo = !!choice.includeReceipt;
-    if (choice.forcePrinter) impressora = choice.forcePrinter;
+    // Imprimir pelo botão (Kanban, detalhe do pedido...): sem perguntar nada.
+    // Sai UM papel, o pedido completo com valores, na impressora deste computador.
+    if (ticket.principal) { incluirRecibo = true; meus = []; }
+    else meus = itens;
   } else {
     // Tipo de pedido (delivery, mesa, retirada/balcão) que este computador
     // não imprime: não sai nada aqui. Reimpressão manual (acima) não filtra.
@@ -6767,6 +6764,19 @@ async function _printPorComputador(order, ticket, cfg, fmt, opts = {}) {
   if (meus.length && !pularPreparo) ok = (await imprimir(_buildSetorHtml(order, cfg, pc.nome || 'Producao', meus))) || ok;
   if (ok) sbToast('ok', '🖨️ Impresso' + (impressora ? ' → ' + impressora : ''));
 }
+
+// Impressão por computador: tudo que for impresso a partir deste computador
+// (pedido, relatório, caixa, conta, nota...) sai na impressora dele.
+function _printImpressoraLocal(fallback) {
+  try {
+    if (window.ElectronPrint && _printModoPCAtivo()) {
+      const pc = _printPCGetConfig();
+      if (pc.printer) return pc.printer;
+    }
+  } catch (_) {}
+  return fallback;
+}
+window._printImpressoraLocal = _printImpressoraLocal;
 
 // ── Tela de configuração ─────────────────────────────────────────────
 let _printPCOutros = [];
