@@ -110,6 +110,17 @@ if (typeof window._printMode === 'undefined') {
 let WA_SERVER = '';
 const sb = window.AppAPI;
 let _tenantStoreName = '';
+
+// Nome que sai nas comandas, recibos e relatórios: o nome da LOJA.
+// Ordem: nome configurado em Impressão (se a loja preencheu) → nome da loja
+// (store_name) → "RESTAURANTE". Nunca o nome de quem está logado.
+function _nomeLojaImpressao(preferido) {
+  let p = String(preferido ?? '').trim();
+  if (!p) { try { p = String((typeof _printNome !== 'undefined' && _printNome) || localStorage.getItem('printNome') || '').trim(); } catch (_) {} }
+  if (p && p.toUpperCase() !== 'RESTAURANTE') return p;
+  return String(window._tenantStoreName || _tenantStoreName || '').trim() || 'RESTAURANTE';
+}
+window._nomeLojaImpressao = _nomeLojaImpressao;
 window._tenantStoreName = '';
 
 // ── Autenticação ──────────────────────────────────────
@@ -1231,7 +1242,7 @@ async function _printComandaMesa(mesaNum, mesaData) {
   const itens = Object.values(itemMap);
 
   const cfg      = typeof _getPrintConfig === 'function' ? _getPrintConfig() : {};
-  const nome     = (_sessao?.nome || cfg.nome || 'RESTAURANTE').toUpperCase();
+  const nome     = _nomeLojaImpressao(cfg.nome).toUpperCase();
   const fontSize = parseInt(cfg.fontSize) || 13;
   const rodape   = cfg.rodape || 'Obrigado pela preferência!';
   const fmt      = localStorage.getItem('printFormat') || cfg.format || '80mm';

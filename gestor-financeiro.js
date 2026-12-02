@@ -1278,7 +1278,7 @@ function imprimirViaCliente() {
   const forma    = document.getElementById('modal-pag-forma')?.value || '';
   const itensEl  = document.getElementById('modal-pag-itens');
   const itens    = itensEl?.dataset.ordersJson ? JSON.parse(itensEl.dataset.ordersJson) : [];
-  const nome     = _sessao?.nome || 'Estabelecimento';
+  const nome     = (typeof _nomeLojaImpressao === 'function' ? _nomeLojaImpressao() : 'RESTAURANTE');
   const dataHora = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
   const _formaAddSel = document.getElementById('modal-pag-forma-add')?.value || '';
   const formaLabel = ((_pagFormasList||[]).length > 0)
@@ -1719,7 +1719,7 @@ function abrirComprovantesMesa(num, totalVal, forma, time, ordensPreSalvas, taxa
   });
   const itens = Object.values(itemMap);
 
-  const nome  = _sessao?.nome || 'Estima Food';
+  const nome  = (typeof _nomeLojaImpressao === 'function' ? _nomeLojaImpressao() : 'RESTAURANTE');
   const dataHora = new Date().toLocaleString('pt-BR', {timeZone:'America/Sao_Paulo'});
   const formaLabel = {dinheiro:'💵 Dinheiro', pix:'💠 PIX', credito:'💳 Crédito', debito:'💳 Débito', voucher:'🎫 Voucher'}[forma] || forma;
 
@@ -1841,7 +1841,7 @@ function _montarReciboPedidoHtml(o) {
   const addr = String(o.addr || '').trim();
   const mostraEndereco = tipo === 'Entrega' && addr;
 
-  const nomeLoja = _sessao?.nome || 'Estabelecimento';
+  const nomeLoja = (typeof _nomeLojaImpressao === 'function' ? _nomeLojaImpressao() : 'RESTAURANTE');
   const num = o.num || o.order_num || o.id;
   const fmtData = d => { const x = new Date(d); return isNaN(x) ? '' : x.toLocaleString('pt-BR', { timeZone:'America/Sao_Paulo', day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' }); };
   // created_at do SQLite vem sem fuso (UTC)

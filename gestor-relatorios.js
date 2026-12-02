@@ -1967,7 +1967,7 @@ async function relImprimirCaixa() {
     const range   = _relGetRange();
     const iniISO  = _toSQLite(range.inicio);
     const fimISO  = _toSQLite(range.fim);
-    const nomeLoja = _sessao?.nome || 'Estabelecimento';
+    const nomeLoja = (typeof _nomeLojaImpressao === 'function' ? _nomeLojaImpressao() : 'RESTAURANTE');
     const dataHora = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
 
     // ── Busca dados ──────────────────────────────────────
@@ -3147,7 +3147,7 @@ function _getPrintConfig() {
   const fsEl = document.getElementById('print-font-size');
   const fs = (fsEl && fsEl.value) ? parseInt(fsEl.value) : (_printFontSize || 13);
   const nomeEl = document.getElementById('print-nome');
-  const nome = ((nomeEl && nomeEl.value) ? nomeEl.value : _printNome || 'RESTAURANTE').toUpperCase();
+  const nome = ((nomeEl && nomeEl.value) ? nomeEl.value : (typeof _nomeLojaImpressao === 'function' ? _nomeLojaImpressao(_printNome) : (_printNome || 'RESTAURANTE'))).toUpperCase();
   const subEl = document.getElementById('print-sub');
   const sub = (subEl && subEl.value) ? subEl.value : (_printSub || '');
   const rodEl = document.getElementById('print-rodape');

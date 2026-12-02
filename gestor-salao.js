@@ -1963,7 +1963,7 @@ async function submitGarcomOrder() {
       const _printerCaixa = (typeof _printPrinter !== 'undefined' && _printPrinter) || localStorage.getItem('printPrinter') || '';
       const _fmt = localStorage.getItem('printFormat') || '80mm';
       const _pw  = _fmt === '58mm' ? 58 : 80;
-      const _nomeLoja = (_sessao?.nome || 'RESTAURANTE').toUpperCase();
+      const _nomeLoja = (typeof _nomeLojaImpressao === 'function' ? _nomeLojaImpressao() : 'RESTAURANTE').toUpperCase();
       const _now = new Date().toLocaleString('pt-BR', { day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' });
       const _fontSize = (typeof _printFontSize !== 'undefined' ? _printFontSize : null) || 13;
 
@@ -2397,7 +2397,7 @@ async function gestorImprimirContaMesa() {
   if (!itens.length) { sbToast('err', 'Sem itens para imprimir'); return; }
   const itensPorClienteHtml = _salaoPrintClientesHtml(_detalheMesaOrders);
 
-  const nome = _sessao?.nome || 'RESTAURANTE';
+  const nome = (typeof _nomeLojaImpressao === 'function' ? _nomeLojaImpressao() : 'RESTAURANTE');
   const dataHora = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
 
   const renderItem = i =>
