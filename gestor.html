@@ -3927,6 +3927,20 @@ Use no seu próximo pedido.</textarea>
           <option value="32">58mm (32 caracteres)</option>
         </select>
       </div>
+      <!-- Só no EstimaFood Print: cada computador cadastra a impressora dele e escolhe os pedidos -->
+      <div id="imp-tipos-wrap" style="display:none;border-top:1px solid var(--border);padding-top:12px">
+        <label class="form-label">Pedidos que esta impressora imprime</label>
+        <div style="display:flex;flex-wrap:wrap;gap:8px">
+          <label style="display:flex;align-items:center;gap:6px;padding:8px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-weight:700;cursor:pointer"><input type="checkbox" id="imp-tipo-delivery" checked onchange="_impTiposAtualizar()" style="width:16px;height:16px"> Delivery</label>
+          <label style="display:flex;align-items:center;gap:6px;padding:8px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-weight:700;cursor:pointer"><input type="checkbox" id="imp-tipo-mesa" checked onchange="_impTiposAtualizar()" style="width:16px;height:16px"> Mesa</label>
+          <label style="display:flex;align-items:center;gap:6px;padding:8px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-weight:700;cursor:pointer"><input type="checkbox" id="imp-tipo-retirada" checked onchange="_impTiposAtualizar()" style="width:16px;height:16px"> Retirada e balcão</label>
+        </div>
+        <label id="imp-recibo-wrap" style="display:flex;align-items:flex-start;gap:8px;margin-top:10px;font-size:12px;cursor:pointer">
+          <input type="checkbox" id="imp-recibo" checked style="width:16px;height:16px;flex-shrink:0;margin-top:1px">
+          <span><b>Sair o pedido completo</b>, com preços, pagamento, telefone e endereço (delivery e retirada). Junto sai a via de preparo.</span>
+        </label>
+        <div id="imp-tipos-hint" style="font-size:11px;color:var(--muted);margin-top:8px;line-height:1.45">Cadastre em cada computador a impressora ligada nele. Este computador imprime só os pedidos marcados aqui, de todas as categorias.</div>
+      </div>
       <div style="display:flex;gap:8px;margin-top:4px">
         <button class="btn bp" style="flex:1;justify-content:center" onclick="salvarImpressora()">Salvar</button>
         <button class="btn bd" id="btn-del-imp" style="display:none" onclick="deletarImpressora()">Excluir</button>

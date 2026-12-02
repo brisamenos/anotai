@@ -6082,10 +6082,54 @@ function _loadImpressoras() {
           <button onclick="deletarImpressoraDir(${idx})" class="btn bd" style="font-size:11px;padding:5px 10px">🗑</button>
         </div>
       </div>
+      ${(() => {
+        // Onde fica e quais pedidos imprime (impressora cadastrada no EstimaFood Print)
+        if (!imp.pc_id && !imp.tipos) return '';
+        const desteAqui = imp.pc_id && imp.pc_id === _printPCId();
+        const pcCfg = desteAqui && _printModoPCAtivo() ? _printPCGetConfig() : null;
+        const t = _printPCTiposNorm(pcCfg ? pcCfg.tipos : imp.tipos);
+        const recibo = pcCfg ? pcCfg.recibo : imp.recibo;
+        const lista = _PRINT_PC_TIPOS.filter(x => t[x.key]).map(x => x.label);
+        const txt = lista.length === _PRINT_PC_TIPOS.length ? 'Todos os pedidos' : lista.join(', ');
+        return `<div style="font-size:12px;margin-top:4px"><b>Imprime:</b> ${_printHtmlEscape(txt)}${recibo && (t.delivery || t.retirada) ? ' · pedido completo com preços' : ''}`
+          + `<span style="color:var(--muted)">${desteAqui ? ' · neste computador' : (imp.pc_id ? ' · em outro computador' : '')}</span></div>`;
+      })()}
       <div style="font-size:11px;color:var(--muted)">Comandas vinculadas: ${vinculados || 'Nenhuma'}</div>
     </div>`;
   }).join('');
 }
+
+// Preenche os botões "Pedidos que esta impressora imprime" da janela.
+// Só aparecem no EstimaFood Print: é a impressora ligada NESTE computador.
+function _impTiposPreencher(imp) {
+  const wrap = document.getElementById('imp-tipos-wrap');
+  if (!wrap) return;
+  wrap.style.display = window.ElectronPrint ? '' : 'none';
+  if (!window.ElectronPrint) return;
+  const pc = _printPCGetConfig();
+  const ehDestePC = imp && imp.pc_id && imp.pc_id === _printPCId();
+  // Impressora deste computador com o modo ligado: a fonte da verdade é a config do computador
+  const tipos = (ehDestePC && _printModoPCAtivo()) ? _printPCTiposNorm(pc.tipos) : _printPCTiposNorm(imp && imp.tipos);
+  const recibo = (ehDestePC && _printModoPCAtivo()) ? !!pc.recibo : (imp && imp.recibo !== undefined ? !!imp.recibo : true);
+  const set = (id, v) => { const el = document.getElementById(id); if (el) el.checked = !!v; };
+  set('imp-tipo-delivery', tipos.delivery); set('imp-tipo-mesa', tipos.mesa); set('imp-tipo-retirada', tipos.retirada);
+  set('imp-recibo', recibo);
+  _impTiposAtualizar();
+}
+function _impTiposLer() {
+  const v = id => !!document.getElementById(id)?.checked;
+  return { delivery: v('imp-tipo-delivery'), mesa: v('imp-tipo-mesa'), retirada: v('imp-tipo-retirada') };
+}
+function _impTiposAtualizar() {
+  const t = _impTiposLer();
+  const rw = document.getElementById('imp-recibo-wrap');
+  if (rw) rw.style.display = (t.delivery || t.retirada) ? 'flex' : 'none';
+  const hint = document.getElementById('imp-tipos-hint');
+  if (hint) hint.innerHTML = (!t.delivery && !t.mesa && !t.retirada)
+    ? '<span style="color:var(--danger,#dc2626)">Marque pelo menos um tipo de pedido.</span>'
+    : 'Cadastre em cada computador a impressora ligada nele. Este computador imprime só os pedidos marcados aqui, de todas as categorias.';
+}
+window._impTiposAtualizar = _impTiposAtualizar;
 
 function abrirAddImpressora() {
   _editImpIdx = -1;
@@ -6095,6 +6139,7 @@ function abrirAddImpressora() {
   document.getElementById('modal-imp-title').textContent = 'Adicionar Impressora';
   document.getElementById('btn-del-imp').style.display = 'none';
   toggleImpTipo();
+  _impTiposPreencher(null);
   openModal('modal-impressora');
 }
 
@@ -6107,6 +6152,7 @@ function editarImpressora(idx) {
   document.getElementById('modal-imp-title').textContent = 'Editar Impressora';
   document.getElementById('btn-del-imp').style.display = 'inline-flex';
   toggleImpTipo();
+  _impTiposPreencher(imp);
   // Restaura impressora selecionada após carregar a lista
   if (imp.printerName) {
     setTimeout(() => {
@@ -6219,6 +6265,33 @@ function salvarImpressora() {
   }
 
   const obj = { apelido, tipo, largura, printerName };
+
+  // EstimaFood Print: a impressora é DESTE computador e diz quais pedidos ele
+  // imprime. Se algum tipo foi desmarcado (ou a loja já usa impressão por
+  // computador), liga esse modo e grava a configuração deste computador:
+  // impressora, nome, tipos de pedido, recibo completo e todas as categorias.
+  let _pcAtualizado = false;
+  if (isElectron && document.getElementById('imp-tipos-wrap')) {
+    const tipos = _impTiposLer();
+    if (!tipos.delivery && !tipos.mesa && !tipos.retirada) { sbToast('warn', 'Marque pelo menos um tipo de pedido'); return; }
+    const recibo = !!document.getElementById('imp-recibo')?.checked && (tipos.delivery || tipos.retirada);
+    obj.tipos = tipos;
+    obj.recibo = recibo;
+    obj.pc_id = _printPCId();
+    const restringe = !tipos.delivery || !tipos.mesa || !tipos.retirada;
+    if (restringe || _printModoPCAtivo()) {
+      localStorage.setItem('printModoPC', '1');
+      const pc = _printPCGetConfig();
+      pc.printer = printerName;
+      pc.nome = apelido;
+      pc.tipos = tipos;
+      pc.recibo = recibo;
+      if (!pc.categorias.length) pc.categorias = ['*'];
+      _printPCSaveConfig(pc);
+      _pcAtualizado = true;
+    }
+  }
+
   if (_editImpIdx >= 0) _impressoras[_editImpIdx] = { ..._impressoras[_editImpIdx], ...obj };
   else _impressoras.push(obj);
   _saveImpressoras();
@@ -6247,7 +6320,8 @@ function salvarImpressora() {
   }
   closeModal('modal-impressora');
   _loadImpressoras(); _loadModelos(); _loadRoteamento(); renderPrintPreview();
-  sbToast('ok', 'Impressora salva!');
+  if (_pcAtualizado && typeof _renderPrintPorComputador === 'function') _renderPrintPorComputador();
+  sbToast('ok', _pcAtualizado ? 'Impressora salva! Este computador imprime só os pedidos marcados.' : 'Impressora salva!');
 }
 
 function deletarImpressora() {
@@ -6273,6 +6347,22 @@ function deletarImpressoraDir(idx) {
 
 async function testImpressora(idx) {
   const imp = _impressoras[idx]; if (!imp) return;
+  if (window.ElectronPrint && imp.pc_id && imp.pc_id !== _printPCId()) {
+    sbToast('warn', 'Essa impressora fica em outro computador. Faça o teste no EstimaFood Print de lá.');
+    return;
+  }
+  if (_printModoPCAtivo() && window.ElectronPrint?.printHtml && (imp.tipo === 'electron' || imp.printerName)) {
+    const html = `<div class="print-ticket" style="font-family:'Courier New',monospace;font-size:13px;text-align:center">
+      <div style="font-size:1.2em;font-weight:bold">TESTE</div>
+      <div>${_printHtmlEscape(imp.apelido || '')}</div>
+      <div>${_printHtmlEscape(imp.printerName || 'impressora padrão')}</div>
+      <div>${new Date().toLocaleString('pt-BR')}</div></div>`;
+    const pw = (imp.largura || 48) <= 32 ? 58 : 80;
+    const r = await window.ElectronPrint.printHtml(_wrapTicketHtml(html, 13), { printer: imp.printerName || '', paperWidth: pw, landscape: false, scaleFactor: 100 })
+      .catch(e => ({ ok: false, error: e?.message }));
+    sbToast(r?.ok === false ? 'err' : 'ok', r?.ok === false ? ('❌ ' + (r.error || 'falhou')) : '🖨️ Teste enviado');
+    return;
+  }
   const ex = { id:99, num:9999, client:'TESTE IMPRESSÃO', addr:'Balcão', pag:'PIX', taxa:5, total:23,
     items:[{qty:1,name:'X-Salada',price:18},{qty:1,name:'Batata Frita',price:10}] };
   if (imp.tipo === 'usb') {
@@ -6610,6 +6700,7 @@ function _printPCImpressosSave(o) {
 function _printPCItemEhMeu(item, pc) {
   const sel = new Set(pc.categorias || []);
   if (!sel.size) return false;
+  if (sel.has('*')) return true; // todas as categorias, inclusive as criadas depois
   const selNorm = new Set([...sel].map(_printNormKey));
   return _printItemCategoryKeys(item).some(k => sel.has(k) || selNorm.has(_printNormKey(k)));
 }
@@ -6709,9 +6800,17 @@ function _printPCToggleTipo(tipo, marcado) {
 }
 window._printPCToggleTipo = _printPCToggleTipo;
 
+function _printPCToggleTodas(marcado) {
+  const pc = _printPCGetConfig();
+  pc.categorias = marcado ? ['*'] : [];
+  _printPCSaveConfig(pc).then(() => _renderPrintPorComputador());
+}
+window._printPCToggleTodas = _printPCToggleTodas;
+
 function _printPCToggleCategoria(key, marcado) {
   const pc = _printPCGetConfig();
   const set = new Set(pc.categorias);
+  set.delete('*');
   if (marcado) set.add(key); else set.delete(key);
   pc.categorias = [...set];
   _printPCSaveConfig(pc).then(() => _renderPrintPorComputador());
@@ -6781,11 +6880,12 @@ async function _renderPrintPorComputador() {
   if (pc.printer && !printers.includes(pc.printer)) printers.unshift(pc.printer);
 
   const outrosPCs = outros.filter(o => o.pc_id !== meuId);
-  const donosDe = (key) => outrosPCs.filter(o => (o.categorias || []).some(k => k === key || _printNormKey(k) === _printNormKey(key))).map(o => o.nome || 'Outro PC');
+  const donosDe = (key) => outrosPCs.filter(o => (o.categorias || []).some(k => k === '*' || k === key || _printNormKey(k) === _printNormKey(key))).map(o => o.nome || 'Outro PC');
+  const todasAqui = (pc.categorias || []).includes('*');
 
   const cats = _printGetRoutingCategories().filter(c => !c.ghost);
   const semDono = [];
-  const catsHtml = cats.map(c => {
+  const catsHtml = todasAqui ? '' : cats.map(c => {
     const marcado = pc.categorias.includes(c.key);
     const outrosDonos = donosDe(c.key);
     if (!marcado && !outrosDonos.length) semDono.push(c.label);
@@ -6822,7 +6922,7 @@ async function _renderPrintPorComputador() {
         ⚠️ <b>Sem computador:</b> ${esc(semDono.join(', '))}. Itens dessas categorias não vão imprimir em lugar nenhum.
       </div>` : '';
   const outrosHtml = outrosPCs.length
-    ? `<div style="font-size:11px;color:var(--muted)">Outros computadores: ${outrosPCs.map(o => `<b>${esc(o.nome || 'Sem nome')}</b> (${esc(o.printer || 'padrão')}, ${(o.categorias || []).length} categoria(s)${o.recibo ? ', recibo' : ''})`).join(' · ')}</div>`
+    ? `<div style="font-size:11px;color:var(--muted)">Outros computadores: ${outrosPCs.map(o => `<b>${esc(o.nome || 'Sem nome')}</b> (${esc(o.printer || 'padrão')}, ${(o.categorias || []).includes('*') ? 'todas as categorias' : (o.categorias || []).length + ' categoria(s)'}${o.recibo ? ', recibo' : ''})`).join(' · ')}</div>`
     : `<div style="font-size:11px;color:var(--muted)">Nenhum outro computador configurado ainda. Configure também no outro computador, dentro do EstimaFood Print dele.</div>`;
 
   wrap.innerHTML = toggleHtml + `
@@ -6851,9 +6951,13 @@ async function _renderPrintPorComputador() {
       ${!pc.recibo && !reciboOutros.length ? `<div style="font-size:10px;color:var(--warn,#c99b3a)">Nenhum computador está imprimindo o recibo do caixa.</div>` : ''}
       <div>
         <label class="form-label">Categorias que este computador imprime</label>
-        <div style="border:1px solid var(--border);border-radius:8px;max-height:320px;overflow-y:auto">
+        <label style="display:flex;align-items:center;gap:8px;padding:8px 10px;margin-bottom:6px;border:1px solid var(--border);border-radius:8px;font-size:12px;font-weight:700;cursor:pointer">
+          <input type="checkbox" ${todasAqui ? 'checked' : ''} onchange="_printPCToggleTodas(this.checked)" style="width:16px;height:16px">
+          Todas as categorias <span style="font-weight:500;color:var(--muted)">(inclusive as que você criar depois)</span>
+        </label>
+        ${todasAqui ? '' : `<div style="border:1px solid var(--border);border-radius:8px;max-height:320px;overflow-y:auto">
           ${catsHtml || '<div style="padding:10px;font-size:11px;color:var(--muted)">Nenhuma categoria no cardápio.</div>'}
-        </div>
+        </div>`}
       </div>
       ${avisoSemDono}
       ${outrosHtml}
