@@ -6528,7 +6528,8 @@ async function carregarCalibracao() {
 // ─────────────────────────────────────────────────────────────────────
 // Liga na loja inteira (flag printModoPC no print_config). Cada computador
 // com o EstimaFood Print guarda NELE MESMO: nome, impressora local,
-// categorias que imprime e se imprime o recibo do caixa. Todo computador
+// categorias que imprime, tipos de pedido (delivery, mesa, retirada) e se
+// imprime o recibo do caixa. Todo computador
 // recebe o pedido em tempo real e imprime só a parte dele — não depende de
 // nome de impressora igual entre máquinas nem da fila do servidor.
 // ═════════════════════════════════════════════════════════════════════
@@ -6546,6 +6547,18 @@ function _printPCId() {
   return id;
 }
 
+// Tipos de pedido que este computador imprime. Padrão: todos marcados
+// (só fica desmarcado o que o usuário desmarcar de propósito).
+const _PRINT_PC_TIPOS = [
+  { key: 'delivery', label: 'Delivery' },
+  { key: 'mesa',     label: 'Mesa' },
+  { key: 'retirada', label: 'Retirada e balcão' }
+];
+function _printPCTiposNorm(t) {
+  t = (t && typeof t === 'object') ? t : {};
+  return { delivery: t.delivery !== false, mesa: t.mesa !== false, retirada: t.retirada !== false };
+}
+
 function _printPCGetConfig() {
   try {
     const c = JSON.parse(localStorage.getItem('printPCConfig') || '{}');
@@ -6553,10 +6566,11 @@ function _printPCGetConfig() {
       nome: c.nome || '',
       printer: c.printer || '',
       categorias: Array.isArray(c.categorias) ? c.categorias : [],
-      recibo: !!c.recibo
+      recibo: !!c.recibo,
+      tipos: _printPCTiposNorm(c.tipos)
     };
   } catch (_) {
-    return { nome: '', printer: '', categorias: [], recibo: false };
+    return { nome: '', printer: '', categorias: [], recibo: false, tipos: _printPCTiposNorm() };
   }
 }
 window._printPCGetConfig = _printPCGetConfig;
@@ -6619,6 +6633,9 @@ async function _printPorComputador(order, ticket, cfg, fmt, opts = {}) {
     incluirRecibo = !!choice.includeReceipt;
     if (choice.forcePrinter) impressora = choice.forcePrinter;
   } else {
+    // Tipo de pedido (delivery, mesa, retirada/balcão) que este computador
+    // não imprime: não sai nada aqui. Reimpressão manual (acima) não filtra.
+    if (pc.tipos && pc.tipos[_printOrderType(order)] === false) return;
     // Automático: só os itens das categorias deste computador. Marca como
     // impresso ANTES de qualquer await pra não sair duas vezes se o mesmo
     // item chegar por dois caminhos ao mesmo tempo.
@@ -6683,6 +6700,15 @@ function _printPCSetCampo(campo, valor) {
 }
 window._printPCSetCampo = _printPCSetCampo;
 
+function _printPCToggleTipo(tipo, marcado) {
+  const pc = _printPCGetConfig();
+  pc.tipos = _printPCTiposNorm(pc.tipos);
+  if (!(tipo in pc.tipos)) return;
+  pc.tipos[tipo] = !!marcado;
+  _printPCSaveConfig(pc).then(() => _renderPrintPorComputador());
+}
+window._printPCToggleTipo = _printPCToggleTipo;
+
 function _printPCToggleCategoria(key, marcado) {
   const pc = _printPCGetConfig();
   const set = new Set(pc.categorias);
@@ -6727,7 +6753,7 @@ async function _renderPrintPorComputador() {
       <input type="checkbox" ${ativo ? 'checked' : ''} onchange="_printPCToggleLoja(this.checked)" style="width:18px;height:18px;flex-shrink:0;margin-top:1px">
       <span>
         <span style="display:block;font-size:13px;font-weight:800">Impressão por computador</span>
-        <span style="display:block;font-size:11px;color:var(--muted);margin-top:2px">Cada computador imprime só as categorias marcadas nele, na impressora ligada nele. Ideal pra loja com mais de um computador.</span>
+        <span style="display:block;font-size:11px;color:var(--muted);margin-top:2px">Cada computador imprime só as categorias e os tipos de pedido marcados nele, na impressora ligada nele. Ideal pra loja com mais de um computador.</span>
       </span>
     </label>`;
 
@@ -6774,6 +6800,23 @@ async function _renderPrintPorComputador() {
   }).join('');
 
   const reciboOutros = outrosPCs.filter(o => o.recibo).map(o => o.nome || 'Outro PC');
+  const tiposPc = _printPCTiposNorm(pc.tipos);
+  const tiposFora = _PRINT_PC_TIPOS.filter(t => !tiposPc[t.key]);
+  const tiposHtml = `
+      <div>
+        <label class="form-label">Pedidos que este computador imprime</label>
+        <div style="display:flex;flex-wrap:wrap;gap:8px">
+          ${_PRINT_PC_TIPOS.map(t => `<label style="display:flex;align-items:center;gap:6px;padding:7px 10px;border:1px solid var(--border);border-radius:8px;font-size:12px;font-weight:700;cursor:pointer">
+            <input type="checkbox" ${tiposPc[t.key] ? 'checked' : ''} onchange="_printPCToggleTipo('${t.key}', this.checked)" style="width:16px;height:16px">
+            ${esc(t.label)}
+          </label>`).join('')}
+        </div>
+        ${tiposFora.length === _PRINT_PC_TIPOS.length
+          ? `<div style="font-size:11px;color:var(--danger,#dc2626);margin-top:6px">Com tudo desmarcado, este computador não imprime nenhum pedido sozinho.</div>`
+          : tiposFora.length
+            ? `<div style="font-size:11px;color:var(--muted);margin-top:6px">Pedidos de ${esc(tiposFora.map(t => t.label.toLowerCase()).join(' e '))} não saem aqui. Marque esse tipo em outro computador, senão eles não imprimem em lugar nenhum.</div>`
+            : ''}
+      </div>`;
   const avisoSemDono = semDono.length
     ? `<div style="padding:10px 12px;border-radius:8px;background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.35);font-size:11px">
         ⚠️ <b>Sem computador:</b> ${esc(semDono.join(', '))}. Itens dessas categorias não vão imprimir em lugar nenhum.
@@ -6800,6 +6843,7 @@ async function _renderPrintPorComputador() {
           <button type="button" class="btn bg" onclick="_printPCTeste()" style="white-space:nowrap">Testar</button>
         </div>
       </div>
+      ${tiposHtml}
       <label style="display:flex;align-items:center;gap:8px;font-size:12px;cursor:pointer">
         <input type="checkbox" ${pc.recibo ? 'checked' : ''} onchange="_printPCSetCampo('recibo', this.checked)" style="width:16px;height:16px">
         <span><b>Imprimir recibo do caixa aqui</b> <span style="color:var(--muted)">(pedido completo com valores — delivery/balcão)</span></span>
