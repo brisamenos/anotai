@@ -5789,24 +5789,43 @@ async function imprimirContaMesa(num) {
   // Número da mesa no título
   document.getElementById('print-conta-mesa-num').textContent = num;
 
-  // Carrega impressoras do Electron (se disponível)
-  const printerRow = document.getElementById('print-conta-printer-row');
-  const printerSel = document.getElementById('print-conta-printer-select');
-  if (window.ElectronPrint && window.ElectronPrint.getPrinters) {
-    printerRow.style.display = 'block';
-    printerSel.innerHTML = '<option value="">Carregando...</option>';
-    try {
-      const list = await window.ElectronPrint.getPrinters();
-      const saved = localStorage.getItem('printPrinter') || '';
-      printerSel.innerHTML = '<option value="">(Impressora padrão)</option>' +
-        list.map(p => '<option value="' + p + '"' + (p === saved ? ' selected' : '') + '>' + p + '</option>').join('');
-    } catch(ep) { printerRow.style.display = 'none'; }
-  } else {
-    printerRow.style.display = 'none';
-  }
+  // Impressoras: no computador, as do Windows; no celular, as impressoras da loja
+  await _garcomPreencherImpressoras('print-conta-printer-row', 'print-conta-printer-select');
 
   // Abre modal
   document.getElementById('print-conta-bg').style.display = 'flex';
+}
+
+// Lista de impressoras para a conta. No EstimaFood Print: as impressoras do
+// Windows deste computador. No celular: as impressoras da loja (as cadastradas
+// em "Impressoras" e as de cada computador da impressão por computador), para
+// o garçom mandar a conta para o caixa ou para onde escolher. Lembra a escolha.
+async function _garcomPreencherImpressoras(rowId, selId) {
+  const row = document.getElementById(rowId);
+  const sel = document.getElementById(selId);
+  if (!row || !sel) return;
+  const saved = localStorage.getItem('printPrinter') || '';
+  const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  row.style.display = 'block';
+  sel.innerHTML = '<option value="">Carregando...</option>';
+  let opcoes = [];
+  if (window.ElectronPrint && window.ElectronPrint.getPrinters) {
+    try { opcoes = (await window.ElectronPrint.getPrinters() || []).map(p => ({ value: p, label: p })); } catch (_) {}
+  } else {
+    const vistos = new Set();
+    const add = (value, label) => { value = String(value || '').trim(); if (!value || vistos.has(value)) return; vistos.add(value); opcoes.push({ value, label }); };
+    try {
+      const r = await fetch('/api/print-pcs', { headers: { 'x-tenant-id': _garcomTenantId } });
+      const d = await r.json();
+      (Array.isArray(d.pcs) ? d.pcs : []).forEach(pc => add(pc.printer, (pc.nome ? pc.nome + ' — ' : '') + pc.printer));
+    } catch (_) {}
+    const cfg = _garcomPrintCfg || {};
+    (Array.isArray(cfg.impressoras) ? cfg.impressoras : []).forEach(i => add(i.printerName, (i.apelido ? i.apelido + ' — ' : '') + (i.printerName || '')));
+  }
+  if (!opcoes.length) { row.style.display = 'none'; return; }
+  const padrao = window.ElectronPrint ? '(Impressora padrão)' : '(Impressora do caixa)';
+  sel.innerHTML = `<option value="">${padrao}</option>` +
+    opcoes.map(o => `<option value="${esc(o.value)}"${o.value === saved ? ' selected' : ''}>${esc(o.label)}</option>`).join('');
 }
 
 async function confirmarImprimirConta() {
@@ -6160,21 +6179,8 @@ async function confirmarFinalizarMesa() {
     document.getElementById('print-comanda-mesa-num').textContent = finalizarMesaNum;
     document.getElementById('print-comanda-bg').style.display = 'flex';
 
-    // Carrega impressoras do Electron (se disponível)
-    const printerRow = document.getElementById('print-comanda-printer-row');
-    const printerSel = document.getElementById('print-comanda-printer-select');
-    if (window.ElectronPrint && window.ElectronPrint.getPrinters) {
-      printerRow.style.display = 'block';
-      printerSel.innerHTML = '<option value="">Carregando...</option>';
-      try {
-        const list = await window.ElectronPrint.getPrinters();
-        const saved = localStorage.getItem('printPrinter') || '';
-        printerSel.innerHTML = '<option value="">(Impressora padrão)</option>' +
-          list.map(p => '<option value="' + p + '"' + (p === saved ? ' selected' : '') + '>' + p + '</option>').join('');
-      } catch(ep) { printerRow.style.display = 'none'; }
-    } else {
-      printerRow.style.display = 'none';
-    }
+    // Impressoras: no computador, as do Windows; no celular, as impressoras da loja
+    await _garcomPreencherImpressoras('print-comanda-printer-row', 'print-comanda-printer-select');
   } catch(e) {
     console.error('[confirmarFinalizarMesa]', e);
     showToast('Erro ao finalizar mesa: ' + (e.message || e));
@@ -6270,7 +6276,7 @@ async function confirmarImprimirComanda() {
       const res = await fetch('/api/print-queue/job', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-tenant-id': tid },
-        body: JSON.stringify({ html, format: fmt, printer: printerCaixa || undefined, tipo: 'caixa' })
+        body: JSON.stringify({ html, format: fmt, printer: (_selPrinter || printerCaixa) || undefined, tipo: 'caixa' })
       });
       if (res.ok) { showToast('Conta enviada ao gestor para imprimir!'); return; }
     } catch(e) { console.warn('[PRINT COMANDA] Gestor/agent falhou:', e.message); }
