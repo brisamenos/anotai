@@ -3912,6 +3912,25 @@ function _parseObs(rawObs, nomesConhecidos) {
     }
   }
 
+  // Pizza no modo normal com grupo próprio de sabores: o cardápio escreve
+  // "Sabores: 1/2 Calabresa, 1/2 Frango". Vira o mesmo MEIO A MEIO da pizza
+  // montada, para a impressão destacar cada metade numa linha.
+  if (!out.meioMeio) {
+    const _limpaSabor = t => String(t || '').replace(/^1\/2\s+/, '').replace(/\s*\(\+?\s*R\$[^)]*\)\s*$/, '').trim();
+    const gi = out.grupos.findIndex(g => /^\s*sabor/i.test(g.nome || '') && g.itens.length === 2 && g.itens.every(t => /^1\/2\s+\S/.test(t)));
+    if (gi >= 0) {
+      out.meioMeio = out.grupos[gi].itens.map(_limpaSabor).join(' + ');
+      out.grupos.splice(gi, 1);
+    } else if (out.obsLivre) {
+      // Nome do grupo que o leitor não reconheceu (ex.: com parênteses) e caiu na obs
+      const m = out.obsLivre.match(/(^|\s·\s|\s\|\s)sabor[^:·|]{0,40}:\s*1\/2\s+([^,·|]+?)\s*,\s*1\/2\s+([^,·|]+?)\s*(?=\s·\s|\s\|\s|$)/i);
+      if (m) {
+        out.meioMeio = _limpaSabor(m[2]) + ' + ' + _limpaSabor(m[3]);
+        out.obsLivre = out.obsLivre.replace(m[0], m[1] && m[1].trim() ? ' ' : '').replace(/^\s*(·|\|)\s*|\s*(·|\|)\s*$/g, '').trim();
+      }
+    }
+  }
+
   return out;
 }
 

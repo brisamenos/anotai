@@ -3811,7 +3811,7 @@ function addItem(id) {
   const hasGrupos = item.custom_groups && item.custom_groups.length > 0;
   const hasIngrs  = Array.isArray(item.ingredients) && item.ingredients.filter(Boolean).length > 0;
   const isPizza   = item.item_type === 'pizza' || item.meio_a_meio || item.is_pizza ||
-    (function(){ const c = allCats.find(x=>x.name===(item.cat_key||item.cat)); return c&&(c.meio_a_meio||(c.name||'').toLowerCase().includes('pizza')||(c.label||'').toLowerCase().includes('pizza')); })();
+    (!_itemTemSaboresPropriosG(item) && (function(){ const c = allCats.find(x=>x.name===(item.cat_key||item.cat)); return c&&(c.meio_a_meio||(c.name||'').toLowerCase().includes('pizza')||(c.label||'').toLowerCase().includes('pizza')); })());
 
   if (hasGrupos || hasIngrs || isPizza) {
     openItemModal(id);
@@ -4024,10 +4024,23 @@ function _calcGruposExtra(item) {
   return extra;
 }
 
+// "1/2 Calabresa, 1/2 Frango" ou "Mussarela (inteira)" — mesmo texto do cardápio do cliente
+function _saboresEmFracaoG(sel) {
+  const lista = (sel || []).filter(o => o && o.nome);
+  const total = lista.reduce((s, o) => s + (parseInt(o.qty) || 1), 0);
+  if (lista.length === 1 && total >= 2) return `${lista[0].nome} (inteira)`;
+  if (lista.length < 2) return '';
+  const mdc = (a, b) => b ? mdc(b, a % b) : a;
+  return lista.map(o => { const q = parseInt(o.qty) || 1, d = mdc(q, total); return `${q / d}/${total / d} ${o.nome}`; }).join(', ');
+}
 function _buildGruposDesc(item) {
   const parts = [];
+  const _cat = allCats.find(c => c.name === (item.cat_key || item.cat));
+  const _familiaPizza = !_isPizzaItem(item) && /pizza/i.test([item.name, item.cat, _cat?.name, _cat?.label].filter(Boolean).join(' '));
   for (const g of (item.custom_groups || [])) {
     const sel = _imGruposState[g.nome] || [];
+    const _frac = sel.length && _familiaPizza && _grupoSaboresMeioG(g) ? _saboresEmFracaoG(sel) : '';
+    if (_frac) { parts.push(`${g.nome}: ${_frac}`); continue; }
     if (sel.length) {
       const names = sel.map(o => {
         const qtyPrefix = (o.qty || 1) > 1 ? `${o.qty}x ` : '';
@@ -4052,26 +4065,13 @@ function toggleIngr(chip) {
 }
 
 // ── cross-sell ───────────────────────────────
-// Item que precisa da tela de opções (escolha obrigatória, pizza, kg/kit
-// ou preço que vem todo das opções) não entra pelas sugestões: entraria
-// sem escolha nenhuma e sairia por R$ 0,00 na comanda.
-function _garcomItemExigeEscolha(x) {
-  if (!x) return false;
-  const cgs = Array.isArray(x.custom_groups) ? x.custom_groups : [];
-  if (cgs.some(g => g && g.required === true)) return true;
-  if (_isPizzaItem(x)) return true;
-  if (x.item_type === 'kg' || x.item_type === 'kit') return true;
-  if (cgs.some(g => g && ['cortes','pesos','kit_itens','kit_categorias'].includes(g.tipo))) return true;
-  if (cgs.length && !(parseFloat(x.price) > 0)) return true;
-  return false;
-}
 function renderImXsell(item) {
   const wrap = document.getElementById('im-xsell-wrap');
   if (!wrap) return;
   const itemCat = item.cat_key || item.cat || '';
   const others = allItems.filter(x =>
     x.id !== item.id && x.status !== 'pausado' && x.status !== 'esgotado' && _garcomItemVisivel(x) &&
-    (x.cat_key || x.cat) !== itemCat && !_garcomItemExigeEscolha(x)
+    (x.cat_key || x.cat) !== itemCat
   ).slice(0, 8);
   if (!others.length) { wrap.innerHTML = ''; return; }
   const cards = others.map(o => `
@@ -4094,8 +4094,24 @@ function xsellToggle(itemId) {
 }
 
 // ── pizza meio a meio ─────────────────────────
+// Pizza no modo NORMAL com grupo próprio de sabores ("Sabores (escolha até 2)"):
+// a loja monta o meio a meio pelo grupo, então não abre o "Monte sua pizza".
+function _grupoSaboresMeioG(g) {
+  if (!g || g.tipo !== 'checkbox') return false;
+  if (!/^\s*sabor(es)?\b/i.test(String(g.nome || ''))) return false;
+  const mx = parseInt(g.max) || 0;
+  return (mx === 0 || mx >= 2) && Array.isArray(g.opcoes) && g.opcoes.length >= 2;
+}
+function _itemTemSaboresPropriosG(i) {
+  if (!i) return false;
+  if (i.item_type === 'pizza' || i.allow_half || i.meio_a_meio || i.is_pizza || i.tipo === 'pizza') return false;
+  const gs = Array.isArray(i.custom_groups) ? i.custom_groups : [];
+  if (gs.some(g => g && g.tipo === 'pizza_sizes')) return false;
+  return gs.some(_grupoSaboresMeioG);
+}
 function _isPizzaItem(i) {
   if (i.meio_a_meio || i.tipo === 'pizza' || i.is_pizza || i.item_type === 'pizza') return true;
+  if (_itemTemSaboresPropriosG(i)) return false;
   const cat = allCats.find(c => c.name === (i.cat_key || i.cat));
   return cat && (cat.meio_a_meio || (cat.name||'').toLowerCase().includes('pizza') || (cat.label||'').toLowerCase().includes('pizza'));
 }
@@ -4207,7 +4223,7 @@ function imConfirmGarcom() {
   // cross-sell
   for (const xid of _imXsellSelected) {
     const xi = allItems.find(x => x.id === xid);
-    if (!xi || _garcomItemExigeEscolha(xi)) continue;
+    if (!xi) continue;
     const xex = cart.find(c => c.id === xi.id && !c.obs && _mesmoClienteSelecionado(c));
     if (xex) xex.qty += 1;
     else cart.push(_aplicarClienteAoItem({ ...xi, qty: 1, obs: '' }));

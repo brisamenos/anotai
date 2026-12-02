@@ -1365,6 +1365,20 @@ function _calcGruposExtra(item) {
   return extra;
 }
 
+// "1/2 Calabresa, 1/2 Frango" (2 sabores), "1/3 ..." (3 sabores) ou
+// "Mussarela (inteira)" (1 sabor marcado 2x). Devolve '' se não se aplica.
+function _saboresEmFracao(sel) {
+  const lista = (sel || []).filter(o => o && o.nome);
+  const total = lista.reduce((s, o) => s + (parseInt(o.qty) || 1), 0);
+  if (lista.length === 1 && total >= 2) return `${lista[0].nome} (inteira)`;
+  if (lista.length < 2) return '';
+  const mdc = (a, b) => b ? mdc(b, a % b) : a;
+  return lista.map(o => {
+    const q = parseInt(o.qty) || 1, d = mdc(q, total);
+    return `${q / d}/${total / d} ${o.nome}`;
+  }).join(', ');
+}
+
 function _buildGruposDesc(item) {
   const grupos = item.custom_groups || [];
   const parts = [];
@@ -1375,6 +1389,13 @@ function _buildGruposDesc(item) {
     if (hasPizzaSizes && (g.nome||'').toLowerCase().trim() === 'tamanho') continue;
     if (isPizza && typeof _pizzaShouldSkipSizedGroup === 'function' && _pizzaShouldSkipSizedGroup(g)) continue;
     const sel = _imGruposState[g.nome] || [];
+    // Pizza no modo normal com grupo próprio de sabores: escreve a fração de
+    // cada sabor ("1/2 Calabresa, 1/2 Frango") ou "(inteira)", para o meio a
+    // meio sair bem claro no pedido e na impressão.
+    const _fracSabores = sel.length && !isPizza && typeof _grupoSaboresMeio === 'function'
+      && _grupoSaboresMeio(g) && typeof _itemPareceFamiliaPizza === 'function' && _itemPareceFamiliaPizza(item)
+      ? _saboresEmFracao(sel) : '';
+    if (_fracSabores) { parts.push(`${g.nome}: ${_fracSabores}`); continue; }
     if (sel.length) {
       const names = sel.map(o => {
         const qtyPrefix = o.qty > 1 ? `${o.qty}x ` : '';

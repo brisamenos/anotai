@@ -1860,7 +1860,7 @@ async function _odConfirmarItemExistente(itemId) {
   let price    = parseFloat(it.price || 0) + extra;
   let name     = it.name;
   const obsLivre = modal.querySelector('#pdvb-obs-input')?.value?.trim() || '';
-  let obs      = _pedidoObsComKit(it, _noFmtObsAdicionais(modal, grupos, obsLivre));
+  let obs      = _pedidoObsComKit(it, _noFmtObsAdicionais(modal, grupos, obsLivre, it));
   let finalQty = qty;
 
   if (isKg) {
@@ -2284,6 +2284,19 @@ function _noEhPizza(item) {
   if (!item) return false;
   if (item.allowHalf) return true;  // flag explícita do gestor
   if (item.meio_a_meio || item.tipo === 'pizza' || item.is_pizza) return true;
+  // Pizza no modo normal com grupo próprio de sabores ("Sabores (escolha até 2)"):
+  // a loja monta o meio a meio pelo grupo, então abre a tela normal de adicionais.
+  if ((item.itemType || item.item_type) !== 'pizza') {
+    let gs = item.customGroups ?? item.custom_groups;
+    if (typeof gs === 'string') { try { gs = JSON.parse(gs); } catch (e) { gs = []; } }
+    gs = Array.isArray(gs) ? gs : [];
+    const temSabores = !gs.some(g => g && g.tipo === 'pizza_sizes') && gs.some(g => {
+      if (!g || g.tipo !== 'checkbox' || !/^\s*sabor(es)?\b/i.test(String(g.nome || ''))) return false;
+      const mx = parseInt(g.max) || 0;
+      return (mx === 0 || mx >= 2) && Array.isArray(g.opcoes) && g.opcoes.length >= 2;
+    });
+    if (temSabores) return false;
+  }
   // Por categoria
   const catKey = item.cat || item.cat_key;
   if (typeof categories !== 'undefined' && Array.isArray(categories)) {
@@ -2908,8 +2921,13 @@ function noAtualizarTotalModal(item, isKg) {
 // O _parseObs em gestor-relatorios.js espera:
 //   "NomeGrupo: opcao1, opcao2 (+R$ 3,00) · OutroGrupo: x · obs livre"
 // Sem isso, a comanda imprime sem os adicionais.
-function _noFmtObsAdicionais(modalEl, grupos, obsLivre) {
+function _noFmtObsAdicionais(modalEl, grupos, obsLivre, item) {
   const porGrupo = new Map();
+  // Pizza no modo normal com grupo próprio de sabores: os sabores saem como
+  // "1/2 Calabresa, 1/2 Frango" (mesmo texto do cardápio do cliente)
+  const _familiaPizza = !!item && /pizza/i.test([item.name, item.cat, item.cat_key].filter(Boolean).join(' '));
+  const _ehGrupoSabores = g => !!g && g.tipo === 'checkbox' && /^\s*sabor(es)?\b/i.test(String(g.nome || ''))
+    && ((parseInt(g.max) || 0) === 0 || (parseInt(g.max) || 0) >= 2);
   modalEl.querySelectorAll('input:checked').forEach(inp => {
     const gi = parseInt(inp.dataset.grp);
     if (isNaN(gi)) return;
@@ -2930,11 +2948,21 @@ function _noFmtObsAdicionais(modalEl, grupos, obsLivre) {
     const q       = typeof _noOpcQtyDe === 'function' ? _noOpcQtyDe(inp) : 1;
     const qPrefix = q > 1 ? `${q}x ` : '';
     const opcLbl  = qPrefix + (preco > 0 ? `${opcNome} (+R$ ${preco.toFixed(2).replace('.',',')})` : opcNome);
-    if (!porGrupo.has(gi)) porGrupo.set(gi, { nome: grpNome, opcoes: [] });
+    if (!porGrupo.has(gi)) porGrupo.set(gi, { nome: grpNome, opcoes: [], brutas: [], sabores: _familiaPizza && _ehGrupoSabores(g) });
     porGrupo.get(gi).opcoes.push(opcLbl);
+    porGrupo.get(gi).brutas.push({ nome: opcNome, qty: q });
   });
   const partes = [];
-  for (const { nome, opcoes } of porGrupo.values()) {
+  for (const { nome, opcoes, brutas, sabores } of porGrupo.values()) {
+    if (sabores) {
+      const total = brutas.reduce((s, o) => s + (o.qty || 1), 0);
+      const mdc = (a, b) => b ? mdc(b, a % b) : a;
+      if (brutas.length === 1 && total >= 2) { partes.push(`${nome}: ${brutas[0].nome} (inteira)`); continue; }
+      if (brutas.length >= 2) {
+        partes.push(`${nome}: ${brutas.map(o => { const q = o.qty || 1, d = mdc(q, total); return `${q / d}/${total / d} ${o.nome}`; }).join(', ')}`);
+        continue;
+      }
+    }
     if (opcoes.length) partes.push(`${nome}: ${opcoes.join(', ')}`);
   }
   if (obsLivre) partes.push(obsLivre);
@@ -2965,7 +2993,7 @@ function noConfirmarAdicionais(itemId) {
   const obsLivre = document.getElementById('no-obs-input')?.value.trim() || '';
 
   // Monta obs no formato esperado pelo parser de impressão (com nome do grupo)
-  const obs = _pedidoObsComKit(item, _noFmtObsAdicionais(modal, grupos, obsLivre));
+  const obs = _pedidoObsComKit(item, _noFmtObsAdicionais(modal, grupos, obsLivre, item));
 
   let kgVal = null;
   if (isKg) {

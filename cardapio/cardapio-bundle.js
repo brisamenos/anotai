@@ -3868,9 +3868,37 @@ function openItemModal(id) {
   updateImAddBtn();
 }
 
+// ── Pizza no modo NORMAL com o próprio grupo de sabores ──
+// Algumas lojas cadastram a pizza no modo normal e criam um grupo
+// "Sabores (escolha até 2)" com todos os sabores — o cliente monta o meio a
+// meio por esse grupo. Nesse caso o "Monte sua pizza" não pode aparecer (nem
+// ser obrigatório), mesmo a categoria se chamando "Pizzas".
+function _grupoSaboresMeio(g) {
+  if (!g || g.tipo !== 'checkbox') return false;
+  if (!/^\s*sabor(es)?\b/i.test(String(g.nome || ''))) return false;
+  const mx = parseInt(g.max) || 0;
+  return (mx === 0 || mx >= 2) && Array.isArray(g.opcoes) && g.opcoes.length >= 2;
+}
+function _itemTemSaboresProprios(i) {
+  if (!i) return false;
+  if (i.item_type === 'pizza' || i.allow_half || i.meio_a_meio || i.is_pizza || i.tipo === 'pizza') return false;
+  const gs = Array.isArray(i.custom_groups) ? i.custom_groups : [];
+  if (gs.some(g => g && g.tipo === 'pizza_sizes')) return false;
+  return gs.some(_grupoSaboresMeio);
+}
+// Produto da família pizza (pelo nome ou pela categoria) — usado só para
+// escrever os sabores como "1/2 Calabresa, 1/2 Frango" no pedido.
+function _itemPareceFamiliaPizza(i) {
+  if (!i) return false;
+  const cat = allCats.find(c => c.name === (i.cat_key || i.cat));
+  return /pizza/i.test([i.name, i.cat, cat?.name, cat?.label].filter(Boolean).join(' '));
+}
+
 function isPizzaItem(i) {
   // Detecta pizza por: tipo, meio_a_meio flag, ou categoria
   if (i.meio_a_meio || i.tipo === 'pizza' || i.item_type === 'pizza' || i.is_pizza) return true;
+  // Modo normal com grupo próprio de sabores: a loja monta o meio a meio pelo grupo
+  if (_itemTemSaboresProprios(i)) return false;
   const cat = allCats.find(c => c.name === (i.cat_key || i.cat));
   if (cat && (cat.meio_a_meio || (cat.name||'').toLowerCase().includes('pizza') || (cat.label||'').toLowerCase().includes('pizza'))) return true;
   return false;
@@ -9781,6 +9809,20 @@ function _calcGruposExtra(item) {
   return extra;
 }
 
+// "1/2 Calabresa, 1/2 Frango" (2 sabores), "1/3 ..." (3 sabores) ou
+// "Mussarela (inteira)" (1 sabor marcado 2x). Devolve '' se não se aplica.
+function _saboresEmFracao(sel) {
+  const lista = (sel || []).filter(o => o && o.nome);
+  const total = lista.reduce((s, o) => s + (parseInt(o.qty) || 1), 0);
+  if (lista.length === 1 && total >= 2) return `${lista[0].nome} (inteira)`;
+  if (lista.length < 2) return '';
+  const mdc = (a, b) => b ? mdc(b, a % b) : a;
+  return lista.map(o => {
+    const q = parseInt(o.qty) || 1, d = mdc(q, total);
+    return `${q / d}/${total / d} ${o.nome}`;
+  }).join(', ');
+}
+
 function _buildGruposDesc(item) {
   const grupos = item.custom_groups || [];
   const parts = [];
@@ -9791,6 +9833,13 @@ function _buildGruposDesc(item) {
     if (hasPizzaSizes && (g.nome||'').toLowerCase().trim() === 'tamanho') continue;
     if (isPizza && typeof _pizzaShouldSkipSizedGroup === 'function' && _pizzaShouldSkipSizedGroup(g)) continue;
     const sel = _imGruposState[g.nome] || [];
+    // Pizza no modo normal com grupo próprio de sabores: escreve a fração de
+    // cada sabor ("1/2 Calabresa, 1/2 Frango") ou "(inteira)", para o meio a
+    // meio sair bem claro no pedido e na impressão.
+    const _fracSabores = sel.length && !isPizza && typeof _grupoSaboresMeio === 'function'
+      && _grupoSaboresMeio(g) && typeof _itemPareceFamiliaPizza === 'function' && _itemPareceFamiliaPizza(item)
+      ? _saboresEmFracao(sel) : '';
+    if (_fracSabores) { parts.push(`${g.nome}: ${_fracSabores}`); continue; }
     if (sel.length) {
       const names = sel.map(o => {
         const qtyPrefix = o.qty > 1 ? `${o.qty}x ` : '';
