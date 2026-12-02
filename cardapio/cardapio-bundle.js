@@ -3186,7 +3186,9 @@ function renderMenu() {
       const label = cat.label || cat.name;
       const gridClass = (_segmento === 'acougue' || _catsCarrossel) ? 'item-grid carousel' : 'item-grid';
       const seeMore = its.length > 4 ? `<span class="section-see-more" onclick="verMaisCat('${String(cat.name).replace(/'/g,"\\'")}')">Ver mais<svg width="10" height="10" viewBox="0 0 16 16" fill="none"><path d="M6 4l4 4-4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>` : '';
-      html += `<div class="section" data-cat="${cat.name}"><div class="section-label-row"><div class="section-label">${label}</div>${seeMore}</div><div class="${gridClass}">${its.map(itemCard).join('')}</div></div>`;
+      // quantidade de opções embaixo do título (só fora do açougue, que tem visual próprio)
+      const qtd = _segmento === 'acougue' ? '' : `<span class="section-qtd">${its.length} ${its.length === 1 ? 'opção' : 'opções'}</span>`;
+      html += `<div class="section" data-cat="${cat.name}"><div class="section-label-row"><div class="section-label">${label}${qtd}</div>${seeMore}</div><div class="${gridClass}">${its.map(itemCard).join('')}</div></div>`;
     }
   });
 
