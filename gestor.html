@@ -3457,7 +3457,10 @@ Use no seu próximo pedido.</textarea>
   <div class="gz-page-head">
     <div>
       <div class="gz-page-title">Clientes</div>
-      <div class="gz-page-sub">Quem já comprou ou se cadastrou no cardápio digital</div>
+      <div class="gz-page-sub">Quem já comprou, se cadastrou no cardápio digital ou foi cadastrado pela loja</div>
+    </div>
+    <div class="gz-head-actions">
+      <button class="btn bp" onclick="abrirNovoCliente()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg> Cadastrar cliente</button>
     </div>
   </div>
 
@@ -3532,7 +3535,29 @@ Use no seu próximo pedido.</textarea>
     <div id="cli-empty" style="display:none;text-align:center;padding:48px 20px;color:var(--muted)">
       
       <div style="font-size:14px;font-weight:600;margin-bottom:6px">Nenhum cliente encontrado</div>
-      <div style="font-size:12px">Os clientes aparecerão aqui quando se cadastrarem no cardápio digital</div>
+      <div style="font-size:12px">Os clientes aparecem aqui quando se cadastram no cardápio digital ou quando você usa o botão Cadastrar cliente</div>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: Cadastrar cliente (fica só na loja logada) -->
+<div class="modal-bg" id="modal-cliente-novo">
+  <div class="modal" style="width:480px;max-height:90vh;overflow-y:auto">
+    <button class="modal-close" onclick="closeModal('modal-cliente-novo')"></button>
+    <h2>Cadastrar cliente</h2>
+    <div class="form-row"><label class="form-label">Nome *</label><input class="form-input" id="novo-cli-nome" placeholder="Nome do cliente" maxlength="80" autocomplete="off"></div>
+    <div class="form-row"><label class="form-label">WhatsApp *</label><input class="form-input" id="novo-cli-phone" type="tel" inputmode="tel" placeholder="(88) 99999-9999" maxlength="16" autocomplete="off" oninput="_cliMascaraTel(this)"></div>
+    <div class="form-row"><label class="form-label">E-mail</label><input class="form-input" id="novo-cli-email" type="email" placeholder="email@exemplo.com" autocomplete="off"></div>
+    <div class="form-row">
+      <label class="form-label">Data de aniversário</label>
+      <input class="form-input" id="novo-cli-aniversario" type="date">
+      <div style="font-size:11px;color:var(--muted);margin-top:4px">Deixe vazio se não souber</div>
+    </div>
+    <div class="form-row"><label class="form-label">Endereço</label><input class="form-input" id="novo-cli-addr" placeholder="Rua, número, bairro" maxlength="200" autocomplete="off"></div>
+    <div id="novo-cli-aviso" style="display:none;font-size:12px;padding:10px 12px;border-radius:10px;margin:4px 0 12px;background:rgba(234,179,8,.1);border:1px solid rgba(234,179,8,.35)"></div>
+    <div style="display:flex;gap:8px;margin-top:8px">
+      <button class="btn bg" style="flex:1;justify-content:center" onclick="closeModal('modal-cliente-novo')">Cancelar</button>
+      <button class="btn bp" style="flex:1;justify-content:center" id="novo-cli-btn" onclick="salvarNovoCliente()">Cadastrar</button>
     </div>
   </div>
 </div>

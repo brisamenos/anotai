@@ -186,7 +186,7 @@ async function baixarBackupCompleto() {
     if (!tid) throw new Error('Sessão inválida — faça login novamente.');
 
     const res = await fetch('/api/backup-completo-gestor', {
-      headers: { 'x-tenant-id': tid }
+      headers: { 'x-tenant-id': tid, ...(_sessao?.token ? { 'Authorization': 'Bearer ' + _sessao.token } : {}) }
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
@@ -1397,6 +1397,87 @@ async function deleteCliente() {
   closeModal('modal-cliente-detalhe');
   renderClientes();
   sbToast('ok', `${c.name || 'Cliente'} removido`);
+}
+
+// ── Cadastrar cliente ────────────────────────────────
+// Grava em "customers" pelo mesmo caminho da edição: o servidor sempre usa a
+// loja do login (x-tenant-id da sessão) e recusa tenant_id diferente no corpo,
+// então o cliente fica só nesta loja. Outra loja pode ter o mesmo telefone
+// cadastrado separado — cada loja tem a sua lista.
+function _cliMascaraTel(el) {
+  const d = String(el.value || '').replace(/\D/g, '').slice(0, 11);
+  let v = d;
+  if (d.length > 2)  v = `(${d.slice(0, 2)}) ${d.slice(2)}`;
+  if (d.length > 6)  v = `(${d.slice(0, 2)}) ${d.slice(2, d.length - 4)}-${d.slice(-4)}`;
+  el.value = v;
+}
+
+function abrirNovoCliente() {
+  ['novo-cli-nome', 'novo-cli-phone', 'novo-cli-email', 'novo-cli-aniversario', 'novo-cli-addr'].forEach(id => {
+    const el = document.getElementById(id); if (el) el.value = '';
+  });
+  const av = document.getElementById('novo-cli-aviso'); if (av) { av.style.display = 'none'; av.innerHTML = ''; }
+  const btn = document.getElementById('novo-cli-btn'); if (btn) { btn.disabled = false; btn.textContent = 'Cadastrar'; }
+  openModal('modal-cliente-novo');
+  setTimeout(() => document.getElementById('novo-cli-nome')?.focus(), 80);
+}
+
+async function salvarNovoCliente() {
+  const nome     = (document.getElementById('novo-cli-nome')?.value || '').trim();
+  const phone    = (document.getElementById('novo-cli-phone')?.value || '').trim();
+  const email    = (document.getElementById('novo-cli-email')?.value || '').trim() || null;
+  const birthday = document.getElementById('novo-cli-aniversario')?.value || null;
+  const addr     = (document.getElementById('novo-cli-addr')?.value || '').trim() || null;
+  const digitos  = phone.replace(/\D/g, '');
+  const aviso    = document.getElementById('novo-cli-aviso');
+
+  if (!nome) { sbToast('err', 'Informe o nome do cliente'); document.getElementById('novo-cli-nome')?.focus(); return; }
+  if (digitos.length < 10) { sbToast('err', 'Informe o WhatsApp com DDD'); document.getElementById('novo-cli-phone')?.focus(); return; }
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { sbToast('err', 'E-mail inválido'); return; }
+
+  // Já existe nesta loja? Compara pelos últimos 8 dígitos (com ou sem 9, com ou sem DDD)
+  const fim8 = digitos.slice(-8);
+  const jaExiste = (cliData || []).find(c => String(c.phone || '').replace(/\D/g, '').slice(-8) === fim8);
+  if (jaExiste) {
+    if (aviso) {
+      aviso.style.display = 'block';
+      aviso.innerHTML = `Esse WhatsApp já está cadastrado em <b>${_escHtmlCli(jaExiste.name || 'um cliente')}</b>. `
+        + `<a href="#" onclick="closeModal('modal-cliente-novo');openClienteModal(${jaExiste.id});return false" style="color:var(--accent);font-weight:700">Abrir cadastro</a>`;
+    }
+    return;
+  }
+
+  const btn = document.getElementById('novo-cli-btn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Cadastrando...'; }
+  sbLoading(true);
+  const { data, error } = await sb.from('customers').insert({ name: nome, phone, email, birthday, addr });
+  sbLoading(false);
+  if (btn) { btn.disabled = false; btn.textContent = 'Cadastrar'; }
+
+  if (error) {
+    const msg = /unique/i.test(error.message || '') ? 'Esse WhatsApp já está cadastrado nesta loja.' : ('Erro ao cadastrar: ' + (error.message || 'tente de novo'));
+    sbToast('err', msg);
+    return;
+  }
+
+  const novo = Array.isArray(data) ? data[0] : data;
+  const agora = new Date().toISOString();
+  cliData.unshift({
+    id: novo?.id, name: nome, phone, email, birthday, addr,
+    created_at: novo?.created_at || agora,
+    orders_count: 0, total_spent: 0, last_order_at: null, fid_pts: null, fid_id: null,
+    _lastOrderDate: null, _createdDate: new Date(novo?.created_at || agora),
+    _birthdayMMDD: birthday ? birthday.slice(5) : null
+  });
+  closeModal('modal-cliente-novo');
+  renderClientes();
+  sbToast('ok', `${nome} cadastrado!`);
+  // Recarrega do servidor para trazer o id e os dados oficiais
+  if (!novo?.id && typeof cliCarregar === 'function') cliCarregar();
+}
+
+function _escHtmlCli(v) {
+  return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
 // ── Fim CLIENTES ─────────────────────────────────────
