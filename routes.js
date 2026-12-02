@@ -287,6 +287,7 @@ function _iniciarPixRecoveryJob(db, log, sseBroadcast, MP_TOKEN_ENV, aplicarBaix
             if (pd.status === 'approved') {
               db.prepare("UPDATE pagamentos_pix SET status='aprovado', paid_at=? WHERE mp_payment_id=?")
                 .run(pd.date_approved || new Date().toISOString(), String(row.mp_payment_id))
+              try { _pixPlatVerificarMeta(db, tenantId, log) } catch {}
 
               const pedAtual = db.prepare("SELECT status, pag FROM orders WHERE id=? AND tenant_id=?").get(row.order_id, tenantId)
               const eraAguardando = pedAtual?.status === 'aguardando_pix'
@@ -581,6 +582,124 @@ function _resolveMpForTenant(db, tenantId, MP_TOKEN_ENV) {
     result.source   = 'env'
   }
   return result
+}
+
+// ═══════════════════════════════════════════════════════
+// PIX NA CONTA DA PLATAFORMA (chave do admin, por loja)
+// ═══════════════════════════════════════════════════════
+// Quando o admin liga "Receber na minha conta" para uma loja, os NOVOS Pix
+// online dessa loja são gerados na conta Mercado Pago da plataforma (global),
+// mesmo que a loja tenha o Mercado Pago próprio cadastrado. Desligando, volta
+// a usar a conta da loja. Vale SÓ para o Pix — cartão continua igual.
+// Pix já gerado não muda de conta: webhook e consulta usam o mp_source
+// gravado na criação (_resolveMpForExistingPayment).
+//
+// Meta (taxa do admin): ao ligar, o admin define uma meta em R$ e a faixa de
+// valor do Pix que pode passar (ex.: de R$ 20 a R$ 50). Só Pix dentro da
+// faixa vão para a plataforma; os outros seguem para a loja. Quando a soma
+// dos Pix APROVADOS desde que ligou chega na meta, a chave desliga sozinha.
+// Pix gerados e ainda não pagos (até 30 min, mesmo prazo do cancelamento de
+// pedido abandonado) contam como reserva: enquanto eles já completam a meta,
+// os próximos vão para a loja — assim não entram vários de uma vez.
+const PIX_PLAT_JANELA_PENDENTE = '-30 minutes'
+const _pixPlatReservas = new Map() // tenant -> [{ id, valor, ts }] Pix em criação (antes de gravar)
+
+function _pixPlatConfig(db, tenantId) {
+  const vazio = { ligado: false, meta: 0, min: 0, max: 0, desde: null, concluido_em: null }
+  if (!tenantId || tenantId === '_global' || tenantId === '_admin') return vazio
+  try {
+    const r = db.prepare(`SELECT COALESCE(pix_conta_plataforma,0) AS ligado, pix_plat_meta AS meta, pix_plat_min AS min,
+      pix_plat_max AS max, pix_plat_desde AS desde, pix_plat_concluido_em AS concluido_em FROM tenants WHERE id=?`).get(tenantId)
+    if (!r) return vazio
+    return { ligado: Number(r.ligado) === 1, meta: parseFloat(r.meta) || 0, min: parseFloat(r.min) || 0,
+      max: parseFloat(r.max) || 0, desde: r.desde || null, concluido_em: r.concluido_em || null }
+  } catch {
+    // Colunas da meta ainda não existem (migração não rodou): só a chave
+    try {
+      const r = db.prepare('SELECT COALESCE(pix_conta_plataforma,0) AS v FROM tenants WHERE id=?').get(tenantId)
+      return { ...vazio, ligado: !!(r && Number(r.v) === 1) }
+    } catch { return vazio }
+  }
+}
+
+function _pixPlatReservado(tenantId) {
+  const agora = Date.now()
+  const lista = (_pixPlatReservas.get(tenantId) || []).filter(r => agora - r.ts < 60000)
+  _pixPlatReservas.set(tenantId, lista)
+  return lista.reduce((s, r) => s + r.valor, 0)
+}
+function _pixPlatReservar(tenantId, valor) {
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
+  const lista = _pixPlatReservas.get(tenantId) || []
+  lista.push({ id, valor: parseFloat(valor) || 0, ts: Date.now() })
+  _pixPlatReservas.set(tenantId, lista)
+  return id
+}
+function _pixPlatLiberar(tenantId, id) {
+  if (!id) return
+  const lista = _pixPlatReservas.get(tenantId)
+  if (lista) _pixPlatReservas.set(tenantId, lista.filter(r => r.id !== id))
+}
+
+// Soma do que entrou na conta da plataforma desde que a chave foi ligada
+function _pixPlatSoma(db, tenantId, desde) {
+  const out = { aprovado: 0, qtd_aprovado: 0, pendente: 0, qtd_pendente: 0 }
+  try {
+    const d = desde || '1970-01-01 00:00:00'
+    const a = db.prepare(`SELECT COUNT(*) AS q, COALESCE(SUM(valor),0) AS v FROM pagamentos_pix
+      WHERE tenant_id=? AND COALESCE(via_plataforma,0)=1 AND status='aprovado' AND created_at >= ?`).get(tenantId, d)
+    const p = db.prepare(`SELECT COUNT(*) AS q, COALESCE(SUM(valor),0) AS v FROM pagamentos_pix
+      WHERE tenant_id=? AND COALESCE(via_plataforma,0)=1 AND status='pendente' AND created_at >= ?
+        AND created_at >= datetime('now', '${PIX_PLAT_JANELA_PENDENTE}')`).get(tenantId, d)
+    out.aprovado = Math.round((a?.v || 0) * 100) / 100; out.qtd_aprovado = a?.q || 0
+    out.pendente = Math.round((p?.v || 0) * 100) / 100; out.qtd_pendente = p?.q || 0
+  } catch {}
+  return out
+}
+
+// Desliga a chave sozinha quando a meta foi atingida. Retorna true se desligou.
+function _pixPlatVerificarMeta(db, tenantId, logFn) {
+  const cfg = _pixPlatConfig(db, tenantId)
+  if (!cfg.ligado || !(cfg.meta > 0)) return false
+  const soma = _pixPlatSoma(db, tenantId, cfg.desde)
+  if (soma.aprovado + 0.001 < cfg.meta) return false
+  try {
+    const r = db.prepare(`UPDATE tenants SET pix_conta_plataforma=0, pix_plat_concluido_em=datetime('now')
+      WHERE id=? AND COALESCE(pix_conta_plataforma,0)=1`).run(tenantId)
+    if (r.changes && typeof logFn === 'function') {
+      logFn('💳', `[PIX PLATAFORMA] meta de R$${cfg.meta.toFixed(2)} atingida tenant=${tenantId} (entrou R$${soma.aprovado.toFixed(2)}) — chave desligada, Pix volta para a conta da loja`)
+    }
+    return !!r.changes
+  } catch { return false }
+}
+
+// Este Pix pode ir para a conta da plataforma? (faixa de valor + meta)
+function _pixPlatPodeUsar(db, tenantId, cfg, valor) {
+  const v = parseFloat(valor) || 0
+  if (cfg.min > 0 && v + 0.001 < cfg.min) return false
+  if (cfg.max > 0 && v - 0.001 > cfg.max) return false
+  if (cfg.meta > 0) {
+    const soma = _pixPlatSoma(db, tenantId, cfg.desde)
+    if (soma.aprovado + 0.001 >= cfg.meta) { _pixPlatVerificarMeta(db, tenantId); return false }
+    // Pix ainda não pagos (e os sendo gerados agora) já completam a meta? Então este vai para a loja.
+    if (soma.aprovado + soma.pendente + _pixPlatReservado(tenantId) + 0.001 >= cfg.meta) return false
+  }
+  return true
+}
+
+// Resolve a conta MP para GERAR um Pix de pedido. Igual a _resolveMpForTenant,
+// exceto quando a chave do admin está ligada para a loja e o Pix se encaixa na
+// regra (faixa e meta): aí usa a conta da plataforma. Se a conta da plataforma
+// não estiver configurada, segue com a conta da loja (o Pix nunca para de
+// funcionar por causa da chave). Quando vai para a plataforma, devolve
+// `reserva` — liberar com _pixPlatLiberar depois de gravar o pagamento.
+function _resolveMpPixForTenant(db, tenantId, MP_TOKEN_ENV, valor) {
+  const cfg = _pixPlatConfig(db, tenantId)
+  if (cfg.ligado && _pixPlatPodeUsar(db, tenantId, cfg, valor)) {
+    const g = _resolveMpForTenant(db, '_global', MP_TOKEN_ENV)
+    if (g.mp_token) return { ...g, source: 'global', via_plataforma: true, reserva: _pixPlatReservar(tenantId, valor) }
+  }
+  return { ..._resolveMpForTenant(db, tenantId, MP_TOKEN_ENV), via_plataforma: false }
 }
 
 // Helper: descobre tenant_id a partir de um mp_payment_id (PIX ou cartão)
@@ -5826,6 +5945,8 @@ module.exports = async function handleRoutes(req, res, ctx) {
 
   // ── Backup simples (trigger) ─────────────────────────
   if (req.method === 'POST' && upath === '/api/backup') {
+    // Só o admin: sem login, qualquer pessoa podia forçar backups seguidos
+    if (!validarSessaoAdmin(req)) { send(res, 401, { error: 'Não autorizado. Faça login no painel admin.' }); return true }
     fazerBackup(true)
     const size = fs.existsSync(BACKUP_PATH) ? fs.statSync(BACKUP_PATH).size : 0
     send(res, 200, { ok: true, path: BACKUP_PATH, size })
@@ -5834,6 +5955,9 @@ module.exports = async function handleRoutes(req, res, ctx) {
 
   // ── Restore simples ──────────────────────────────────
   if (req.method === 'POST' && upath === '/api/restore') {
+    // Só o admin: sem login, qualquer pessoa podia restaurar o backup (o que
+    // trava o sistema e traz de volta registros que tinham sido apagados)
+    if (!validarSessaoAdmin(req)) { send(res, 401, { error: 'Não autorizado. Faça login no painel admin.' }); return true }
     const ok = restaurarBackup()
     send(res, 200, { ok, msg: ok ? 'Restauração concluída' : 'Nenhum backup encontrado' })
     return true
@@ -5917,10 +6041,10 @@ module.exports = async function handleRoutes(req, res, ctx) {
     if (req.method === 'GET' && upath === '/api/admin-backup-download') {
       fazerBackup(true)
       if (!fs.existsSync(BACKUP_PATH)) { send(res, 404, { error: 'Nenhum backup disponível' }); return true }
-      const data  = fs.readFileSync(BACKUP_PATH, 'utf8')
+      // Envia o arquivo aos poucos, sem carregar os ~200 MB na memória de uma vez
       const fname = `backup-completo-${new Date().toISOString().slice(0, 10)}.json`
-      res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Disposition': `attachment; filename="${fname}"`, 'Content-Length': Buffer.byteLength(data) })
-      res.end(data)
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Disposition': `attachment; filename="${fname}"`, 'Content-Length': fs.statSync(BACKUP_PATH).size })
+      fs.createReadStream(BACKUP_PATH).on('error', () => { try { res.destroy() } catch {} }).pipe(res)
       return true
     }
 
@@ -6108,6 +6232,9 @@ module.exports = async function handleRoutes(req, res, ctx) {
   if (req.method === 'GET' && upath === '/api/backup-completo-gestor') {
     const tid = req.headers['x-tenant-id']
     if (!tid) { send(res, 400, { error: 'x-tenant-id obrigatorio' }); return true }
+    // Precisa do login do gestor desta loja (ou do admin). Antes bastava saber
+    // o código da loja para baixar todos os dados dela, inclusive clientes.
+    if (!validarSessaoGestor(req, tid)) { send(res, 401, { error: 'Sessão expirada. Entre de novo no painel.' }); return true }
     const tenant = db.prepare('SELECT id,nome,slug FROM tenants WHERE id=?').get(tid)
     if (!tenant) { send(res, 404, { error: 'Tenant não encontrado' }); return true }
     try {
@@ -6798,7 +6925,9 @@ module.exports = async function handleRoutes(req, res, ctx) {
 
     // ── Resolve conta MP: tenant primeiro, depois global ──
     // Isolamento garantido: tid vem do x-tenant-id (autenticado).
-    const _mpCfg = _resolveMpForTenant(db, tid, MP_TOKEN)
+    // Se o admin ligou "Receber na minha conta" para esta loja, usa a conta
+    // da plataforma (ver _resolveMpPixForTenant).
+    const _mpCfg = _resolveMpPixForTenant(db, tid, MP_TOKEN, _mpValor(valor))
     let mpToken = _mpCfg.mp_token
     let taxa = TAXA_PIX
     // Taxa PIX é da plataforma — sempre lida do global (admin define)
@@ -6810,6 +6939,10 @@ module.exports = async function handleRoutes(req, res, ctx) {
     // Se tenant tem conta própria, taxa da plataforma não se aplica (dinheiro
     // não passa pela carteira interna — vai direto pro MP do gestor)
     if (_mpCfg.source === 'tenant') taxa = 0
+    // Pix na conta da plataforma pela chave do admin: o dinheiro fica com o
+    // admin e o acerto com a loja é feito por fora. Sem taxa e sem saldo na
+    // carteira da loja (nunca vira saldo a repassar nem saque).
+    if (_mpCfg.via_plataforma) taxa = 0
     if (!mpToken) { send(res, 400, { error: 'Token Mercado Pago não configurado.' }); return true }
     // Valida e normaliza o valor ANTES de chamar a API. MP rejeita com 4037
     // ("Invalid transaction_amount") se for string com vírgula, NaN, <=0
@@ -6889,13 +7022,23 @@ module.exports = async function handleRoutes(req, res, ctx) {
         (tenant_id,order_id,mp_payment_id,mp_external_ref,valor,taxa,valor_liquido,status,payer_name,qr_code,qr_code_base64,mp_source)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
         .run(tid, order_id || null, String(mpData.id), extRef, _valorMp, taxa,
-          isMpProprio ? 0 : valorLiq,
+          (isMpProprio || _mpCfg.via_plataforma) ? 0 : valorLiq,
           (mpData.status==='approved'?'aprovado':mpData.status==='rejected'?'rejeitado':mpData.status==='cancelled'?'cancelado':'pendente'),
           client || (isMpProprio ? 'MP_PROPRIO' : ''), qr, qrB64,
           isMpProprio ? 'tenant' : 'global')
 
-      log('💳', `PIX criado: R$${_valorMp} tenant=${tid} mp_id=${mpData.id} conta=${_mpCfg.source}`)
-      send(res, 200, { ok: true, mp_payment_id: mpData.id, qr_code: qr, qr_code_base64: qrB64, valor: _valorMp, taxa, valor_liquido: isMpProprio ? 0 : valorLiq, status: mpData.status })
+      // Marca o Pix que entrou na conta da plataforma pela chave do admin.
+      // UPDATE separado e protegido: se algo falhar aqui, o Pix segue normal.
+      if (_mpCfg.via_plataforma) {
+        try { db.prepare('UPDATE pagamentos_pix SET via_plataforma=1 WHERE mp_payment_id=?').run(String(mpData.id)) } catch {}
+        // Agora o Pix já está gravado e conta como pendente: libera a reserva em memória
+        _pixPlatLiberar(tid, _mpCfg.reserva)
+        // Pix já aprovado na criação (raro) pode completar a meta
+        if (mpData.status === 'approved') { try { _pixPlatVerificarMeta(db, tid, log) } catch {} }
+      }
+
+      log('💳', `PIX criado: R$${_valorMp} tenant=${tid} mp_id=${mpData.id} conta=${_mpCfg.source}${_mpCfg.via_plataforma ? ' (ligado no admin: conta da plataforma)' : ''}`)
+      send(res, 200, { ok: true, mp_payment_id: mpData.id, qr_code: qr, qr_code_base64: qrB64, valor: _valorMp, taxa, valor_liquido: (isMpProprio || _mpCfg.via_plataforma) ? 0 : valorLiq, status: mpData.status })
 
       // ── Envia copia e cola via WhatsApp ────────────────────────────────────
       if (qr && body.phone) {
@@ -6955,6 +7098,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
       // Atualiza status do pagamento apenas se mudou
       if (rowAtual && rowAtual.status !== novoStatus) {
         db.prepare('UPDATE pagamentos_pix SET status=?,paid_at=? WHERE mp_payment_id=?').run(novoStatus, pd.date_approved || null, String(mpId))
+        if (novoStatus === 'aprovado') { try { _pixPlatVerificarMeta(db, rowAtual.tenant_id, log) } catch {} }
       }
       // Libera o pedido para o gestor SEMPRE que aprovado — independente de mudança de status
       // (corrige race condition: webhook pode ter setado 'aprovado' antes do poll chegar aqui)
@@ -7210,6 +7354,8 @@ module.exports = async function handleRoutes(req, res, ctx) {
         marcarDirty()
         if (novoStatus === 'aprovado') {
           log('✅', `Webhook MP APROVADO (PIX): R$${row.valor} tenant=${row.tenant_id}`)
+          // Pix na conta da plataforma: se completou a meta, a chave desliga sozinha
+          try { _pixPlatVerificarMeta(db, row.tenant_id, log) } catch {}
           if (row.order_id) {
             const pedAtual = db.prepare("SELECT status, pag FROM orders WHERE id=? AND tenant_id=?").get(row.order_id, row.tenant_id)
             const eraAguardando = pedAtual?.status === 'aguardando_pix'
@@ -7732,8 +7878,20 @@ module.exports = async function handleRoutes(req, res, ctx) {
       let cartao = {}
       try { cartao = porTenant(db.prepare("SELECT tenant_id, COALESCE(SUM(valor),0) AS v FROM pagamentos_cartao WHERE status='aprovado' GROUP BY tenant_id").all()) } catch { /* tabela pode não existir em base antiga */ }
       const sacado = porTenant(db.prepare("SELECT tenant_id, COALESCE(SUM(valor_liquido),0) AS v FROM saques WHERE status IN ('pendente','aprovado','pago') GROUP BY tenant_id").all())
+      // Chave "Receber na minha conta" (por loja) e o que já entrou por ela.
+      // Protegido: se a migração ainda não rodou, a tela abre como antes.
+      const naPlataforma = {}
+      try { db.prepare('SELECT id FROM tenants WHERE COALESCE(pix_conta_plataforma,0)=1').all().forEach(r => { try { _pixPlatVerificarMeta(db, r.id, log) } catch {} }) } catch {}
+      try { db.prepare('SELECT id FROM tenants WHERE COALESCE(pix_conta_plataforma,0)=1').all().forEach(r => { naPlataforma[r.id] = true }) } catch {}
+      let viaPlat = {}
+      try {
+        viaPlat = porTenant(db.prepare(`SELECT tenant_id, COUNT(*) AS qtd, COALESCE(SUM(valor),0) AS valor,
+            COALESCE(SUM(CASE WHEN ${NA_JANELA} THEN valor ELSE 0 END),0) AS valor_30d,
+            MAX(datetime(COALESCE(paid_at, created_at))) AS ultimo
+          FROM pagamentos_pix WHERE status='aprovado' AND COALESCE(via_plataforma,0)=1 GROUP BY tenant_id`).all())
+      } catch {}
 
-      const resumo = { usando_geral: 0, em_uso_30d: 0, conta_propria: 0, manual: 0, sem_pix: 0, qtd_30d: 0, valor_30d: 0, taxas_30d: 0, saldo_repassar: 0 }
+      const resumo = { usando_geral: 0, em_uso_30d: 0, conta_propria: 0, manual: 0, sem_pix: 0, qtd_30d: 0, valor_30d: 0, taxas_30d: 0, saldo_repassar: 0, na_sua_conta: 0 }
       const lojas = tenants.map(t => {
         const ia = safeJson(cfgs[t.id]?.ia_config)
         const temProprio     = !!limpa(ia.mp_token)
@@ -7752,8 +7910,20 @@ module.exports = async function handleRoutes(req, res, ctx) {
           qtd_total: g.qtd_total || 0, valor_total: num(g.valor_total),
           ultimo_pagamento: g.ultimo || null, saldo_carteira: num(saldo),
           mp_proprio: temProprio, mp_token_final: temProprio ? limpa(ia.mp_token).slice(-6) : '',
-          mp_public_key: temProprio && !!limpa(ia.mp_public_key)
+          mp_public_key: temProprio && !!limpa(ia.mp_public_key),
+          // Chave do admin: Pix online desta loja caindo na conta da plataforma
+          pix_na_plataforma: !!naPlataforma[t.id], pix_online_ligado: onlineLigado,
+          via_plataforma_qtd: viaPlat[t.id]?.qtd || 0, via_plataforma_valor: num(viaPlat[t.id]?.valor),
+          via_plataforma_30d: num(viaPlat[t.id]?.valor_30d), via_plataforma_ultimo: viaPlat[t.id]?.ultimo || null
         }
+        // Meta da chave (ligada agora ou a última que foi concluída)
+        const _pc = _pixPlatConfig(db, t.id)
+        if (_pc.meta > 0 && (_pc.ligado || _pc.concluido_em)) {
+          const _ps = _pixPlatSoma(db, t.id, _pc.desde)
+          linha.pix_plat = { meta: _pc.meta, min: _pc.min, max: _pc.max, desde: _pc.desde, concluido_em: _pc.concluido_em,
+            entrou: _ps.aprovado, qtd: _ps.qtd_aprovado, pendente: _pc.ligado ? _ps.pendente : 0, qtd_pendente: _pc.ligado ? _ps.qtd_pendente : 0 }
+        }
+        if (linha.pix_na_plataforma) resumo.na_sua_conta++
         if (modo === 'geral') resumo.usando_geral++
         else if (modo === 'proprio') resumo.conta_propria++
         else if (modo === 'manual') resumo.manual++
@@ -7827,6 +7997,50 @@ module.exports = async function handleRoutes(req, res, ctx) {
     return true
   }
 
+  // ── Admin: ligar/desligar "Receber na minha conta" de uma loja ──
+  // Ligado: os novos Pix online da loja caem na conta Mercado Pago da
+  // plataforma, mesmo com o Mercado Pago próprio dela cadastrado. Sem taxa
+  // e sem virar saldo a repassar (o acerto com a loja é feito por fora).
+  // Desligado: volta a cair na conta da loja. A loja não recebe aviso.
+  if (req.method === 'POST' && upath === '/api/admin/pix-geral/plataforma') {
+    const adm = validarSessaoAdmin(req)
+    if (!adm) { send(res, 401, { error: 'Não autorizado' }); return true }
+    const body = await readBody(req)
+    const tid = String(body?.tenant_id || '')
+    const ligar = body?.ativo === true
+    if (!tid) { send(res, 400, { error: 'tenant_id obrigatório' }); return true }
+    // Meta e faixa de valor do Pix (só ao ligar)
+    const _r2 = (v) => Math.round((parseFloat(String(v ?? '').replace(',', '.')) || 0) * 100) / 100
+    const meta = _r2(body?.meta), vMin = _r2(body?.min), vMax = _r2(body?.max)
+    if (ligar) {
+      if (!(meta > 0)) { send(res, 400, { error: 'Informe o valor da meta.' }); return true }
+      if (vMin < 0 || vMax < 0) { send(res, 400, { error: 'Os valores não podem ser negativos.' }); return true }
+      if (vMax > 0 && vMin > vMax) { send(res, 400, { error: 'O valor mínimo do Pix não pode ser maior que o máximo.' }); return true }
+    }
+    try {
+      const t = db.prepare('SELECT id, nome, slug FROM tenants WHERE id=?').get(tid)
+      if (!t) { send(res, 404, { error: 'Loja não encontrada' }); return true }
+      if (ligar) {
+        const g = _resolveMpForTenant(db, '_global', MP_TOKEN)
+        if (!g.mp_token) {
+          send(res, 400, { error: 'A conta geral do Mercado Pago não está configurada. Cadastre o Access Token em Saques PIX antes de ligar.' })
+          return true
+        }
+        // Cada vez que liga começa uma meta nova (conta só o que entrar daqui pra frente)
+        db.prepare(`UPDATE tenants SET pix_conta_plataforma=1, pix_plat_meta=?, pix_plat_min=?, pix_plat_max=?,
+          pix_plat_desde=datetime('now'), pix_plat_concluido_em=NULL WHERE id=?`).run(meta, vMin || null, vMax || null, tid)
+      } else {
+        db.prepare('UPDATE tenants SET pix_conta_plataforma=0 WHERE id=?').run(tid)
+      }
+      marcarDirty()
+      _registrarAudit(adm, { acao: ligar ? 'pix_na_conta_plataforma_ligar' : 'pix_na_conta_plataforma_desligar', alvo_tipo: 'tenant', alvo_id: tid, alvo_nome: t.nome || t.slug || tid,
+        detalhes: ligar ? { meta, min: vMin || null, max: vMax || null } : undefined }, req.headers)
+      log('💳', `[ADMIN] Pix da loja ${t.nome || tid} ${ligar ? `agora cai na conta da plataforma (meta R$${meta.toFixed(2)}, Pix de R$${vMin.toFixed(2)} a ${vMax ? 'R$' + vMax.toFixed(2) : 'sem máximo'})` : 'voltou para a conta da loja'}`)
+      send(res, 200, { ok: true, tenant_id: tid, ativo: ligar, meta: ligar ? meta : undefined })
+    } catch (e) { log('❌', '/api/admin/pix-geral/plataforma erro:', e.message); send(res, 500, { error: e.message }) }
+    return true
+  }
+
   // ── Admin: histórico de pagamentos Pix ───────────────────────
   if (req.method === 'GET' && upath === '/api/admin/pix-historico') {
     if (!validarSessaoAdmin(req)) { send(res, 401, { error: 'Não autorizado' }); return true }
@@ -7845,6 +8059,9 @@ module.exports = async function handleRoutes(req, res, ctx) {
       if (origem === 'plano') where.push("COALESCE(p.payer_name,'') LIKE 'PLANO:%'")
       else if (origem === 'tenant') where.push("COALESCE(p.mp_source,'global')='tenant' AND COALESCE(p.payer_name,'') NOT LIKE 'PLANO:%'")
       else if (origem === 'global') where.push("COALESCE(p.mp_source,'global')='global' AND COALESCE(p.payer_name,'') NOT LIKE 'PLANO:%'")
+      // Pix que caíram na conta da plataforma pela chave "Receber na minha conta"
+      const _temViaPlat = (() => { try { db.prepare('SELECT via_plataforma FROM pagamentos_pix LIMIT 0').all(); return true } catch { return false } })()
+      if (origem === 'plataforma') where.push(_temViaPlat ? 'COALESCE(p.via_plataforma,0)=1' : '0')
       // datas no horário de Brasília
       if (/^\d{4}-\d{2}-\d{2}$/.test(de)) { where.push("date(datetime(p.created_at,'-3 hours')) >= ?"); args.push(de) }
       if (/^\d{4}-\d{2}-\d{2}$/.test(ate)) { where.push("date(datetime(p.created_at,'-3 hours')) <= ?"); args.push(ate) }
@@ -7852,7 +8069,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
       const W = where.length ? 'WHERE ' + where.join(' AND ') : ''
       const base = `FROM pagamentos_pix p LEFT JOIN tenants t ON t.id=p.tenant_id ${W}`
       const rows = db.prepare(`SELECT p.id, p.tenant_id, t.nome AS loja, t.slug, p.order_id, p.mp_payment_id, p.valor, p.taxa, p.valor_liquido,
-          p.status, p.payer_name, COALESCE(p.mp_source,'global') AS mp_source, p.created_at, p.paid_at
+          p.status, p.payer_name, COALESCE(p.mp_source,'global') AS mp_source, ${_temViaPlat ? 'COALESCE(p.via_plataforma,0)' : '0'} AS via_plataforma, p.created_at, p.paid_at
         ${base} ORDER BY p.created_at DESC, p.id DESC LIMIT ? OFFSET ?`).all(...args, limit, offset)
       const tot = db.prepare(`SELECT COUNT(*) AS qtd,
           SUM(CASE WHEN p.status='aprovado' THEN 1 ELSE 0 END) AS qtd_aprovado,

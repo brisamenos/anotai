@@ -1322,6 +1322,17 @@ const MIGRATIONS = [
   { version:97, description:'preço do salão (garçom/mesa) separado do preço do delivery — vazio = usa o preço normal', up:[
     `ALTER TABLE menu_items ADD COLUMN price_mesa REAL`
   ]},
+  { version:98, description:'admin pode mandar o Pix online de uma loja com Mercado Pago próprio para a conta da plataforma (liga/desliga por loja) e marca os Pix que entraram assim', up:[
+    `ALTER TABLE tenants ADD COLUMN pix_conta_plataforma INTEGER DEFAULT 0`,
+    `ALTER TABLE pagamentos_pix ADD COLUMN via_plataforma INTEGER DEFAULT 0`
+  ]},
+  { version:99, description:'Pix na conta da plataforma com meta: valor da meta, faixa de valor do Pix que pode passar, quando ligou e quando a meta foi atingida', up:[
+    `ALTER TABLE tenants ADD COLUMN pix_plat_meta REAL`,
+    `ALTER TABLE tenants ADD COLUMN pix_plat_min REAL`,
+    `ALTER TABLE tenants ADD COLUMN pix_plat_max REAL`,
+    `ALTER TABLE tenants ADD COLUMN pix_plat_desde TEXT`,
+    `ALTER TABLE tenants ADD COLUMN pix_plat_concluido_em TEXT`
+  ]},
 ]
 
 function runMigrations() {

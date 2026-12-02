@@ -2119,6 +2119,7 @@ body.theme-light ::-webkit-scrollbar-thumb{background:#cbd5e1}
                 <option value="geral">Usando o Pix geral</option>
                 <option value="uso30">Com pagamento em 30 dias</option>
                 <option value="proprio">Conta própria do Mercado Pago</option>
+                <option value="na_sua_conta">Recebendo na sua conta (ligado por você)</option>
                 <option value="mp_ativas">Lojas ativas com chaves do Mercado Pago</option>
                 <option value="com_saldo">Com saldo a receber</option>
                 <option value="manual">Chave Pix manual</option>
@@ -2137,6 +2138,7 @@ body.theme-light ::-webkit-scrollbar-thumb{background:#cbd5e1}
         <div style="font-size:12px;color:var(--muted);line-height:1.6;margin-top:-6px">
           Pix geral: o pagamento cai na conta do Mercado Pago da plataforma e vira saldo na carteira da loja, que depois pede o saque.
           Conta própria: a loja cadastrou o Mercado Pago dela e recebe direto, sem passar pela carteira.
+          Na sua conta, ligado por você: a loja tem conta própria, mas você ligou "Receber na minha conta"; os Pix dela que se encaixam na regra caem na conta da plataforma, sem taxa e sem virar saldo a repassar, até chegar na meta.
           Os valores desta tela contam só pagamentos aprovados.
         </div>
       </div>
@@ -4520,7 +4522,7 @@ async function cliEstimaCarregar(id) {
     document.getElementById('cli-estima-teste-ate').value = d.teste_ate ? String(d.teste_ate).slice(0,10) : '';
     document.getElementById('cli-estima-valor').value = (d.valor !== null && d.valor !== undefined) ? d.valor : '';
     const u = d.uso_mes || {};
-    document.getElementById('cli-estima-uso').textContent = (u.perguntas || u.falas) ? `Neste mês: ${u.perguntas || 0} pergunta(s), ${u.falas || 0} fala(s) com voz premium` : (st !== 'desligada' ? 'Ainda não usou neste mês' : '');
+    document.getElementById('cli-estima-uso').textContent = (u.perguntas || u.falas) ? `Neste mês: ${u.perguntas || 0} pergunta(s), ${u.falas || 0} fala(s) com voz premium${u.transcricoes ? ', ' + u.transcricoes + ' áudio(s) transcrito(s)' : ''}` : (st !== 'desligada' ? 'Ainda não usou neste mês' : '');
     cliEstimaVer();
     if (d.situacao && d.situacao.status === 'teste_encerrado') document.getElementById('cli-estima-info').textContent = 'O teste terminou em ' + String(d.teste_ate).slice(0,10).split('-').reverse().join('/') + '. Escolha Ativa para cobrar ou dê mais dias de teste.';
   } catch (e) {}
@@ -5396,7 +5398,7 @@ async function carregarPixGeral() {
     const m = d.resumo || {};
     const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
     document.getElementById('pxg-usando').textContent = m.usando_geral || 0;
-    document.getElementById('pxg-usando-sub').textContent = `${m.em_uso_30d || 0} com pagamento em 30 dias`;
+    document.getElementById('pxg-usando-sub').textContent = `${m.em_uso_30d || 0} com pagamento em 30 dias` + (m.na_sua_conta ? ` · ${m.na_sua_conta} ${m.na_sua_conta === 1 ? 'loja recebendo' : 'lojas recebendo'} na sua conta` : '');
     document.getElementById('pxg-valor').textContent = fiscalMoney(m.valor_30d);
     document.getElementById('pxg-valor-sub').textContent = plural(m.qtd_30d || 0, 'pagamento', 'pagamentos');
     document.getElementById('pxg-taxas').textContent = fiscalMoney(m.taxas_30d);
@@ -5423,11 +5425,12 @@ function renderPixGeral() {
   if (filtro === 'uso30') lista = lista.filter(l => l.qtd_30d > 0);
   else if (filtro === 'mp_ativas') lista = lista.filter(l => l.mp_proprio && l.ativo);
   else if (filtro === 'com_saldo') lista = lista.filter(l => l.saldo_carteira > 0);
+  else if (filtro === 'na_sua_conta') lista = lista.filter(l => l.pix_na_plataforma);
   else if (filtro) lista = lista.filter(l => l.modo === filtro);
   lista.sort((a, b) => (b.valor_30d - a.valor_30d) || (b.valor_total - a.valor_total) || String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
   document.getElementById('pxg-count').textContent = lista.length;
   if (!lista.length) {
-    const vazio = { geral: 'Nenhuma loja está usando o Pix online geral.', uso30: 'Nenhuma loja recebeu pelo Pix geral nos últimos 30 dias.', proprio: 'Nenhuma loja com conta própria do Mercado Pago.', manual: 'Nenhuma loja usando chave Pix manual.', mp_ativas: 'Nenhuma loja ativa com Mercado Pago próprio cadastrado.', com_saldo: 'Nenhuma loja com saldo a receber.', sem_pix: 'Nenhuma loja sem Pix online.' };
+    const vazio = { geral: 'Nenhuma loja está usando o Pix online geral.', uso30: 'Nenhuma loja recebeu pelo Pix geral nos últimos 30 dias.', proprio: 'Nenhuma loja com conta própria do Mercado Pago.', manual: 'Nenhuma loja usando chave Pix manual.', mp_ativas: 'Nenhuma loja ativa com Mercado Pago próprio cadastrado.', com_saldo: 'Nenhuma loja com saldo a receber.', sem_pix: 'Nenhuma loja sem Pix online.', na_sua_conta: 'Nenhuma loja está recebendo na sua conta agora. Use o botão "Receber na minha conta" na loja com conta própria.' };
     tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;padding:32px;color:var(--muted)"><div class="empty-state"><div class="es-icon">${adminIcon('coin')}</div><div class="es-msg">${q ? 'Nenhuma loja encontrada com essa busca.' : (vazio[filtro] || 'Nenhuma loja cadastrada.')}</div></div></td></tr>`;
     return;
   }
@@ -5446,7 +5449,7 @@ function renderPixGeral() {
         <div style="font-weight:700">${escapeHtml(l.nome || '—')}</div>
         <div style="font-size:11px;color:var(--muted)">${escapeHtml(l.slug || '')}${l.ativo ? '' : ' · loja inativa'}</div>
       </td>
-      <td>${modoBadge(l)}${l.modo === 'geral' && !l.ligado_de_proposito ? '<div style="font-size:11px;color:var(--muted);margin-top:4px">ligado por padrão</div>' : ''}</td>
+      <td>${l.pix_na_plataforma ? '<span class="badge bg-green">Na sua conta, ligado por você</span>' : modoBadge(l)}${l.modo === 'geral' && !l.ligado_de_proposito ? '<div style="font-size:11px;color:var(--muted);margin-top:4px">ligado por padrão</div>' : ''}${_pxgChavePlataforma(l)}</td>
       <td>${l.qtd_30d || 0}</td>
       <td style="font-weight:700">${fiscalMoney(l.valor_30d)}</td>
       <td>${fiscalMoney(l.valor_total)}<div style="font-size:11px;color:var(--muted)">${l.qtd_total || 0} ${l.qtd_total === 1 ? 'pagamento' : 'pagamentos'}</div></td>
@@ -5457,6 +5460,85 @@ function renderPixGeral() {
         : '<span style="font-size:12px;color:var(--muted)">Não cadastrado</span>'}</td>
       <td><button class="btn bg2 bsm" onclick="abrirHistoricoPix('${escapeHtml(l.tenant_id)}')">Histórico</button></td>
     </tr>`).join('');
+}
+
+// ── Receber na minha conta: Pix da loja com MP próprio cai na conta da plataforma ──
+function _pxgChavePlataforma(l) {
+  // Só faz sentido para loja com Mercado Pago próprio (ou que já está ligada)
+  if (!l.mp_proprio && !l.pix_na_plataforma) return '';
+  const tid = escapeHtml(l.tenant_id);
+  const linha = (txt, cor) => `<div style="font-size:11px;color:${cor || 'var(--text-2)'};margin-top:4px;line-height:1.45">${txt}</div>`;
+  const dataHora = v => { if (!v) return ''; const dt = new Date(String(v).replace(' ', 'T') + 'Z'); return isNaN(dt) ? '' : dt.toLocaleDateString('pt-BR') + ' às ' + dt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); };
+  const faixa = m => m.min > 0 && m.max > 0 ? `Só Pix de ${fiscalMoney(m.min)} a ${fiscalMoney(m.max)}`
+    : m.min > 0 ? `Só Pix a partir de ${fiscalMoney(m.min)}` : m.max > 0 ? `Só Pix até ${fiscalMoney(m.max)}` : 'Pix de qualquer valor';
+  const m = l.pix_plat;
+  if (!l.pix_na_plataforma) {
+    const ultima = m && m.concluido_em
+      ? linha(`Meta de ${fiscalMoney(m.meta)} atingida em ${dataHora(m.concluido_em)}. Entrou ${fiscalMoney(m.entrou)} (${m.qtd} Pix).`, 'var(--success)') : '';
+    return `${ultima}<div><button class="btn bg2 bsm" style="margin-top:6px" onclick="abrirPixNaMinhaConta('${tid}', true)">Receber na minha conta</button></div>`;
+  }
+  const aviso = !l.pix_online_ligado ? linha('O Pix online está desligado na loja, então nada entra até ela ligar.', 'var(--orange)') : '';
+  let meta = '';
+  if (m) {
+    const pct = Math.max(0, Math.min(100, Math.round((m.entrou / m.meta) * 100)));
+    meta = linha(`Meta: entrou <strong>${fiscalMoney(m.entrou)}</strong> de ${fiscalMoney(m.meta)}`)
+      + `<div style="height:5px;border-radius:4px;background:var(--border);margin-top:4px;max-width:200px;overflow:hidden"><div style="height:100%;width:${pct}%;background:var(--success)"></div></div>`
+      + linha(faixa(m), 'var(--muted)')
+      + (m.qtd_pendente ? linha(`${fiscalMoney(m.pendente)} aguardando o cliente pagar (${m.qtd_pendente} Pix)`, 'var(--orange)') : '');
+  } else {
+    meta = l.via_plataforma_qtd ? linha(`Entrou na sua conta: ${fiscalMoney(l.via_plataforma_valor)} (${l.via_plataforma_qtd} Pix)`) : linha('Nenhum Pix entrou por aqui ainda', 'var(--muted)');
+  }
+  return `${aviso}${meta}<div><button class="btn bd bsm" style="margin-top:6px" onclick="abrirPixNaMinhaConta('${tid}', false)">Voltar para a conta da loja</button></div>`;
+}
+function abrirPixNaMinhaConta(tid, ligar) {
+  const loja = _pxgLoja(tid);
+  const nome = escapeHtml(loja.nome || loja.slug || tid);
+  const p = 'font-size:13px;line-height:1.6;color:var(--text-2);margin-bottom:12px';
+  const campo = (id, rotulo, valor, dica) => `<label style="display:block;flex:1;min-width:120px">
+      <span style="display:block;font-size:12px;font-weight:600;margin-bottom:4px">${rotulo}</span>
+      <input class="minput" id="${id}" inputmode="decimal" placeholder="0,00" value="${valor}" style="width:100%">
+      ${dica ? `<span style="display:block;font-size:11px;color:var(--muted);margin-top:3px">${dica}</span>` : ''}
+    </label>`;
+  const corpo = ligar
+    ? `<p style="${p}">Os próximos Pix online de <strong>${nome}</strong> que se encaixarem na regra abaixo vão cair na conta do Mercado Pago da plataforma. Quando o total chegar na meta, desliga sozinho e tudo volta para a conta da loja.</p>
+       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+         ${campo('pxg-plat-meta', 'Meta (R$)', '', 'Quanto você quer receber')}
+         ${campo('pxg-plat-min', 'Pix a partir de (R$)', '20,00', 'Menor que isso vai para a loja')}
+         ${campo('pxg-plat-max', 'Pix até (R$)', '50,00', 'Maior que isso vai para a loja')}
+       </div>
+       <p style="${p};font-size:12px;margin-bottom:16px">O último Pix pode passar um pouco da meta (ex.: meta de R$ 30 e entra um de R$ 40). Enquanto um Pix gerado ainda não foi pago e já completa a meta, os próximos vão para a loja. Sem taxa e sem saldo a repassar; o cartão continua na conta da loja.</p>`
+    : `<p style="${p}">Os próximos Pix online de <strong>${nome}</strong> voltam a cair na conta do Mercado Pago da própria loja, mesmo sem ter chegado na meta.</p>
+       <p style="${p};margin-bottom:16px">Pix que já foram gerados continuam na conta em que foram criados.</p>`;
+  _pxgModal('m-pxg-plat', '520px', `<h2>${ligar ? 'Receber na minha conta' : 'Voltar para a conta da loja'}</h2>${corpo}
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button class="btn bg2 bsm" onclick="document.getElementById('m-pxg-plat').remove()">Cancelar</button>
+      <button class="btn ${ligar ? 'bp' : 'bd'} bsm" id="pxg-plat-btn" onclick="confirmarPixNaMinhaConta('${escapeHtml(tid)}', ${ligar ? 'true' : 'false'})">${ligar ? 'Ligar' : 'Desligar'}</button>
+    </div>`);
+  if (ligar) setTimeout(() => document.getElementById('pxg-plat-meta')?.focus(), 50);
+}
+async function confirmarPixNaMinhaConta(tid, ligar) {
+  const btn = document.getElementById('pxg-plat-btn');
+  const num = id => { let v = String(document.getElementById(id)?.value || '').replace(/[R$\s]/g, ''); if (v.includes(',')) v = v.replace(/\./g, '').replace(',', '.'); return v === '' ? 0 : parseFloat(v); };
+  const corpo = { tenant_id: tid, ativo: !!ligar };
+  if (ligar) {
+    corpo.meta = num('pxg-plat-meta'); corpo.min = num('pxg-plat-min'); corpo.max = num('pxg-plat-max');
+    if (!(corpo.meta > 0)) { toast('err', 'Informe o valor da meta'); document.getElementById('pxg-plat-meta')?.focus(); return; }
+    if ([corpo.min, corpo.max].some(v => isNaN(v) || v < 0)) { toast('err', 'Confira os valores do Pix'); return; }
+    if (corpo.max > 0 && corpo.min > corpo.max) { toast('err', 'O valor "a partir de" não pode ser maior que o "até"'); return; }
+  }
+  if (btn) { btn.disabled = true; btn.textContent = ligar ? 'Ligando...' : 'Desligando...'; }
+  try {
+    const r = await fetch('/api/admin/pix-geral/plataforma', { method: 'POST', headers: adminAuthHeader(), body: JSON.stringify(corpo) });
+    if (r.status === 401) { toast('err', 'Sessão expirada'); setTimeout(doLogout, 1500); return; }
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'Não foi possível alterar');
+    document.getElementById('m-pxg-plat')?.remove();
+    toast('ok', ligar ? `Ligado: meta de ${fiscalMoney(corpo.meta)} na sua conta` : 'Desligado: os próximos Pix voltam para a conta da loja');
+    carregarPixGeral();
+  } catch (e) {
+    toast('err', e.message);
+    if (btn) { btn.disabled = false; btn.textContent = ligar ? 'Ligar' : 'Desligar'; }
+  }
 }
 
 // ── Chaves do Mercado Pago da loja, zerar saldo e histórico Pix ─────────
@@ -5562,6 +5644,7 @@ function abrirHistoricoPix(tid) {
       </select>
       <select id="pxh-origem" ${sel} onchange="carregarHistoricoPix()">
         <option value="">Todas as contas</option><option value="global">Conta da plataforma</option>
+        <option value="plataforma">Na sua conta, ligado por você</option>
         <option value="tenant">Conta própria da loja</option><option value="plano">Mensalidades</option>
       </select>
       <input type="date" id="pxh-de" ${sel} value="${ymd(ini)}" onchange="carregarHistoricoPix()" title="De">
@@ -5625,10 +5708,10 @@ function renderHistoricoPix() {
       <td>${p.order_id ? '#' + escapeHtml(p.order_id) : '—'}</td>
       <td style="font-size:12px">${escapeHtml(p.payer_name || '—')}</td>
       <td style="font-weight:700;white-space:nowrap">${fiscalMoney(p.valor)}</td>
-      <td style="font-size:12px;white-space:nowrap">${p.origem === 'global' ? fiscalMoney(p.taxa) : '—'}</td>
-      <td style="font-size:12px;white-space:nowrap">${p.origem === 'global' ? fiscalMoney(p.valor_liquido) : '—'}</td>
+      <td style="font-size:12px;white-space:nowrap">${p.origem === 'global' && !p.via_plataforma ? fiscalMoney(p.taxa) : '—'}</td>
+      <td style="font-size:12px;white-space:nowrap">${p.origem === 'global' && !p.via_plataforma ? fiscalMoney(p.valor_liquido) : '—'}</td>
       <td><span class="badge ${cls}">${txt}</span></td>
-      <td style="font-size:12px">${conta[p.origem] || '—'}</td>
+      <td style="font-size:12px">${conta[p.origem] || '—'}${p.via_plataforma ? '<div style="font-size:11px;color:var(--accent)">ligado por você</div>' : ''}</td>
       <td style="font-size:11.5px;font-family:monospace;color:var(--text-2)">${escapeHtml(p.mp_payment_id || '—')}</td>
     </tr>`;
   }).join('');
@@ -5644,7 +5727,7 @@ async function exportarHistoricoPix() {
     const linhas = [['Data', 'Pago em', 'Loja', 'Pedido', 'Pagador', 'Valor', 'Taxa', 'Liquido', 'Status', 'Conta', 'ID Mercado Pago']];
     const conta = { global: 'Plataforma', tenant: 'Propria da loja', plano: 'Mensalidade' };
     const n = v => (parseFloat(v) || 0).toFixed(2).replace('.', ',');
-    (d.rows || []).forEach(p => linhas.push([p.created_at || '', p.paid_at || '', p.loja || p.tenant_id, p.order_id || '', p.payer_name || '', n(p.valor), n(p.taxa), n(p.valor_liquido), p.status || '', conta[p.origem] || '', p.mp_payment_id || '']));
+    (d.rows || []).forEach(p => linhas.push([p.created_at || '', p.paid_at || '', p.loja || p.tenant_id, p.order_id || '', p.payer_name || '', n(p.valor), n(p.taxa), n(p.valor_liquido), p.status || '', (conta[p.origem] || '') + (p.via_plataforma ? ' (ligado pelo admin)' : ''), p.mp_payment_id || '']));
     const csv = '﻿' + linhas.map(l => l.map(c => `"${String(c).replace(/"/g, '""')}"`).join(';')).join('\r\n');
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
