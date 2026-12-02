@@ -5365,7 +5365,7 @@ async function _printAskReprintItemChoice(order, ticket) {
         </div>
         <div style="display:flex;flex-direction:column;gap:10px">
           <label style="display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700">
-            <input type="checkbox" id="print-choice-receipt" style="width:16px;height:16px;flex-shrink:0">
+            <input type="checkbox" id="print-choice-receipt" ${order && !order.mesa_num && ticket && ticket.principal ? 'checked' : ''} style="width:16px;height:16px;flex-shrink:0">
             Recibo do caixa (valores / pagamento)
           </label>
           <div style="border-top:1px solid var(--border);margin:2px 0"></div>
@@ -6657,6 +6657,7 @@ function _printPCGetConfig() {
       printer: c.printer || '',
       categorias: Array.isArray(c.categorias) ? c.categorias : [],
       recibo: !!c.recibo,
+      viaPreparo: c.viaPreparo === true,
       tipos: _printPCTiposNorm(c.tipos)
     };
   } catch (_) {
@@ -6760,7 +6761,10 @@ async function _printPorComputador(order, ticket, cfg, fmt, opts = {}) {
 
   let ok = false;
   if (incluirRecibo && ticket.principal) ok = (await imprimir(ticket.principal)) || ok;
-  if (meus.length) ok = (await imprimir(_buildSetorHtml(order, cfg, pc.nome || 'Producao', meus))) || ok;
+  // Recibo completo já saiu (com todos os itens, total, troco e pagamento):
+  // a via de preparo sem valores só sai junto se o computador pedir.
+  const pularPreparo = !opts.manualChoice && incluirRecibo && ticket.principal && pc.viaPreparo !== true;
+  if (meus.length && !pularPreparo) ok = (await imprimir(_buildSetorHtml(order, cfg, pc.nome || 'Producao', meus))) || ok;
   if (ok) sbToast('ok', '🖨️ Impresso' + (impressora ? ' → ' + impressora : ''));
 }
 
@@ -6948,6 +6952,10 @@ async function _renderPrintPorComputador() {
         <input type="checkbox" ${pc.recibo ? 'checked' : ''} onchange="_printPCSetCampo('recibo', this.checked)" style="width:16px;height:16px">
         <span><b>Imprimir recibo do caixa aqui</b> <span style="color:var(--muted)">(pedido completo com valores — delivery/balcão)</span></span>
       </label>
+      ${pc.recibo ? `<label style="display:flex;align-items:center;gap:8px;font-size:12px;cursor:pointer;margin-left:24px">
+        <input type="checkbox" ${pc.viaPreparo ? 'checked' : ''} onchange="_printPCSetCampo('viaPreparo', this.checked)" style="width:16px;height:16px">
+        <span>Junto com o recibo, imprimir também a via de preparo <span style="color:var(--muted)">(sem valores)</span></span>
+      </label>` : ''}
       ${!pc.recibo && !reciboOutros.length ? `<div style="font-size:10px;color:var(--warn,#c99b3a)">Nenhum computador está imprimindo o recibo do caixa.</div>` : ''}
       <div>
         <label class="form-label">Categorias que este computador imprime</label>
