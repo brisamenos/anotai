@@ -458,6 +458,14 @@ input,textarea{font-family:inherit}
   display:flex;align-items:center;justify-content:space-between;gap:8px;
 }
 .section-label-row .section-label{ padding-right:0 }
+/* Título da categoria diferente do nome do produto (igual ao cardápio) */
+body:not([data-segmento="acougue"]) #menu-wrap .section:not(:first-child){ border-top:8px solid color-mix(in srgb, var(--text) 5%, var(--bg, #f8f9fb)); }
+body:not([data-segmento="acougue"]) #menu-wrap .section > .section-label-row .section-label,
+body:not([data-segmento="acougue"]) #menu-wrap .section > .section-label{ font-size:21px; font-weight:800; line-height:1.2; letter-spacing:-.4px; padding:24px 16px 2px; }
+body:not([data-segmento="acougue"]) #menu-wrap .section .section-label::after{ content:''; display:block; width:26px; height:3px; border-radius:2px; background:var(--accent); margin-top:9px; }
+body:not([data-segmento="acougue"]) #menu-wrap .section-label .section-qtd{ display:block; font-family:inherit; font-size:12.5px; font-weight:500; letter-spacing:0; color:var(--muted); margin-top:3px; }
+body:not([data-segmento="acougue"]) #menu-wrap .section .section-label-row + .item-grid{ margin-top:4px; }
+body:not([data-segmento="acougue"]) #menu-wrap .section .section-see-more{ align-self:flex-start; margin-top:28px; }
 .section-see-more{
   display:flex;align-items:center;gap:2px;flex-shrink:0;margin:18px 16px 8px 0;
   font-size:12px;font-weight:700;color:var(--accent);cursor:pointer;
@@ -3964,7 +3972,7 @@ body{
 // arquivo único combinado em vez de 12 requisições separadas. Ver os
 // comentários em cardapio-bundle.js pra mais detalhes de como regenerar
 // esse arquivo depois de editar algum dos 12 módulos-fonte.
-document.write('<script src="/cardapio-temas.js?v=1"><\/script><script src="/area-entrega.js?v=1"><\/script><script src="/cardapio/cardapio-bundle.js?v=v30"><\/script>');
+document.write('<script src="/cardapio-temas.js?v=1"><\/script><script src="/area-entrega.js?v=1"><\/script><script src="/cardapio/cardapio-bundle.js?v=v31"><\/script>');
 </script>
 <canvas id="anim-particle-canvas"></canvas>
 <button id="im-close-fab" onclick="closeItemModal()" style="position:fixed;top:14px;right:14px;width:38px;height:38px;border-radius:50%;background:rgba(0,0,0,.65);border:none;color:#fff;display:none;align-items:center;justify-content:center;z-index:600;cursor:pointer;backdrop-filter:blur(6px);box-shadow:0 2px 12px rgba(0,0,0,.4)">
