@@ -1865,8 +1865,9 @@ async function _odConfirmarItemExistente(itemId) {
 
   if (isKg) {
     const kg = parseFloat(modal.querySelector('#pdvb-kg-input')?.value || 1);
+    if (_pesoEmGramas() && !(kg > 0)) { sbToast('warn', 'Digite o peso em gramas'); modal.querySelector('#pdvb-g-input')?.focus(); return; }
     price    = price * kg;
-    name     = it.name + ' ' + kg.toFixed(3).replace('.', ',') + 'kg';
+    name     = _nomeComPeso(it.name, kg);
     finalQty = 1;
   }
 
@@ -2692,8 +2693,8 @@ function noAbrirModalAdicionais(item, grupos, isKg, editCtx) {
     </div>`;
   }).join('');
 
-  const _kgDefault = (editCtx && editCtx.kg) ? editCtx.kg : 0.5;
-  const kgHtml = isKg ? `
+  const _kgDefault = (editCtx && editCtx.kg) ? editCtx.kg : (_pesoEmGramas() ? 0 : 0.5);
+  const kgHtml = (isKg && _pesoEmGramas()) ? _pesoGramasHtml('no', _kgDefault, parseFloat(item.price || 0), 'noPesoMudou()') : isKg ? `
     <div style="margin-bottom:16px">
       <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);margin-bottom:8px">Quantidade (kg)</div>
       <div style="display:flex;align-items:center;gap:12px">
@@ -2893,6 +2894,45 @@ function noOpcQty(ev, btn, delta) {
   _noOpcAtualizarTotais();
 }
 
+// ── Produto vendido por peso (ex.: açaí no quilo) ──────────────────────
+// Fora do açougue o peso é digitado em GRAMAS (270 = 270 g). Por baixo
+// continua um campo em kg (#<prefixo>-kg-input), que é o que o resto do
+// código já lê para calcular o preço — por isso nada mais precisou mudar.
+function _pesoEmGramas() { return window._segmento !== 'acougue'; }
+function _nomeComPeso(nome, kg) {
+  return _pesoEmGramas()
+    ? `${nome} ${Math.round((kg || 0) * 1000)}g`
+    : `${nome} ${(kg || 0).toFixed(3).replace('.', ',')}kg`;
+}
+function _pesoGramasHtml(prefixo, kgInicial, precoKg, aoMudar) {
+  const g = Math.round((kgInicial || 0) * 1000);
+  const atalhos = [100, 200, 300, 400, 500, 1000];
+  return `
+    <div style="margin-bottom:16px">
+      <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);margin-bottom:8px">Peso (gramas) · R$ ${precoKg.toFixed(2).replace('.', ',')} o kg</div>
+      <div style="display:flex;align-items:center;gap:10px">
+        <input type="number" id="${prefixo}-g-input" min="1" step="1" inputmode="numeric" placeholder="Ex.: 270" value="${g || ''}"
+          style="flex:1;padding:10px;border:1.5px solid var(--accent);border-radius:9px;background:var(--surface2);color:var(--text);font-size:20px;font-weight:800;text-align:center;outline:none;font-family:inherit"
+          oninput="document.getElementById('${prefixo}-kg-input').value=((parseFloat(this.value)||0)/1000).toFixed(3);${aoMudar}">
+        <span style="font-size:13px;color:var(--muted);font-weight:700">g</span>
+        <input type="hidden" id="${prefixo}-kg-input" value="${(kgInicial || 0).toFixed(3)}">
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
+        ${atalhos.map(v => `<button type="button" onclick="const i=document.getElementById('${prefixo}-g-input');i.value=${v};i.dispatchEvent(new Event('input'))" style="padding:6px 10px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text);cursor:pointer;font-size:12px;font-weight:700;font-family:inherit">${v >= 1000 ? (v / 1000) + 'kg' : v + 'g'}</button>`).join('')}
+      </div>
+      <div style="font-size:12px;color:var(--muted);margin-top:8px">Valor: <strong id="${prefixo}-kg-total">R$ ${((kgInicial || 0) * precoKg).toFixed(2).replace('.', ',')}</strong></div>
+    </div>`;
+}
+window._pesoEmGramas = _pesoEmGramas; window._nomeComPeso = _nomeComPeso; window._pesoGramasHtml = _pesoGramasHtml;
+function noPesoMudou() {
+  const modal = document.getElementById('modal-no-adicionais-bg');
+  if (!modal?._item) return;
+  const kg = parseFloat(document.getElementById('no-kg-input')?.value || 0);
+  const tot = document.getElementById('no-kg-kg-total') || document.getElementById('no-kg-total');
+  if (tot) tot.textContent = 'R$ ' + (kg * parseFloat(modal._item.price || 0)).toFixed(2).replace('.', ',');
+  noAtualizarTotalModal(modal._item, modal._isKg);
+}
+
 function noModalQty(d) {
   window._noModalQtyVal = Math.max(1, (window._noModalQtyVal || 1) + d);
   const el = document.getElementById('no-modal-qty');
@@ -2998,8 +3038,9 @@ function noConfirmarAdicionais(itemId) {
   let kgVal = null;
   if (isKg) {
     kgVal = parseFloat(document.getElementById('no-kg-input')?.value || 1);
+    if (_pesoEmGramas() && !(kgVal > 0)) { sbToast('warn', 'Digite o peso em gramas'); document.getElementById('no-g-input')?.focus(); return; }
     price = price * kgVal;
-    name = item.name + ' ' + kgVal.toFixed(3).replace('.', ',') + 'kg';
+    name = _nomeComPeso(item.name, kgVal);
   }
 
   // ── Modo edição: substitui o item já lançado no carrinho, em vez de criar outro ──

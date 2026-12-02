@@ -648,7 +648,9 @@ function _pdvbAbrirModalItem(it, grupos, isKg) {
     </div>`;
   }).join('');
 
-  const kgHtml = isKg ? `<div style="margin-bottom:16px">
+  const kgHtml = (isKg && typeof _pesoEmGramas === 'function' && _pesoEmGramas())
+    ? _pesoGramasHtml('pdvb', 0, parseFloat(it.price || 0), "(function(){const k=parseFloat(document.getElementById('pdvb-kg-input')?.value||0);const t=document.getElementById('pdvb-kg-total');if(t)t.textContent='R$ '+(k*" + parseFloat(it.price || 0) + ").toFixed(2).replace('.',',');pdvbAtualizarTotal()})()")
+    : isKg ? `<div style="margin-bottom:16px">
     <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);margin-bottom:8px">Quantidade (kg)</div>
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
       ${[0.25,0.5,1,1.5,2,2.5,3].map(v=>`<button onclick="pdvbSetKg(${v})" style="padding:7px 12px;border-radius:8px;border:1.5px solid var(--border);background:var(--surface2);color:var(--text);cursor:pointer;font-size:13px;font-weight:700;font-family:inherit">${v>=1?(v+'kg'):(v*1000+'g')}</button>`).join('')}
@@ -827,8 +829,9 @@ function _pdvbConfirmar(itemId) {
 
   if (isKg) {
     const kg = parseFloat(document.getElementById('pdvb-kg-input')?.value || 1);
+    if (typeof _pesoEmGramas === 'function' && _pesoEmGramas() && !(kg > 0)) { sbToast('warn', 'Digite o peso em gramas'); document.getElementById('pdvb-g-input')?.focus(); return; }
     price = price * kg;
-    name  = it.name + ' ' + kg.toFixed(3).replace('.',',') + 'kg';
+    name  = typeof _nomeComPeso === 'function' ? _nomeComPeso(it.name, kg) : it.name + ' ' + kg.toFixed(3).replace('.',',') + 'kg';
     pdvbCart.push({...it, name, qty:1, price, obs});
   } else {
     const existing = pdvbCart.find(c => c.id === it.id && c.obs === obs && c.name === it.name);

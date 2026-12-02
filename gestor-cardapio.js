@@ -867,6 +867,7 @@ function _applySegmentoOptions(segmento) {
     : [
         { value: 'normal', label: 'Normal' },
         { value: 'pizza',  label: 'Pizza (sabor)' },
+        { value: 'kg',     label: 'Por peso (preço do kg) ⚖️' },
       ];
 
   ['new-item-type', 'edit-item-type'].forEach(id => {
@@ -2312,8 +2313,21 @@ function togglePizzaOptions(ctx) {
   if (kitBox)     kitBox.style.display   = val === 'kit'   ? '' : 'none';
   if (val === 'kit') renderKitCatsPicker(ctx);
 
-  // Abre o painel açougue para kg E kit
-  const isAcougue = val === 'kg' || val === 'kit';
+  // Abre o painel açougue para kg E kit (fora do açougue, "por peso" é só o
+  // preço do quilo: o peso em gramas é digitado na hora de lançar no gestor)
+  const isAcougue = (val === 'kg' && _gestorSegmento === 'acougue') || val === 'kit';
+  const priceElKg = document.getElementById(ctx + '-price');
+  if (priceElKg) {
+    let dica = document.getElementById(ctx + '-kg-dica');
+    if (!dica) {
+      dica = document.createElement('div');
+      dica.id = ctx + '-kg-dica';
+      dica.style.cssText = 'font-size:11px;color:var(--muted);margin-top:4px;line-height:1.4';
+      dica.textContent = 'Preço do quilo (1 kg). Na hora de lançar no gestor você digita o peso em gramas (ex.: 270) e o valor é calculado sozinho.';
+      priceElKg.insertAdjacentElement('afterend', dica);
+    }
+    dica.style.display = (val === 'kg' && _gestorSegmento !== 'acougue') ? '' : 'none';
+  }
   if (acougueBox) acougueBox.style.display = isAcougue ? '' : 'none';
 
   // Campos exclusivos de kg (cortes, pesos, porção)
