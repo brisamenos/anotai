@@ -2895,10 +2895,10 @@ function noOpcQty(ev, btn, delta) {
 }
 
 // ── Produto vendido por peso (ex.: açaí no quilo) ──────────────────────
-// Fora do açougue o peso é digitado em GRAMAS (270 = 270 g). Por baixo
+// O peso é digitado em GRAMAS em todos os segmentos (270 = 270 g). Por baixo
 // continua um campo em kg (#<prefixo>-kg-input), que é o que o resto do
 // código já lê para calcular o preço — por isso nada mais precisou mudar.
-function _pesoEmGramas() { return window._segmento !== 'acougue'; }
+function _pesoEmGramas() { return true; } // preço continua sendo o do kg
 function _nomeComPeso(nome, kg) {
   return _pesoEmGramas()
     ? `${nome} ${Math.round((kg || 0) * 1000)}g`
