@@ -5547,6 +5547,14 @@ async function printOrder(order, opts = {}) {
     jobs = _printBuildJobsForSelection(order, ticket, cfg, choice.selectedItems, choice.includeReceipt, choice.forcePrinter);
   } else {
     jobs = _printBuildJobsForOrder(order, ticket, cfg);
+    // Respeita "Pedidos que esta impressora imprime" (delivery / mesa /
+    // retirada) de cada impressora cadastrada: pedido de mesa não sai na
+    // impressora que só imprime delivery, e assim por diante.
+    const _tipoPed = _printOrderType(order);
+    jobs = jobs.filter(j => {
+      const t = _printTiposDaImpressora(j.printer);
+      return !t || t[_tipoPed] !== false;
+    });
   }
 
   if (!jobs.length) {
@@ -6771,6 +6779,19 @@ function _printPCImpressosSave(o) {
   try { localStorage.setItem('printPCImpressos', JSON.stringify(limpo)); } catch (_) {}
 }
 
+// Tipos de pedido (delivery / mesa / retirada) que uma impressora cadastrada
+// imprime. null = sem restrição cadastrada (imprime todos).
+function _printTiposDaImpressora(printerName, pcId) {
+  const lista = (typeof _impressoras !== 'undefined' && Array.isArray(_impressoras)) ? _impressoras : [];
+  const nome = String(printerName || '').trim();
+  // Impressão por computador: só vale a impressora cadastrada por ESTE
+  // computador (duas máquinas podem ter impressoras com o mesmo nome).
+  const imp = pcId
+    ? (lista.find(i => i && i.pc_id === pcId && i.tipos && (!nome || (i.printerName || '') === nome)) || null)
+    : (nome && lista.find(i => i && i.tipos && (i.printerName || '') === nome)) || null;
+  return imp && imp.tipos ? _printPCTiposNorm(imp.tipos) : null;
+}
+
 function _printPCItemEhMeu(item, pc) {
   const sel = new Set(pc.categorias || []);
   if (!sel.size) return false;
@@ -6798,6 +6819,11 @@ async function _printPorComputador(order, ticket, cfg, fmt, opts = {}) {
     // Tipo de pedido (delivery, mesa, retirada/balcão) que este computador
     // não imprime: não sai nada aqui. Reimpressão manual (acima) não filtra.
     if (pc.tipos && pc.tipos[_printOrderType(order)] === false) return;
+    // A impressora deste computador, como está cadastrada na loja (o que
+    // aparece em "Imprime: ..."), também manda: se ela não imprime esse
+    // tipo de pedido, não sai nada aqui.
+    const _tiposImp = _printTiposDaImpressora(pc.printer, _printPCId());
+    if (_tiposImp && _tiposImp[_printOrderType(order)] === false) return;
     // Automático: só os itens das categorias deste computador. Marca como
     // impresso ANTES de qualquer await pra não sair duas vezes se o mesmo
     // item chegar por dois caminhos ao mesmo tempo.
