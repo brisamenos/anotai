@@ -6793,6 +6793,15 @@ function _printTiposDaImpressora(printerName, pcId) {
 }
 
 function _printPCItemEhMeu(item, pc) {
+  // Impressora por categoria / por produto (Roteamento) configurada na loja
+  // manda primeiro: a categoria A só sai na impressora escolhida pra ela,
+  // como funcionava antes da impressão por computador.
+  const dest = _printResolveItemDestino(item);
+  if (dest.blocked) return false;
+  if (dest.printer) {
+    const norm = v => String(v || '').trim().toLowerCase();
+    return !!pc.printer && norm(dest.printer) === norm(pc.printer);
+  }
   const sel = new Set(pc.categorias || []);
   if (!sel.size) return false;
   if (sel.has('*')) return true; // todas as categorias, inclusive as criadas depois
