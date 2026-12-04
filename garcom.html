@@ -2442,8 +2442,15 @@ function _garcomBuildSetorHtml(order, cfg, titulo, lista) {
     const header = showCats ? `<div style="font-weight:bold;text-align:center;border-top:1px solid #000;border-bottom:1px solid #000;margin:6px 0 4px;padding:3px 0">${_garcomHtmlEscape(g.cat).toUpperCase()}</div>` : '';
     return header + g.items.map(i => {
       const cliente = i.cliente_nome ? `<div style="font-size:0.86em;font-weight:bold;word-break:break-word">CLIENTE: ${_garcomHtmlEscape(i.cliente_nome)}</div>` : '';
-      const obs = i.obs ? _garcomObsLista(i.obs) : '';
-      return `<div style="margin-bottom:4px;border-bottom:1px dotted #ddd;padding-bottom:4px"><div style="font-weight:bold;word-break:break-word">${_garcomHtmlEscape((i.qty || 1) + 'x ' + (i.name || '')).toUpperCase()}</div>${cliente}${obs}</div>`;
+      let nome = i.name || '';
+      let sabores = '';
+      if (/ \/ /.test(nome) && /^meio a meio/i.test(i.obs || '')) {
+        sabores = nome.split(' / ').map(x => x.trim()).filter(Boolean)
+          .map(x => `<div style="padding-left:8px;font-weight:bold">½ ${_garcomHtmlEscape(x)}</div>`).join('');
+        nome = 'Pizza meio a meio';
+      }
+      const obs = i.obs ? _garcomObsLista(i.obs, null, !!sabores) : '';
+      return `<div style="margin-bottom:4px;border-bottom:1px dotted #ddd;padding-bottom:4px"><div style="font-weight:bold;word-break:break-word">${_garcomHtmlEscape((i.qty || 1) + 'x ' + nome).toUpperCase()}</div>${sabores}${cliente}${obs}</div>`;
     }).join('');
   }).join('');
 

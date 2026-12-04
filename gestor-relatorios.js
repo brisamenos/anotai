@@ -3479,10 +3479,18 @@ function _buildSetorHtml(order, cfg, titulo, lista) {
   const itemHtml = groups.map(g => {
     const header = showCats ? `<div style="font-weight:bold;text-align:center;border-top:1px solid #000;border-bottom:1px solid #000;margin:6px 0 4px;padding:3px 0">${_printHtmlEscape(g.cat).toUpperCase()}</div>` : '';
     return header + g.items.map(i => {
-      const obs = i.obs ? _obsListaHtml(i.obs, _printHtmlEscape, 8) : '';
+      // Pizza meio a meio do cardápio/garçom: nome "Mussarela / Atum" + obs "Meio a meio"
+      let nome = i.name || '';
+      let sabores = '';
+      if (/ \/ /.test(nome) && /^meio a meio/i.test(i.obs || '')) {
+        sabores = nome.split(' / ').map(x => x.trim()).filter(Boolean)
+          .map(x => `<div style="padding-left:8px;font-weight:bold;font-size:1.05em">½ ${_printHtmlEscape(x)}</div>`).join('');
+        nome = 'Pizza meio a meio';
+      }
+      const obs = i.obs ? _obsListaHtml(i.obs, _printHtmlEscape, 8, !!sabores) : '';
       return `<div style="border-bottom:1px dotted #ddd;padding-bottom:4px;margin-bottom:4px">
-        <div style="font-weight:bold;font-size:1.05em;word-break:break-word">${_printHtmlEscape((i.qty || 1) + 'x ' + (i.name || '')).toUpperCase()}</div>
-        ${obs}
+        <div style="font-weight:bold;font-size:1.05em;word-break:break-word">${_printHtmlEscape((i.qty || 1) + 'x ' + nome).toUpperCase()}</div>
+        ${sabores}${obs}
       </div>`;
     }).join('');
   }).join('');
@@ -3945,13 +3953,20 @@ function _parseObs(rawObs, nomesConhecidos) {
 
 // Versão em lista (HTML) do obs do item, para os cupons que antes imprimiam
 // o texto corrido. Cada adicional vira uma linha "• 10x Bolinha de carne".
+// "Meio a meio" sozinho (sem sabores na obs) não é lista de sabores — os
+// sabores, nesse caso, vêm no nome do item ("Mussarela / Atum").
+function _pz2SaboresValidos(txt) {
+  const t = String(txt || '').trim().toLowerCase();
+  return !!t && t !== 'meio a meio';
+}
+
 function _obsListaHtml(rawObs, esc, pad, semMeio) {
   esc = esc || (s => String(s ?? ''));
   const p = _parseObs(rawObs);
   const L = (t, st) => `<div style="${st || ''}">${t}</div>`;
   const it = (t) => L('• ' + esc(t), 'padding-left:10px');
   let h = '';
-  if (p.meioMeio && !semMeio) {
+  if (p.meioMeio && !semMeio && _pz2SaboresValidos(p.meioMeio)) {
     // Um sabor por linha (½ Portuguesa / ½ Moda da Casa) — igual ao pedido do link
     const sabores = p.meioMeio.split(/\s*\+\s*/).map(s => s.trim()).filter(Boolean);
     h += L('PIZZA MEIO A MEIO', 'font-weight:bold');
