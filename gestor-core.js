@@ -1369,13 +1369,19 @@ async function _gestorImprimirJobCaixa(job) {
 
     const fmt = job.format || localStorage.getItem('printFormat') || '80mm';
     const pw  = fmt === '58mm' ? 58 : 80;
-    const printer = job.printer || localStorage.getItem('printPrinter') || '';
+    let printer = job.printer || localStorage.getItem('printPrinter') || '';
     let impresso = false;
 
     if (window.ElectronPrint?.printHtml) {
       // Multi-computador: só o PC que tem a impressora do caixa imprime.
       if (typeof window._printPrinterEhDesteComputador === 'function' &&
-          !(await window._printPrinterEhDesteComputador(printer))) return;
+          !(await window._printPrinterEhDesteComputador(printer))) {
+        // Conta mandada para uma impressora que não existe em nenhum
+        // computador: o computador que imprime as mesas assume.
+        const alt = typeof window._printContaFallbackDestePC === 'function' ? window._printContaFallbackDestePC(printer) : '';
+        if (!alt) return;
+        printer = alt;
+      }
       const r = await window.ElectronPrint.printHtml(job.html, {
         printer,
         paperWidth: pw,

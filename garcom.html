@@ -6278,6 +6278,22 @@ async function imprimirContaMesa(num) {
 // Windows deste computador. No celular: as impressoras da loja (as cadastradas
 // em "Impressoras" e as de cada computador da impressão por computador), para
 // o garçom mandar a conta para o caixa ou para onde escolher. Lembra a escolha.
+// Impressora padrão da CONTA. Com a impressão por computador ligada, a conta
+// vai para a impressora do computador que imprime os pedidos de MESA (de
+// preferência a que imprime o pedido completo com valores) — antes ia para a
+// "impressora do caixa" antiga da configuração, que podia não existir em
+// nenhum computador, e a conta ficava parada na fila sem imprimir.
+function _garcomImpressoraConta() {
+  const cfg = _garcomPrintCfg || {};
+  if (cfg.printModoPC === true) {
+    const imps = (Array.isArray(cfg.impressoras) ? cfg.impressoras : [])
+      .filter(i => i && i.pc_id && i.printerName && (!i.tipos || i.tipos.mesa !== false));
+    const escolhida = imps.find(i => i.recibo) || imps[0];
+    if (escolhida) return escolhida.printerName;
+  }
+  return cfg.printer_caixa || cfg.printer || cfg.printPrinter || '';
+}
+
 async function _garcomPreencherImpressoras(rowId, selId) {
   const row = document.getElementById(rowId);
   const sel = document.getElementById(selId);
@@ -6325,7 +6341,7 @@ async function confirmarImprimirConta() {
   const fontSize = parseInt(cfg.fontSize) || 12;
   const rodape   = cfg.rodape || 'Bom apetite!';
   const fmt      = cfg.format || localStorage.getItem('printFormat') || '80mm';
-  const printer  = selPrinter || cfg.printer_caixa || cfg.printer || localStorage.getItem('printPrinter') || '';
+  const printer  = selPrinter || _garcomImpressoraConta() || localStorage.getItem('printPrinter') || '';
   const now      = new Date().toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
 
   const itemMap = {};
@@ -6694,7 +6710,7 @@ async function confirmarImprimirComanda() {
     const fontSize = parseInt(cfg.fontSize) || 12;
     const rodape   = cfg.rodape || 'Bom apetite!';
     const fmt      = cfg.format || localStorage.getItem('printFormat') || '80mm';
-    const printerCaixa = cfg.printer_caixa || cfg.printer || '';
+    const printerCaixa = _garcomImpressoraConta();
     const printerLocal = _selPrinter || printerCaixa || localStorage.getItem('printPrinter') || '';
     const now      = new Date().toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
     if (!mesaNum || !orders.length) { showToast('Dados da conta não encontrados. Abra a conta novamente.'); return; }
@@ -6756,7 +6772,7 @@ async function confirmarImprimirComanda() {
         headers: { 'Content-Type': 'application/json', 'x-tenant-id': tid },
         body: JSON.stringify({ html, format: fmt, printer: (_selPrinter || printerCaixa) || undefined, tipo: 'caixa' })
       });
-      if (res.ok) { showToast('Conta enviada ao gestor para imprimir!'); return; }
+      if (res.ok) { showToast('Conta enviada para imprimir' + ((_selPrinter || printerCaixa) ? ' em ' + (_selPrinter || printerCaixa) : '') + '!'); return; }
     } catch(e) { console.warn('[PRINT COMANDA] Gestor/agent falhou:', e.message); }
 
     // Fallback local, usado somente se o envio ao gestor falhar.

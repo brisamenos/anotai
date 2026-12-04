@@ -5649,6 +5649,27 @@ async function _printPrinterEhDesteComputador(printerName) {
 }
 window._printPrinterEhDesteComputador = _printPrinterEhDesteComputador;
 
+// Conta da mesa (job "caixa") endereçada a uma impressora que nenhum
+// computador cadastrou (nome antigo/errado): com a impressão por computador
+// ligada, o computador que imprime pedidos de mesa assume — só um deles (o que
+// imprime o pedido completo com valores, senão o primeiro). Retorna a
+// impressora deste computador ou '' se não é com ele.
+function _printContaFallbackDestePC(printerName) {
+  if (!_printModoPCAtivo()) return '';
+  const norm = v => String(v || '').trim().toLowerCase();
+  const lista = Array.isArray(_impressoras) ? _impressoras : [];
+  const meuId = _printPCId();
+  const nome = norm(printerName);
+  if (nome && lista.some(i => i && i.pc_id && i.pc_id !== meuId && norm(i.printerName) === nome)) return '';
+  const pc = _printPCGetConfig();
+  if (!pc.printer || (pc.tipos && pc.tipos.mesa === false)) return '';
+  const cands = lista.filter(i => i && i.pc_id && i.printerName && (!i.tipos || i.tipos.mesa !== false));
+  const eleito = cands.find(i => i.recibo) || cands[0];
+  if (eleito && eleito.pc_id !== meuId) return '';
+  return pc.printer;
+}
+window._printContaFallbackDestePC = _printContaFallbackDestePC;
+
 // Chave anti-duplicidade: os dois computadores montam o mesmo job pro mesmo
 // pedido; o servidor aceita só o primeiro. Ignora data/hora do ticket, que
 // pode variar 1 minuto entre um PC e outro.
