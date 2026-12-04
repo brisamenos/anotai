@@ -3190,7 +3190,11 @@ async function advanceOrderById(id) {
         const rDash = await fetch(`/api/entregas/dashboard`, { headers: { 'x-tenant-id': _sessao?.tenant_id } })
         const dDash = rDash.ok ? await rDash.json() : null
         const ativos = (dDash?.entregadores || []).filter(d => Number(d.ativo) !== 0)
-        if (ativos.length) entregadorEscolhidoId = await _kanbanEscolherEntregador(ativos)
+        // Pedido que já está com um entregador (ele pegou no app ou a loja já
+        // escolheu): mantém esse entregador e não pergunta de novo.
+        const jaTem = (dDash?.ativas || []).find(a => Number(a.id) === Number(id) && a.entregador_id);
+        if (jaTem) entregadorEscolhidoId = jaTem.entregador_id;
+        else if (ativos.length) entregadorEscolhidoId = await _kanbanEscolherEntregador(ativos)
       } catch(e) { /* falha ao buscar entregadores não deve travar o avanço do pedido */ }
       o._entregadorEscolhidoId = entregadorEscolhidoId
     }

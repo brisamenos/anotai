@@ -5373,6 +5373,18 @@ async function handleOrderStatus(req, res) {
     if (!order) return send(res,404,{ok:false,error:'Pedido não encontrado'})
     const oldStatus = order.status
     db.prepare("UPDATE orders SET status=?, updated_at=datetime('now') WHERE id=? AND tenant_id=?").run(new_status,order_id,tid)
+    // Saiu para entrega: a entrega que já estava com um entregador ("atribuída")
+    // passa para "em rota" — continua no app do entregador, agora a caminho.
+    if (new_status === 'saiu' && oldStatus !== 'saiu') {
+      try {
+        const r = db.prepare(`UPDATE entregas SET status='em_rota', saiu_at=COALESCE(saiu_at, datetime('now')), updated_at=datetime('now')
+          WHERE tenant_id=? AND order_id=? AND status='atribuida'`).run(tid, order_id)
+        if (r.changes) {
+          const ent = db.prepare('SELECT * FROM entregas WHERE tenant_id=? AND order_id=?').get(tid, order_id)
+          try { sseBroadcast(`entregas-rt:${tid}`, 'entregas:UPDATE', { entrega: ent, order_id }) } catch (_) {}
+        }
+      } catch (_) { /* tabela de entregas pode não existir em base antiga */ }
+    }
     // Pedido cancelado não pode entrar no financeiro de forma nenhuma. Faz isso aqui
     // no servidor (não depende do gestor estar com a área financeira destravada no
     // navegador) — remove de vez qualquer entrada já lançada pra esse pedido.

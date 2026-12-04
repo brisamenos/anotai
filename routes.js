@@ -4363,7 +4363,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
              e.id as entrega_id, e.status as entrega_status, e.entregador_id, e.rota_id
       FROM orders o
       LEFT JOIN entregas e ON e.tenant_id=o.tenant_id AND e.order_id=o.id
-      WHERE o.tenant_id=? AND o.status='pronto'
+      WHERE o.tenant_id=? AND o.status IN ('pronto','saiu')
       ORDER BY o.created_at ASC, o.id ASC
     `).all(tid)
       .filter(_isDeliveryOrder)
@@ -4649,7 +4649,9 @@ module.exports = async function handleRoutes(req, res, ctx) {
           const order = db.prepare('SELECT * FROM orders WHERE id=? AND tenant_id=?').get(orderId, sess.tenant_id)
           if (!order) throw new Error(`Pedido ${orderId} nao encontrado`)
           if (!_isDeliveryOrder(order)) throw new Error(`Pedido ${orderId} nao e delivery`)
-          if (String(order.status || '') !== 'pronto') throw new Error(`Pedido ${orderId} ainda nao esta pronto para entrega`)
+          if (!['pronto','saiu'].includes(String(order.status || ''))) throw new Error(`Pedido ${orderId} ainda nao esta pronto para entrega`)
+          // Pedido que a loja já marcou como "saiu para entrega" entra direto em rota
+          const statusNovo = String(order.status) === 'saiu' ? 'em_rota' : 'atribuida'
           const atual = db.prepare('SELECT * FROM entregas WHERE tenant_id=? AND order_id=?').get(sess.tenant_id, orderId)
           const atualStatus = String(atual?.status || '')
           if (atual && ['atribuida','em_rota','problema','entregue'].includes(atualStatus)) {
@@ -4667,8 +4669,8 @@ module.exports = async function handleRoutes(req, res, ctx) {
           const valorReceber = _valorReceberEntrega(order)
           const comissao = _comissaoEntrega(entregador, order)
           db.prepare(`INSERT INTO entregas
-            (tenant_id, order_id, entregador_id, status, sequencia, taxa_entrega, valor_pedido, valor_receber, comissao, assigned_at, updated_at)
-            VALUES (?,?,?,?,?,?,?,?,?,datetime('now'),datetime('now'))
+            (tenant_id, order_id, entregador_id, status, sequencia, taxa_entrega, valor_pedido, valor_receber, comissao, assigned_at, saiu_at, updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,datetime('now'),CASE WHEN ?='em_rota' THEN datetime('now') ELSE NULL END,datetime('now'))
             ON CONFLICT(tenant_id, order_id) DO UPDATE SET
               entregador_id=excluded.entregador_id,
               rota_id=NULL,
@@ -4679,8 +4681,9 @@ module.exports = async function handleRoutes(req, res, ctx) {
               valor_receber=excluded.valor_receber,
               comissao=excluded.comissao,
               assigned_at=COALESCE(entregas.assigned_at, datetime('now')),
+              saiu_at=CASE WHEN excluded.status='em_rota' THEN COALESCE(entregas.saiu_at, datetime('now')) ELSE entregas.saiu_at END,
               updated_at=datetime('now')`)
-            .run(sess.tenant_id, orderId, sess.entregador_id, 'atribuida', seq++, parseFloat(order.taxa || 0), valorPedido, valorReceber, comissao)
+            .run(sess.tenant_id, orderId, sess.entregador_id, statusNovo, seq++, parseFloat(order.taxa || 0), valorPedido, valorReceber, comissao, statusNovo)
           created.push(db.prepare('SELECT * FROM entregas WHERE tenant_id=? AND order_id=?').get(sess.tenant_id, orderId))
         }
         return created
