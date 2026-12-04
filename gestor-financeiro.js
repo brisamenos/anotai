@@ -1853,7 +1853,7 @@ function _montarReciboPedidoHtml(o) {
 
   const itensHtml = ativos.map(i =>
     `<div style="display:flex;justify-content:space-between;gap:8px;padding:4px 0;font-size:13px;border-bottom:1px dashed #ddd">
-      <span>${i.qty || 1}× ${_reciboEsc(i.name)}</span>
+      <span>${i.qty || 1}× ${_reciboEsc(i.name)}${(i.obs && typeof _obsListaHtml === 'function') ? _obsListaHtml(i.obs, _reciboEsc, 10) : ''}</span>
       <span style="white-space:nowrap">${money((parseFloat(i.price || 0)) * (i.qty || 1))}</span>
     </div>`
   ).join('') || '<div style="font-size:13px;color:#999;text-align:center;padding:8px">Sem itens registrados</div>';

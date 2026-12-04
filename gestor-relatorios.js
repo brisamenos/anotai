@@ -3937,13 +3937,18 @@ function _parseObs(rawObs, nomesConhecidos) {
 
 // Versão em lista (HTML) do obs do item, para os cupons que antes imprimiam
 // o texto corrido. Cada adicional vira uma linha "• 10x Bolinha de carne".
-function _obsListaHtml(rawObs, esc, pad) {
+function _obsListaHtml(rawObs, esc, pad, semMeio) {
   esc = esc || (s => String(s ?? ''));
   const p = _parseObs(rawObs);
   const L = (t, st) => `<div style="${st || ''}">${t}</div>`;
   const it = (t) => L('• ' + esc(t), 'padding-left:10px');
   let h = '';
-  if (p.meioMeio) h += L('MEIO A MEIO: ' + esc(p.meioMeio), 'font-weight:bold');
+  if (p.meioMeio && !semMeio) {
+    // Um sabor por linha (½ Portuguesa / ½ Moda da Casa) — igual ao pedido do link
+    const sabores = p.meioMeio.split(/\s*\+\s*/).map(s => s.trim()).filter(Boolean);
+    h += L('PIZZA MEIO A MEIO', 'font-weight:bold');
+    h += (sabores.length >= 2 ? sabores : [p.meioMeio]).map(s => L('½ ' + esc(s), 'padding-left:10px;font-weight:bold')).join('');
+  }
   if (p.kitItens.length) h += L('CONTÉM:', 'font-weight:bold') + p.kitItens.map(it).join('');
   if (p.cortes.length) h += L('CORTES:', 'font-weight:bold') + p.cortes.map(it).join('');
   p.grupos.forEach(g => { h += L(esc(g.nome) + (/[?!:.]$/.test(g.nome) ? '' : ':'), 'font-weight:bold;margin-top:2px') + g.itens.map(it).join(''); });
@@ -3951,6 +3956,47 @@ function _obsListaHtml(rawObs, esc, pad) {
   if (!h) return '';
   return `<div style="padding-left:${pad == null ? 8 : pad}px;font-size:0.9em;word-break:break-word">${h}</div>`;
 }
+
+// Itens da CONTA da mesa no mesmo modelo do pedido feito pelo link:
+// "(2) Nome ........ R$ 00,00", separados por categoria, com sabores da pizza
+// meio a meio, adicionais e observação embaixo de cada item. Junta os itens
+// iguais (mesmo nome, preço e observação) numa linha só.
+function _printItensContaHtml(lista, esc) {
+  esc = esc || _printHtmlEscape;
+  const money = v => 'R$ ' + (parseFloat(v) || 0).toFixed(2).replace('.', ',');
+  const itens = (Array.isArray(lista) ? lista : []).filter(i => i && (i.item_status || 'active') !== 'cancelado');
+  const grupos = [];
+  const porCat = new Map();
+  const porChave = new Map();
+  itens.forEach(i => {
+    const cat = String(i.cat || i.cat_key || i.catKey || 'Outros').trim() || 'Outros';
+    const chave = [cat, i.name, parseFloat(i.price) || 0, i.obs || ''].join('|');
+    if (porChave.has(chave)) { porChave.get(chave).qty += (parseFloat(i.qty) || 1); return; }
+    const c = { name: i.name || '', price: parseFloat(i.price) || 0, obs: i.obs || '', qty: parseFloat(i.qty) || 1 };
+    porChave.set(chave, c);
+    if (!porCat.has(cat)) { porCat.set(cat, grupos.length); grupos.push({ cat, items: [] }); }
+    grupos[porCat.get(cat)].items.push(c);
+  });
+  const linha = (esq, dir) => `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:4px"><span style="flex:1;word-break:break-word">${esq}</span><span style="white-space:nowrap;flex-shrink:0">${dir}</span></div>`;
+  const renderItem = (i) => {
+    let nome = i.name;
+    let sabores = '';
+    // Pizza montada com o nome "Sabor1 / Sabor2"
+    if (/ \/ /.test(nome) && /^meio a meio/i.test(i.obs || '')) {
+      const partes = nome.split(' / ').map(s => s.trim()).filter(Boolean);
+      nome = 'Pizza meio a meio';
+      sabores = partes.map(s => `<div style="padding-left:18px;font-weight:bold">½ ${esc(s)}</div>`).join('');
+    }
+    const obs = i.obs ? _obsListaHtml(i.obs, esc, 18, !!sabores) : '';
+    return `<div style="margin-bottom:4px">${linha(`(${i.qty}) ${esc(nome)}`, money(i.price * i.qty))}${sabores}${obs}</div>`;
+  };
+  const mostrarCat = grupos.length > 1;
+  return grupos.map(g =>
+    (mostrarCat ? `<div style="font-weight:bold;font-size:0.95em;text-transform:uppercase;letter-spacing:0.5px;margin:6px 0 2px;padding:2px 0;border-bottom:1px dotted #555">${esc(g.cat)}</div>` : '') +
+    g.items.map(renderItem).join('')
+  ).join('');
+}
+window._printItensContaHtml = _printItensContaHtml;
 
 // Quebra texto em múltiplas linhas respeitando largura máxima (impressora térmica)
 function _wrapText(text, width, prefix = '') {

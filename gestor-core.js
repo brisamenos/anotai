@@ -1261,7 +1261,7 @@ async function _printComandaMesa(mesaNum, mesaData) {
       <div>Data: ${now}</div>
       ${pagForma ? `<div>Pagamento: <b>${pagForma}</b></div>` : ''}
       <hr style="border:none;border-top:1px dashed #000;margin:4px 0">
-      ${itens.map(i => `<div style="margin-bottom:4px">
+      ${typeof _printItensContaHtml === 'function' ? _printItensContaHtml(allItems) : itens.map(i => `<div style="margin-bottom:4px">
         <div style="font-weight:bold;word-break:break-word">${i.qty}x ${i.name.toUpperCase()}
           <span style="float:right">R$ ${(i.price * i.qty).toFixed(2).replace('.',',')}</span>
         </div>

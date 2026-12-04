@@ -32,7 +32,9 @@ function _salaoPrintClientesHtml(orders) {
       if (!itemMap[key]) itemMap[key] = { name: i.name, qty: 0, price: i.price || 0, obs: i.obs || '' };
       itemMap[key].qty += (i.qty || 1);
     });
-    const rows = Object.values(itemMap).map(i => {
+    const rows = typeof _printItensContaHtml === 'function'
+      ? _printItensContaHtml(g.items, _salaoEscape)
+      : Object.values(itemMap).map(i => {
       const obs = i.obs ? (typeof _obsListaHtml === 'function' ? _obsListaHtml(i.obs, _salaoEscape, 12) : `<div style="padding-left:12px;font-size:0.88em">↳ ${_salaoEscape(i.obs)}</div>`) : '';
       return `<div style="margin-bottom:4px"><div style="font-weight:bold;word-break:break-word">${i.qty}x ${_salaoEscape((i.name || '').toUpperCase())}<span style="float:right">R$ ${(i.price * i.qty).toFixed(2).replace('.',',')}</span></div>${obs}</div>`;
     }).join('');
@@ -1970,7 +1972,7 @@ async function submitGarcomOrder() {
       const _renderViaHtml = (titulo, lista) => {
         if (!lista.length) return '';
         const linhas = lista.map(c => {
-          const obs = c.obs ? `<div style="padding-left:12px;font-size:0.88em">↳ ${c.obs}</div>` : '';
+          const obs = c.obs ? (typeof _obsListaHtml === 'function' ? _obsListaHtml(c.obs, _salaoEscape, 12) : `<div style="padding-left:12px;font-size:0.88em">↳ ${c.obs}</div>`) : '';
           return `<div style="margin-bottom:4px"><div style="font-weight:bold;word-break:break-word">${c.qty}x ${(c.name||'').toUpperCase()}</div>${obs}</div>`;
         }).join('');
         return `<div class="print-ticket" style="font-size:${_fontSize}px">
@@ -2416,7 +2418,7 @@ async function gestorImprimirContaMesa() {
       <div>Mesa: <b>${num}</b></div>
       <div>Data: ${dataHora}</div>
       <hr style="border:none;border-top:1px dashed #000;margin:4px 0">
-      ${itensPorClienteHtml || itens.map(renderItem).join('')}
+      ${itensPorClienteHtml || (typeof _printItensContaHtml === 'function' ? _printItensContaHtml(_detalheMesaOrders.flatMap(o => _parseItems(o.items)), _salaoEscape) : itens.map(renderItem).join(''))}
       <hr style="border:none;border-top:1px dashed #000;margin:4px 0">
       ${taxaLinha}
       <div style="display:flex;justify-content:space-between;font-weight:900;font-size:1.05em">
