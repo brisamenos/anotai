@@ -4400,14 +4400,16 @@ function _buildTicketHtml(order, cfg) {
       refLine,
       HR(),
 
-      // ── 5) Pagamento ── (forma de pagamento pode ser desligada na loja
-      // pra economizar papel; total e troco sempre saem)
-      SECTION(_printMostraPagamento(order) ? 'Pagamento' : 'Total'),
-      _printMostraPagamento(order) ? D('margin-top:1px', 'Forma de Pagamento: ' + pagNome) : '',
-      _printMostraPagamento(order) ? cobrarBanner : '',
-      totalBlock,
-      trocoLine,
-      HR(),
+      // ── 5) Pagamento ── (na comanda do garçom a loja pode desligar:
+      // aí sai só mesa, cliente e itens, pra gastar menos papel)
+      _printMostraPagamento(order) ? H(
+        SECTION('Pagamento'),
+        D('margin-top:1px', 'Forma de Pagamento: ' + pagNome),
+        cobrarBanner,
+        totalBlock,
+        trocoLine,
+        HR()
+      ) : '',
 
       // ── 6) Rodapé ──
       CENTER(cfg.rodape || '', 'font-size:0.85em;color:#333'),
@@ -4936,8 +4938,9 @@ function _buildEscPos(order, cfg, cols = 32) {
 
   // ── 5) Pagamento ──
   const _escMostraPag = _printMostraPagamento(order);
+  if (_escMostraPag) {
   bytes(0x1B, 0x45, 0x01);
-  push(_escMostraPag ? 'Pagamento\n' : 'Total\n');
+  push('Pagamento\n');
   bytes(0x1B, 0x45, 0x00);
   const _escPagLabels = {
     dinheiro:'Dinheiro', cartao:'Cartao', credito:'Credito', debito:'Debito',
@@ -4952,7 +4955,6 @@ function _buildEscPos(order, cfg, cols = 32) {
                    || order.pag_momento === 'agora'
                    || (order.pag === 'pix' && _escStatusPago)
                    || (order.pag === 'pix_manual' && _escStatusPago);
-  if (_escMostraPag) {
   push('Forma de Pagamento: ' + _escPagNome + '\n');
 
   // Banner cobrar do cliente
@@ -4961,7 +4963,6 @@ function _buildEscPos(order, cfg, cols = 32) {
   push((_escJaPago ? '* Pedido ja pago *' : '* Cobrar do cliente *') + '\n');
   bytes(0x1B, 0x45, 0x00);
   bytes(0x1B, 0x61, 0x00);                   // esquerda
-  }
 
   // Totais
   const subtotal = items.reduce((s, i) => s + (parseFloat(i.price || 0) * (i.qty || 1)), 0);
@@ -4999,6 +5000,7 @@ function _buildEscPos(order, cfg, cols = 32) {
     }
   }
   push(sep);
+  } // fim do bloco de pagamento (some na comanda do garçom se a loja desligar)
 
   // ── 6) Rodapé ──
   bytes(0x1B, 0x61, 0x01);                   // centralizar

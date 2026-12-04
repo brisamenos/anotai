@@ -3736,8 +3736,8 @@ Use no seu próximo pedido.</textarea>
           </div>
           <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 12px;background:var(--surface2);border-radius:8px">
             <div>
-              <div style="font-size:12px;font-weight:600">Forma de pagamento na comanda do garçom</div>
-              <div style="font-size:10px;color:var(--muted)">Ligado (padrão): a comanda do pedido lançado pelo garçom mostra a forma de pagamento e o aviso da conta da mesa. Desligado: essas linhas não saem nessa comanda, para gastar menos papel (o total continua saindo). Delivery, retirada e pedido feito pelo cliente no cardápio não mudam.</div>
+              <div style="font-size:12px;font-weight:600">Pagamento na comanda do garçom</div>
+              <div style="font-size:10px;color:var(--muted)">Ligado (padrão): a comanda do pedido lançado pelo garçom sai como hoje, com forma de pagamento, conta da mesa e total. Desligado: essa comanda sai só com a mesa, o cliente e os itens pedidos, para gastar menos papel. Delivery, retirada, pedido feito pelo cliente no cardápio e a conta da mesa não mudam.</div>
             </div>
             <div class="toggle on" id="toggle-print-pagamento" onclick="this.classList.toggle('on');localStorage.setItem('printPagamento',this.classList.contains('on')?'1':'0');_syncPrintConfigServer()"></div>
           </div>
