@@ -4055,7 +4055,7 @@ function _buildTicketHtml(order, cfg) {
 
   // ── Pagamento (sem banner colorido, estilo Anota AI) ───
   const _pagMap  = { dinheiro:'Dinheiro', cartao:'Cartão', credito:'Crédito', debito:'Débito', pix:'PIX', pix_manual:'PIX', pix_mp:'PIX Online', cartao_mp:'Crédito Online', mesa:'Conta da Mesa' };
-  const pagNome  = _pagMap[order.pag] || order.pag || '—';
+  const pagNome  = _pagMap[order.pag] || _pagMap[String(order.pag || '').toLowerCase()] || order.pag || '—';
   // Detecta se o pedido já foi pago. Cobre 3 cenários:
   //   1. pag='pix_mp' / 'cartao_mp'  → pagamento online MP confirmado pelo webhook (servidor já atualizou pag).
   //      Esse é o sinal mais confiável: o servidor SÓ grava 'pix_mp'/'cartao_mp' quando o pagamento foi aprovado.
@@ -4214,7 +4214,10 @@ function _buildTicketHtml(order, cfg) {
   const orderNum   = order.num || order.order_num || order.id;
 
   // Banner "* Cobrar do cliente *" (só se não pago)
-  const cobrarBanner = !jaPago
+  const _contaMesaAberta = isMesa && (String(order.pag || '').toLowerCase() === 'mesa' || order.status === 'mesa_aberta');
+  const cobrarBanner = _contaMesaAberta
+    ? CENTER('* Lançado na conta da mesa *', 'font-weight:bold;margin:6px 0 4px')
+    : !jaPago
     ? CENTER('* Cobrar do cliente *', 'font-weight:bold;margin:6px 0 4px')
     : CENTER('* Pedido já pago *', 'font-weight:bold;margin:6px 0 4px');
 
@@ -4301,9 +4304,10 @@ function _buildTicketHtml(order, cfg) {
       // ── 4) Cliente ──
       SECTION('Cliente'),
       D('margin-top:1px', 'Nome: ' + (order.client || '—')),
+      (isMesa && order.garcom_nome) ? D('margin-top:1px', 'Garçom: ' + order.garcom_nome) : '',
       phoneLine,
       pedidosClienteLine,
-      addrLine ? D('margin-top:3px', (isRetira ? 'Retirada: ' : 'Entrega: ') + _addrParts.full) : '',
+      (addrLine && !isMesa) ? D('margin-top:3px', (isRetira ? 'Retirada: ' : 'Entrega: ') + _addrParts.full) : '',
       refLine,
       HR(),
 
@@ -6737,8 +6741,37 @@ async function _printPorComputador(order, ticket, cfg, fmt, opts = {}) {
     });
     meus.forEach(it => { if (it.item_id) impressos[it.item_id] = Date.now(); });
     if (meus.length) _printPCImpressosSave(impressos);
-    // Recibo com valores: pedidos delivery/balcão. Mesa tem a conta no fechamento.
+    // Recibo com valores: pedidos delivery/balcão.
     incluirRecibo = pc.recibo && !order.mesa_num;
+
+    // Mesa: o computador que imprime o recibo recebe a rodada que o garçom
+    // acabou de lançar no MESMO modelo do pedido feito pelo link (nome da
+    // loja, itens com valor e categoria, cliente/garçom, total da rodada).
+    // Só os itens novos — a comanda da mesa vai recebendo rodadas.
+    if (pc.recibo && order.mesa_num) {
+      const rodada = itens.filter(it => {
+        if (_printResolveItemDestino(it).blocked) return false;
+        return !(it.item_id && impressos['r:' + it.item_id]);
+      });
+      rodada.forEach(it => { if (it.item_id) impressos['r:' + it.item_id] = Date.now(); });
+      if (rodada.length) {
+        _printPCImpressosSave(impressos);
+        // O garçom lança cada unidade separada; junta as iguais numa linha só
+        const juntos = [];
+        const porChave = new Map();
+        rodada.forEach(it => {
+          const k = [it.name, it.price, it.obs || '', it.cat || it.cat_key || '', it.cliente_nome || ''].join('|');
+          if (porChave.has(k)) porChave.get(k).qty += (parseInt(it.qty) || 1);
+          else { const c = { ...it, qty: parseInt(it.qty) || 1 }; porChave.set(k, c); juntos.push(c); }
+        });
+        const totalRodada = juntos.reduce((s, i) => s + (parseFloat(i.price || 0) * (i.qty || 1)), 0);
+        const garcom = order.garcom_nome || (rodada.find(i => i.garcom_nome) || {}).garcom_nome || '';
+        const pedidoRodada = { ...order, items: juntos, total: totalRodada, taxa: 0, troco: 0,
+          garcom_nome: garcom, created_at: new Date().toISOString() };
+        opts = { ...opts, _reciboMesa: _buildTicketHtml(pedidoRodada, cfg).principal };
+        incluirRecibo = true;
+      }
+    }
   }
 
   if (!meus.length && !incluirRecibo) return;
@@ -6757,7 +6790,8 @@ async function _printPorComputador(order, ticket, cfg, fmt, opts = {}) {
   };
 
   let ok = false;
-  if (incluirRecibo && ticket.principal) ok = (await imprimir(ticket.principal)) || ok;
+  if (incluirRecibo && opts._reciboMesa) ok = (await imprimir(opts._reciboMesa)) || ok;
+  else if (incluirRecibo && ticket.principal) ok = (await imprimir(ticket.principal)) || ok;
   // Recibo completo já saiu (com todos os itens, total, troco e pagamento):
   // a via de preparo sem valores só sai junto se o computador pedir.
   const pularPreparo = !opts.manualChoice && incluirRecibo && ticket.principal && pc.viaPreparo !== true;
