@@ -2195,7 +2195,7 @@ function _garcomItensContaHtml(lista) {
     const obs = i.obs ? _garcomObsLista(i.obs, 18, !!sabores) : '';
     return `<div style="margin-bottom:4px">${linha(`(${i.qty}) ${esc(nome)}`, money(i.price * i.qty))}${sabores}${obs}</div>`;
   };
-  const mostrarCat = grupos.length > 1;
+  const mostrarCat = grupos.length > 0; // sempre mostra a categoria
   return grupos.map(g =>
     (mostrarCat ? `<div style="font-weight:bold;font-size:0.95em;text-transform:uppercase;letter-spacing:0.5px;margin:6px 0 2px;padding:2px 0;border-bottom:1px dotted #555">${esc(g.cat)}</div>` : '') +
     g.items.map(renderItem).join('')
@@ -2437,7 +2437,7 @@ function _garcomBuildSetorHtml(order, cfg, titulo, lista) {
     }
     groups[idx.get(cat)].items.push(item);
   });
-  const showCats = groups.length > 1;
+  const showCats = groups.length > 0; // sempre mostra a categoria (ex.: PIZZA GRANDE)
   const itemHtml = groups.map(g => {
     const header = showCats ? `<div style="font-weight:bold;text-align:center;border-top:1px solid #000;border-bottom:1px solid #000;margin:6px 0 4px;padding:3px 0">${_garcomHtmlEscape(g.cat).toUpperCase()}</div>` : '';
     return header + g.items.map(i => {

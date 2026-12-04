@@ -3449,12 +3449,20 @@ async function _excluirItensOrfaos(catKey) {
 }
 window._excluirItensOrfaos = _excluirItensOrfaos;
 
+// Número da mesa: campo mesa_num ou, se vier vazio (pedido feito pela mesa
+// no cardápio), o número escrito no endereço "Mesa 40".
+function _printMesaNum(order) {
+  if (order?.mesa_num) return String(order.mesa_num);
+  const m = String(order?.addr || '').match(/mesa\s*(\d+)/i);
+  return m ? m[1] : '';
+}
+
 function _buildSetorHtml(order, cfg, titulo, lista) {
   const fontSize = cfg?.fontSize || _printFontSize || 13;
   const tipo = _printOrderType(order);
   const orderNum = order.num || order.order_num || order.id || '';
   const isMesa = tipo === 'mesa';
-  const tipoTxt = isMesa ? 'MESA ' + (order.mesa_num || '') : (tipo === 'retirada' ? 'RETIRADA' : 'DELIVERY');
+  const tipoTxt = isMesa ? 'MESA ' + _printMesaNum(order) : (tipo === 'retirada' ? 'RETIRADA' : 'DELIVERY');
   const now = new Date().toLocaleString('pt-BR', { day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' });
 
   const groups = [];
@@ -3467,7 +3475,7 @@ function _buildSetorHtml(order, cfg, titulo, lista) {
     }
     groups[idx.get(cat)].items.push(item);
   });
-  const showCats = groups.length > 1;
+  const showCats = groups.length > 0; // sempre mostra a categoria (ex.: PIZZA GRANDE)
   const itemHtml = groups.map(g => {
     const header = showCats ? `<div style="font-weight:bold;text-align:center;border-top:1px solid #000;border-bottom:1px solid #000;margin:6px 0 4px;padding:3px 0">${_printHtmlEscape(g.cat).toUpperCase()}</div>` : '';
     return header + g.items.map(i => {
@@ -3487,7 +3495,7 @@ function _buildSetorHtml(order, cfg, titulo, lista) {
     <hr style="border:none;border-top:1px dashed #000;margin:5px 0">
     <div>Data: ${_printHtmlEscape(now)}</div>
     <div>Cliente: ${_printHtmlEscape(order.client || (isMesa ? 'Mesa ' + (order.mesa_num || '') : '-'))}</div>
-    ${order.addr ? `<div style="word-break:break-word">Endereco: ${_printHtmlEscape(order.addr)}</div>` : ''}
+    ${(order.addr && !isMesa) ? `<div style="word-break:break-word">Endereco: ${_printHtmlEscape(order.addr)}</div>` : ''}
     <hr style="border:none;border-top:1px dashed #000;margin:5px 0">
     ${itemHtml}
     <hr style="border:none;border-top:1px dashed #000;margin:5px 0">
@@ -3990,7 +3998,7 @@ function _printItensContaHtml(lista, esc) {
     const obs = i.obs ? _obsListaHtml(i.obs, esc, 18, !!sabores) : '';
     return `<div style="margin-bottom:4px">${linha(`(${i.qty}) ${esc(nome)}`, money(i.price * i.qty))}${sabores}${obs}</div>`;
   };
-  const mostrarCat = grupos.length > 1;
+  const mostrarCat = grupos.length > 0; // sempre mostra a categoria
   return grupos.map(g =>
     (mostrarCat ? `<div style="font-weight:bold;font-size:0.95em;text-transform:uppercase;letter-spacing:0.5px;margin:6px 0 2px;padding:2px 0;border-bottom:1px dotted #555">${esc(g.cat)}</div>` : '') +
     g.items.map(renderItem).join('')
@@ -4090,7 +4098,7 @@ function _buildTicketHtml(order, cfg) {
   const _tipoPedido = _printOrderType(order);
   const isMesa   = _tipoPedido === 'mesa';
   const isRetira = _tipoPedido === 'retirada';
-  const tipoTxt  = isMesa ? 'MESA ' + (order.mesa_num || '') : isRetira ? 'PARA RETIRADA' : 'PARA ENTREGA';
+  const tipoTxt  = isMesa ? 'MESA ' + _printMesaNum(order) : isRetira ? 'PARA RETIRADA' : 'PARA ENTREGA';
   const tipoIcon = isMesa ? '🪑' : isRetira ? '🏃' : '🛵';
   const tipoBg   = isMesa ? '#1a3a5c' : isRetira ? '#2d4a1e' : '#7a2020';
   const tempoPedidoTxt = isMesa ? '' : (isRetira ? (cfg.tempoRetirada || '') : (cfg.tempoEntrega || ''));
@@ -4240,7 +4248,7 @@ function _buildTicketHtml(order, cfg) {
   }
   // Se só há uma categoria, não vale a pena mostrar o cabeçalho duplicado
   // (o SECTION('Itens') já cumpre o papel).
-  const _mostrarCabecalhoCateg = _itemsPorCategoria.length > 1;
+  const _mostrarCabecalhoCateg = _itemsPorCategoria.length > 0; // sempre mostra a categoria
   const itemLines = _itemsPorCategoria.map(g => {
     const cabec = _mostrarCabecalhoCateg ? _categHeader(g.cat) : '';
     return cabec + g.items.map(renderItem).join('');
@@ -4456,7 +4464,7 @@ function _buildTicketHtml(order, cfg) {
       }
       _itensCozPorCat[_idxCozPorCat.get(catLabel)].items.push(it);
     }
-    const _mostrarCabCoz = _itensCozPorCat.length > 1;
+    const _mostrarCabCoz = _itensCozPorCat.length > 0; // sempre mostra a categoria
     const _catHeaderCoz = (label) => D(
       'font-weight:bold;font-size:1em;text-transform:uppercase;letter-spacing:0.5px;' +
       'margin:6px 0 3px;padding:3px 0;border-top:1px solid #000;border-bottom:1px solid #000;text-align:center',
@@ -4471,7 +4479,7 @@ function _buildTicketHtml(order, cfg) {
       D('font-family:\'Courier New\',monospace;font-size:' + fs + 'px;width:100%;box-sizing:border-box;padding:0 2px',
         H(
           CENTER('★ COZINHA ★', 'font-size:1.3em;font-weight:bold;margin-bottom:2px'),
-          BANNER(`${tipoIcon} ${isMesa ? 'MESA ' + (order.mesa_num || '') : isRetira ? 'RETIRADA' : 'DELIVERY'}`, tipoBg, 'font-size:1.2em;letter-spacing:1px'),
+          BANNER(`${tipoIcon} ${isMesa ? 'MESA ' + _printMesaNum(order) : isRetira ? 'RETIRADA' : 'DELIVERY'}`, tipoBg, 'font-size:1.2em;letter-spacing:1px'),
           HR(),
           CENTER('PEDIDO ' + orderNum, 'font-size:1.5em;font-weight:bold;letter-spacing:1px;margin:4px 0'),
           HR(),
@@ -4715,7 +4723,7 @@ function _buildEscPos(order, cfg, cols = 32) {
   const _escIsMesa     = _escTipoPedido === 'mesa';
   const _escIsRetirada = _escTipoPedido === 'retirada';
   const _escTipoLabel  = _escIsMesa
-    ? 'MESA ' + (order.mesa_num || '')
+    ? 'MESA ' + _printMesaNum(order)
     : _escIsRetirada ? 'PARA RETIRADA' : 'PARA ENTREGA';
   const _escTempoPedido = _escIsMesa ? '' : (_escIsRetirada ? (cfg.tempoRetirada || '') : (cfg.tempoEntrega || ''));
   const _escJanelaTxt = _escTempoPedido ? _calcJanelaEsc(_escTempoPedido) : '';
@@ -4785,7 +4793,7 @@ function _buildEscPos(order, cfg, cols = 32) {
     }
     _itensPorCatEsc[_idxCatEsc.get(catLabel)].items.push(it);
   }
-  const _mostrarCabEsc = _itensPorCatEsc.length > 1;
+  const _mostrarCabEsc = _itensPorCatEsc.length > 0; // sempre mostra a categoria
 
   const renderItemEsc = (i) => {
     const parsed = _parseObs(i.obs);
