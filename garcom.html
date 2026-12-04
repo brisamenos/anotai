@@ -6733,7 +6733,7 @@ async function confirmarImprimirComanda() {
         <div>Mesa: <b>${mesaNum}</b></div>
         ${currentGarcom?.nome ? `<div>Garçom: ${currentGarcom.nome}</div>` : ''}
         <div>Data: ${now}</div>
-        ${pagForma ? `<div>Pagamento: <b>${pagForma}</b></div>` : ''}
+        ${(pagForma && !((_garcomPrintCfg || {}).printPagamento === false)) ? `<div>Pagamento: <b>${pagForma}</b></div>` : ''}
         <hr style="border:none;border-top:1px dashed #000;margin:4px 0">
         ${itensPorClienteHtml || _garcomItensContaHtml(todosItens)}
         <hr style="border:none;border-top:1px dashed #000;margin:4px 0">

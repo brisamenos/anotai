@@ -3020,6 +3020,7 @@ async function _syncPrintConfigServer() {
       printItensIndustrializados: _getPrintItensIndustrializados(),
       printFontSize:        (typeof _printFontSize !== 'undefined' ? _printFontSize : null) || parseInt(localStorage.getItem('printFontSize')||'13'),
       printBebidaSolo:      localStorage.getItem('printBebidaSolo') !== '0',
+      printPagamento:       localStorage.getItem('printPagamento') !== '0',
       bebidaProntaKanban:   localStorage.getItem('bebidaProntaKanban') === '1',
       printNome:            localStorage.getItem('printNome')   || '',
       printSub:             localStorage.getItem('printSub')    || '',
@@ -3113,6 +3114,13 @@ async function loadPrintConfigServer() {
       if (tog) {
         if (v === '1') tog.classList.add('on'); else tog.classList.remove('on');
       }
+    }
+    // Toggle "imprimir forma de pagamento" (padrão: ligado)
+    if (cfg.printPagamento !== undefined) {
+      const vp = cfg.printPagamento === false || cfg.printPagamento === '0' || cfg.printPagamento === 0 ? '0' : '1';
+      localStorage.setItem('printPagamento', vp);
+      const togP = document.getElementById('toggle-print-pagamento');
+      if (togP) togP.classList.toggle('on', vp === '1');
     }
     // Toggle "bebida pronta aparece no kanban" — mesmo padrão de sincronização.
     // Padrão (campo ausente/false): bebida industrializada NÃO entra no kanban.
@@ -3456,6 +3464,13 @@ function _printMesaNum(order) {
   const m = String(order?.addr || '').match(/mesa\s*(\d+)/i);
   return m ? m[1] : '';
 }
+
+// Forma de pagamento nas comandas e na conta (padrão: sai). A loja pode
+// desligar em Impressão pra economizar papel.
+function _printMostraPagamento() {
+  try { return localStorage.getItem('printPagamento') !== '0'; } catch (_) { return true; }
+}
+window._printMostraPagamento = _printMostraPagamento;
 
 function _buildSetorHtml(order, cfg, titulo, lista) {
   const fontSize = cfg?.fontSize || _printFontSize || 13;
@@ -4380,10 +4395,11 @@ function _buildTicketHtml(order, cfg) {
       refLine,
       HR(),
 
-      // ── 5) Pagamento ──
-      SECTION('Pagamento'),
-      D('margin-top:1px', 'Forma de Pagamento: ' + pagNome),
-      cobrarBanner,
+      // ── 5) Pagamento ── (forma de pagamento pode ser desligada na loja
+      // pra economizar papel; total e troco sempre saem)
+      SECTION(_printMostraPagamento() ? 'Pagamento' : 'Total'),
+      _printMostraPagamento() ? D('margin-top:1px', 'Forma de Pagamento: ' + pagNome) : '',
+      _printMostraPagamento() ? cobrarBanner : '',
       totalBlock,
       trocoLine,
       HR(),
@@ -4914,8 +4930,9 @@ function _buildEscPos(order, cfg, cols = 32) {
   push(sep);
 
   // ── 5) Pagamento ──
+  const _escMostraPag = _printMostraPagamento();
   bytes(0x1B, 0x45, 0x01);
-  push('Pagamento\n');
+  push(_escMostraPag ? 'Pagamento\n' : 'Total\n');
   bytes(0x1B, 0x45, 0x00);
   const _escPagLabels = {
     dinheiro:'Dinheiro', cartao:'Cartao', credito:'Credito', debito:'Debito',
@@ -4930,6 +4947,7 @@ function _buildEscPos(order, cfg, cols = 32) {
                    || order.pag_momento === 'agora'
                    || (order.pag === 'pix' && _escStatusPago)
                    || (order.pag === 'pix_manual' && _escStatusPago);
+  if (_escMostraPag) {
   push('Forma de Pagamento: ' + _escPagNome + '\n');
 
   // Banner cobrar do cliente
@@ -4938,6 +4956,7 @@ function _buildEscPos(order, cfg, cols = 32) {
   push((_escJaPago ? '* Pedido ja pago *' : '* Cobrar do cliente *') + '\n');
   bytes(0x1B, 0x45, 0x00);
   bytes(0x1B, 0x61, 0x00);                   // esquerda
+  }
 
   // Totais
   const subtotal = items.reduce((s, i) => s + (parseFloat(i.price || 0) * (i.qty || 1)), 0);
@@ -5938,6 +5957,9 @@ function _loadRoteamento() {
     if (printBebida) bebidaToggle.classList.add('on');
     else bebidaToggle.classList.remove('on');
   }
+  // Restaura toggle de "imprimir forma de pagamento" (padrão: ligado)
+  const pagToggle = document.getElementById('toggle-print-pagamento');
+  if (pagToggle) pagToggle.classList.toggle('on', localStorage.getItem('printPagamento') !== '0');
   // Restaura toggle de "bebida pronta aparece no kanban" (padrão: desligado)
   const bebidaKanbanToggle = document.getElementById('toggle-bebida-kanban');
   if (bebidaKanbanToggle) {
