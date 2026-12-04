@@ -273,12 +273,8 @@ function openItemModal(id) {
   const halfSec = document.getElementById('half-section');
   halfSec.style.display = isPizza ? '' : 'none';
   if (isPizza) {
-    renderPizzaSizePicker(i);
-    updateHalfUI();
-    renderHalfPicker(i);
-    // Inicia visual da pizza com a metade esquerda preenchida
-    _initPizzaCanvas();
-    setTimeout(() => _updatePizzaVisual(), 80);
+    // Monta a pizza (inteira / meio a meio) com o visual novo
+    _pz2Init(i);
   } else {
     const sizeWrap = document.getElementById('pizza-size-wrap');
     if (sizeWrap) sizeWrap.style.display = 'none';
@@ -468,12 +464,366 @@ function _isWholeFlavorSelected() {
   return !!(base && _halfItem && _halfItem.id === base.id);
 }
 
+// ══════════════════════════════════════════════════════
+// PIZZA — "MONTE SUA PIZZA" (visual novo)
+// Pizza desenhada em SVG com os ingredientes de cada sabor (calabresa,
+// bacon, frango, camarão, morango, banana...), escolha Inteira / Meio a
+// meio, nomes completos de cada metade e a conta do preço explicada.
+// Tudo é montado dentro de #half-section, então o index.html e o
+// totem.html funcionam sem mudar o HTML deles.
+// ══════════════════════════════════════════════════════
+let _pz2Modo  = 'inteira';   // 'inteira' | 'meio'
+let _pz2Busca = '';
+let _pz2Seq   = 0;           // ids únicos dos <defs> de cada SVG
+let _pz2UltimoDesenho = '';
+
+function _pz2Esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+}
+function _pz2Norm(s) {
+  return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+}
+
+// ── Receita visual do sabor (base + coberturas), lida do nome/descrição ──
+function _pz2Receita(item) {
+  const txt = _pz2Norm([item?.name, item?.description, (item?.ingredients || []).join(' ')].join(' '));
+  const tem = re => re.test(txt);
+  const doce = tem(/chocolate|morango|banana|doce de leite|kit ?kat|ovomaltine|nutella|brigadeiro|prestigio|romeu|goiabada|confete|m ?& ?m|canela|leite condensado|sensacao|amores|sorvete|cereja|abacaxi com coco/);
+  const t = [];
+  if (doce) {
+    let base = 'choco';
+    if (tem(/chocolate branco|ninho/)) base = 'branco';
+    else if (!tem(/chocolate|kit ?kat|ovomaltine|nutella|brigadeiro|prestigio|amores|morango|confete|m ?& ?m/)) base = 'creme';
+    if (tem(/amores/)) t.push(['drizzleBranco', 3]);
+    if (tem(/morango/)) t.push(['morango', 6]);
+    if (tem(/banana/)) t.push(['banana', 7]);
+    if (tem(/kit ?kat/)) t.push(['kitkat', 6]);
+    if (tem(/ovomaltine/)) t.push(['crocante', 18]);
+    if (tem(/doce de leite/)) t.push(['drizzleCaramelo', 3]);
+    if (tem(/canela/)) t.push(['canela', 46]);
+    if (tem(/coco/)) t.push(['coco', 14]);
+    if (tem(/leite condensado/)) t.push(['drizzleBranco', 2]);
+    if (tem(/confete|m ?& ?m/)) t.push(['confete', 12]);
+    if (tem(/cereja/)) t.push(['cereja', 5]);
+    if (base === 'branco' && !t.length) t.push(['granulado', 14]);
+    if (base === 'choco' && !t.some(x => /drizzle|kitkat|crocante|confete/.test(x[0]))) t.push(['granulado', 16]);
+    if (base === 'branco') t.push(['granulado', 10]);
+    return { doce: true, base, t };
+  }
+  if (tem(/portuguesa/)) t.push(['presunto', 6], ['ovo', 3], ['cebola', 4], ['azeitona', 5]);
+  if (tem(/paulista/)) t.push(['presunto', 5], ['ovo', 2], ['ervilha', 12], ['catupiry', 3]);
+  if (tem(/moda da casa|especial|da casa/)) t.push(['calabresa', 4], ['bacon', 3], ['catupiry', 3], ['milho', 8], ['azeitona', 3]);
+  if (tem(/mista/)) t.push(['presunto', 7]);
+  if (tem(/calabresa|pepperoni/) && !t.some(x => x[0] === 'calabresa')) t.push(['calabresa', 8], ['cebola', 3]);
+  if (tem(/bacon/) && !t.some(x => x[0] === 'bacon')) t.push(['bacon', 6]);
+  if (tem(/frango/)) t.push(['frango', 10]);
+  if (tem(/catupiry|requeij|cream cheese/) && !t.some(x => x[0] === 'catupiry')) t.push(['catupiry', 5]);
+  if (tem(/bolonhesa|carne moida/)) t.push(['moida', 18]);
+  if (tem(/carne de sol|charque|carne seca/)) t.push(['carne', 8], ['cebola', 3]);
+  if (tem(/\bfile\b|mignon|picanha|alcatra/)) t.push(['file', 7], ['cebola', 3]);
+  if (tem(/atum/)) t.push(['atum', 9], ['cebola', 4]);
+  if (tem(/camarao/)) t.push(['camarao', 6], ['catupiry', 2]);
+  if (tem(/4 queijos|quatro queijos|queijos/)) t.push(['queijos', 14]);
+  if (tem(/marguerita|margherita|margarita/)) t.push(['tomate', 6], ['manjericao', 6]);
+  if (tem(/presunto/) && !t.some(x => x[0] === 'presunto')) t.push(['presunto', 6]);
+  if (tem(/milho/) && !t.some(x => x[0] === 'milho')) t.push(['milho', 14]);
+  if (tem(/azeitona/) && !t.some(x => x[0] === 'azeitona')) t.push(['azeitona', 6]);
+  if (tem(/tomate/) && !t.some(x => x[0] === 'tomate')) t.push(['tomate', 5]);
+  if (tem(/\bovo\b/) && !t.some(x => x[0] === 'ovo')) t.push(['ovo', 3]);
+  if (tem(/brocolis/)) t.push(['brocolis', 7]);
+  if (tem(/palmito/)) t.push(['palmito', 7]);
+  if (tem(/pimentao/)) t.push(['pimentao', 6]);
+  if (tem(/mussarela|muçarela|mozzarella/) && !t.length) t.push(['azeitona', 3]);
+  if (!t.length) t.push(['tomate', 3], ['manjericao', 4]);
+  t.push(['oregano', 26]);
+  return { doce: false, base: 'queijo', t };
+}
+
+// ── Gerador aleatório com semente (mesmo sabor = mesmo desenho sempre) ──
+function _pz2Rng(seedTxt) {
+  let h = 2166136261;
+  for (const ch of String(seedTxt)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); }
+  return () => { h += 0x6D2B79F5; let t = h; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+
+// ── Desenho de cada cobertura (centro 0,0) ──
+const _PZ2_TOP = {
+  calabresa: r => `<circle r="10.5" fill="#8f2219"/><circle r="8.8" fill="#bf3a2b"/><circle cx="-3.2" cy="-2.4" r="1.5" fill="#f3c2ad"/><circle cx="2.6" cy="2.8" r="1.3" fill="#f3c2ad"/><circle cx="3.4" cy="-3" r="1" fill="#f3c2ad"/><circle cx="-1.8" cy="3.6" r="1" fill="#f3c2ad"/>`,
+  bacon: r => `<path d="M-11 -3.5 q5.5 -4 11 0 t11 0 v7 q-5.5 4 -11 0 t-11 0z" fill="#9d3a28"/><path d="M-10 0 q5 -3 10 0 t10 0" stroke="#f2c0ad" stroke-width="1.8" fill="none" stroke-linecap="round"/>`,
+  frango: r => { const a = 4 + r() * 3; return `<path d="M-${a + 3} -1 q2 -${a} ${a + 2} -${a - 1} q${a} 1 ${a - 1} ${a} q-3 ${a - 1} -${a + 3} ${a - 2} q-${a - 1} -1 -${a - 2} -${a - 1}z" fill="#dcae6a" stroke="#a9773c" stroke-width="1"/><path d="M-3 -1 l6 1.2" stroke="#f3d6a4" stroke-width="1"/>`; },
+  catupiry: r => `<path d="M-9 0 q0 -7.5 9 -6.5 q9 1 8 7.5 q-1 6.5 -9 5.5 q-8 -1 -8 -6.5z" fill="#fffaf0" stroke="#eadfc6" stroke-width="1"/><path d="M-4 -1 q3 -3 6 0" stroke="#f1e6cf" stroke-width="1.2" fill="none"/>`,
+  presunto: r => `<rect x="-8" y="-6.5" width="16" height="13" rx="2.5" fill="#e48d94"/><rect x="-6" y="-4.5" width="12" height="9" rx="2" fill="none" stroke="#f6c6c8" stroke-width="1.1"/>`,
+  ovo: r => `<path d="M-10 0 q0 -9 10 -8.5 q10 .5 9.5 8.5 q-.5 9 -10 8.5 q-9.5 -.5 -9.5 -8.5z" fill="#fffdf6" stroke="#efe6d2" stroke-width=".8"/><circle r="4.6" fill="#f6b01e"/><circle cx="-1.4" cy="-1.4" r="1.3" fill="#ffd56a"/>`,
+  cebola: r => `<ellipse rx="8.5" ry="6.2" fill="none" stroke="#f1e2f0" stroke-width="2"/><ellipse rx="5" ry="3.4" fill="none" stroke="#e7cfe6" stroke-width="1.3"/>`,
+  azeitona: r => `<ellipse rx="5.2" ry="4.4" fill="#262626"/><ellipse rx="2" ry="1.5" fill="#5e5e5e"/><ellipse cx="-2" cy="-2" rx="1.1" ry=".7" fill="#8a8a8a"/>`,
+  tomate: r => `<circle r="9" fill="#d8302a"/><circle r="6.8" fill="#f0503f"/><ellipse cx="-2.5" cy="0" rx="1.4" ry="2.4" fill="#ffd2a8"/><ellipse cx="2.5" cy="0" rx="1.4" ry="2.4" fill="#ffd2a8"/>`,
+  milho: r => `<ellipse rx="2.9" ry="2.4" fill="#ffd437" stroke="#e2a600" stroke-width=".6"/>`,
+  ervilha: r => `<circle r="2.7" fill="#6fae3c" stroke="#4f8a26" stroke-width=".6"/><circle cx="-.8" cy="-.8" r=".8" fill="#a9d97c"/>`,
+  carne: r => `<path d="M-8 -4 l6 -3.5 l8 3 l1.5 6.5 l-7.5 3.5 l-8 -3.5z" fill="#7a391c" stroke="#55240f" stroke-width=".8"/><path d="M-4 -2 l5 2" stroke="#a8613a" stroke-width="1"/>`,
+  file: r => `<path d="M-10 -3 q10 -5 20 0 q-10 7 -20 0z" fill="#5c2a14" stroke="#3e1a0b" stroke-width=".8"/><path d="M-6 -1 q6 -2 12 0" stroke="#8d4a28" stroke-width="1" fill="none"/>`,
+  moida: r => { const n = 3 + Math.floor(r() * 3); let s = ''; for (let k = 0; k < n; k++) s += `<circle cx="${(r() * 8 - 4).toFixed(1)}" cy="${(r() * 8 - 4).toFixed(1)}" r="${(1.6 + r() * 1.6).toFixed(1)}" fill="${k % 2 ? '#6b371f' : '#844629'}"/>`; return s; },
+  atum: r => `<path d="M-8 -2 q3 -5 9 -3 q6 3 2 6 q-5 4 -11 -3z" fill="#d8b49b" stroke="#b98d6f" stroke-width=".8"/>`,
+  camarao: r => `<path d="M-8 5 q-3 -11 7 -12 q9 0 8.5 8" fill="none" stroke="#e8623f" stroke-width="5.5" stroke-linecap="round"/><path d="M-8 5 q-3 -11 7 -12 q9 0 8.5 8" fill="none" stroke="#ffae92" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="2.5 2.5"/>`,
+  queijos: r => { const c = ['#fff6da', '#ffd469', '#f5a43a', '#eef3ea'][Math.floor(r() * 4)]; const blue = c === '#eef3ea' ? `<circle cx="-2" cy="-1" r="1" fill="#5d86a3"/><circle cx="2" cy="2" r=".9" fill="#5d86a3"/>` : ''; return `<path d="M-7 -3 q4 -6 9 -3 q6 2 3 7 q-4 5 -9 2 q-5 -2 -3 -6z" fill="${c}" stroke="rgba(0,0,0,.08)" stroke-width=".7"/>${blue}`; },
+  manjericao: r => `<path d="M0 -8 q7.5 5 0 15 q-7.5 -10 0 -15z" fill="#2e8b3a"/><path d="M0 -7 l0 13" stroke="#5fbf62" stroke-width=".8"/>`,
+  oregano: r => `<rect x="-1" y="-.5" width="2" height="1" rx=".4" fill="${r() > .5 ? '#4f7323' : '#6a8f2c'}"/>`,
+  brocolis: r => `<circle cx="-3" cy="-2" r="3.6" fill="#3c8b39"/><circle cx="2.6" cy="-2.6" r="3.4" fill="#2f7a2e"/><circle cx="0" cy="1.5" r="3.6" fill="#48a043"/><rect x="-1.2" y="3" width="2.4" height="5" rx="1" fill="#8fc46f"/>`,
+  palmito: r => `<circle r="6.5" fill="#f7f1dc" stroke="#e5d9b4" stroke-width="1.2"/><circle r="3" fill="none" stroke="#ece2c2" stroke-width="1"/>`,
+  pimentao: r => `<path d="M-7 0 a7 7 0 0 1 14 0" fill="none" stroke="${r() > .5 ? '#2f9a3c' : '#d6302a'}" stroke-width="2.6" stroke-linecap="round"/>`,
+  morango: r => `<path d="M0 8.5 C-9.5 1.5 -8.5 -7 0 -5 C8.5 -7 9.5 1.5 0 8.5z" fill="#d71d3a"/><path d="M-3 -6 l3 2 l3 -2" stroke="#3a9a3f" stroke-width="2" fill="none" stroke-linecap="round"/><circle cx="-2.5" cy="0" r=".7" fill="#ffd86b"/><circle cx="2" cy="1.5" r=".7" fill="#ffd86b"/><circle cx="0" cy="4" r=".7" fill="#ffd86b"/>`,
+  banana: r => `<circle r="8.5" fill="#f9ecbb" stroke="#e2c97f" stroke-width="1"/><circle r="2.6" fill="#c8ab69" opacity=".55"/><circle cx="2.8" cy="-1.8" r=".7" fill="#9c7f45"/><circle cx="-2.6" cy="1.9" r=".7" fill="#9c7f45"/>`,
+  kitkat: r => `<rect x="-10" y="-4" width="20" height="8" rx="1.8" fill="#b9732f"/><line x1="-3.3" y1="-4" x2="-3.3" y2="4" stroke="#8b521e" stroke-width="1"/><line x1="3.3" y1="-4" x2="3.3" y2="4" stroke="#8b521e" stroke-width="1"/><rect x="-9" y="-3" width="18" height="2" rx="1" fill="#d39a5c" opacity=".7"/>`,
+  crocante: r => `<path d="M-3 -2 l3 -2 l3 2 l-1 3 l-4 0z" fill="${r() > .5 ? '#c98b3e' : '#a86a2a'}"/>`,
+  granulado: r => `<rect x="-3" y="-.9" width="6" height="1.8" rx=".9" fill="${['#2a1409', '#3b1f10', '#f4ead4'][Math.floor(r() * 3)]}"/>`,
+  canela: r => `<circle r="${(.7 + r() * .7).toFixed(1)}" fill="${r() > .3 ? '#8b4a22' : '#f7efe1'}"/>`,
+  coco: r => `<path d="M-4 0 q4 -2 8 0" stroke="#fffdf7" stroke-width="1.6" fill="none" stroke-linecap="round"/>`,
+  confete: r => `<circle r="3.6" fill="${['#e53935', '#43a047', '#1e88e5', '#fdd835', '#fb8c00', '#8e24aa'][Math.floor(r() * 6)]}" stroke="rgba(0,0,0,.15)" stroke-width=".5"/>`,
+  cereja: r => `<circle r="5.5" fill="#b3112e"/><circle cx="-1.8" cy="-1.8" r="1.4" fill="#ff6b82"/><path d="M0 -5 q3 -6 7 -7" stroke="#3a7a2a" stroke-width="1.1" fill="none"/>`
+};
+const _PZ2_TAM = { oregano: 0, granulado: 0, canela: 0, milho: 0, ervilha: 0, crocante: 0, coco: 0, moida: 6, confete: 2 };
+
+// Pontos aleatórios dentro de meia pizza (lado -1 esquerda, 1 direita, 0 inteira)
+function _pz2Pontos(r, n, lado, raio, raioTop) {
+  const pts = [];
+  let tent = 0;
+  while (pts.length < n && tent < n * 40) {
+    tent++;
+    const ang = r() * Math.PI * 2, d = Math.sqrt(r()) * (raio - raioTop - 4);
+    const x = Math.cos(ang) * d, y = Math.sin(ang) * d;
+    if (lado && x * lado < raioTop * .6 + 4) continue;
+    if (raioTop > 3 && pts.some(p => (p.x - x) ** 2 + (p.y - y) ** 2 < (raioTop * 1.6) ** 2)) continue;
+    pts.push({ x, y });
+  }
+  return pts;
+}
+
+function _pz2Drizzle(r, cor, lado, n) {
+  let s = '';
+  for (let k = 0; k < n; k++) {
+    const y0 = -80 + k * (160 / Math.max(1, n - 1)) + (r() * 16 - 8);
+    const x0 = lado > 0 ? 0 : -120, x1 = lado < 0 ? 0 : 120;
+    let d = `M${x0} ${y0.toFixed(1)}`;
+    for (let x = x0 + 15; x <= x1; x += 15) d += ` Q${(x - 7.5).toFixed(1)} ${(y0 + (r() * 22 - 11)).toFixed(1)} ${x} ${(y0 + (r() * 10 - 5)).toFixed(1)}`;
+    s += `<path d="${d}" stroke="${cor}" stroke-width="${(2.4 + r() * 1.2).toFixed(1)}" fill="none" stroke-linecap="round" opacity=".95"/>`;
+  }
+  return s;
+}
+
+// Uma metade (ou a pizza inteira) com base + coberturas
+function _pz2Metade(item, lado, ids, escala) {
+  const rec = _pz2Receita(item);
+  const r = _pz2Rng((item?.id || '') + '|' + (item?.name || '') + '|' + lado);
+  const R = 118;
+  let s = '';
+  // Base (molho + queijo, chocolate, creme...)
+  if (!rec.doce) {
+    s += `<circle r="${R}" fill="#c4432b"/><circle r="${R - 3}" fill="url(#${ids}q)"/>`;
+    // queijo derretido com bolhas e pontinhos de molho
+    for (let k = 0; k < 16; k++) {
+      const a = r() * Math.PI * 2, d = Math.sqrt(r()) * (R - 14);
+      const x = Math.cos(a) * d, y = Math.sin(a) * d;
+      if (lado && x * lado < 2) continue;
+      s += k % 4 === 0
+        ? `<ellipse cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" rx="${(3 + r() * 5).toFixed(1)}" ry="${(2 + r() * 3).toFixed(1)}" fill="#d9752f" opacity=".28"/>`
+        : `<ellipse cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" rx="${(4 + r() * 7).toFixed(1)}" ry="${(3 + r() * 5).toFixed(1)}" fill="#fff4c9" opacity=".55"/>`;
+    }
+  } else {
+    const fundo = rec.base === 'choco' ? `url(#${ids}c)` : rec.base === 'branco' ? '#f6ecd4' : `url(#${ids}m)`;
+    s += `<circle r="${R}" fill="${fundo}"/>`;
+    for (let k = 0; k < 10; k++) {
+      const a = r() * Math.PI * 2, d = Math.sqrt(r()) * (R - 14);
+      s += `<ellipse cx="${(Math.cos(a) * d).toFixed(1)}" cy="${(Math.sin(a) * d).toFixed(1)}" rx="${(6 + r() * 8).toFixed(1)}" ry="${(3 + r() * 4).toFixed(1)}" fill="#fff" opacity="${rec.base === 'choco' ? '.06' : '.25'}"/>`;
+    }
+  }
+  // Coberturas
+  rec.t.forEach(([tipo, qtd]) => {
+    const n = Math.max(1, Math.round(qtd * (lado ? 1 : 1.7) * (escala || 1)));
+    if (tipo === 'drizzleBranco') { s += _pz2Drizzle(r, '#fbf3e2', lado || 0, n + 1); return; }
+    if (tipo === 'drizzleCaramelo') { s += _pz2Drizzle(r, '#b9702a', lado || 0, n + 1); return; }
+    const fn = _PZ2_TOP[tipo]; if (!fn) return;
+    const raioTop = _PZ2_TAM[tipo] !== undefined ? _PZ2_TAM[tipo] : 10;
+    _pz2Pontos(r, n, lado, R, raioTop).forEach(p => {
+      s += `<g transform="translate(${p.x.toFixed(1)} ${p.y.toFixed(1)}) rotate(${Math.floor(r() * 360)})" filter="${raioTop > 3 ? `url(#${ids}s)` : ''}">${fn(r)}</g>`;
+    });
+  });
+  return s;
+}
+
+// Pizza completa em SVG. direita: item | null (metade vazia) | 'inteira'
+function _pz2PizzaSvg(esquerda, direita, opts = {}) {
+  const ids = 'pz2_' + (++_pz2Seq) + '_';
+  const mini = !!opts.mini;
+  const inteira = direita === 'inteira';
+  const defs = `<defs>
+    <radialGradient id="${ids}b" cx="50%" cy="50%" r="50%"><stop offset="78%" stop-color="#f0c27f"/><stop offset="90%" stop-color="#d9994f"/><stop offset="100%" stop-color="#a8622a"/></radialGradient>
+    <radialGradient id="${ids}q" cx="45%" cy="40%" r="65%"><stop offset="0%" stop-color="#ffe9a8"/><stop offset="70%" stop-color="#f8cd63"/><stop offset="100%" stop-color="#eaa847"/></radialGradient>
+    <radialGradient id="${ids}c" cx="45%" cy="40%" r="65%"><stop offset="0%" stop-color="#7a4527"/><stop offset="100%" stop-color="#3b1f10"/></radialGradient>
+    <radialGradient id="${ids}m" cx="45%" cy="40%" r="65%"><stop offset="0%" stop-color="#fdf0d0"/><stop offset="100%" stop-color="#efcf93"/></radialGradient>
+    <clipPath id="${ids}L"><rect x="-150" y="-150" width="150" height="300"/></clipPath>
+    <clipPath id="${ids}R"><rect x="0" y="-150" width="150" height="300"/></clipPath>
+    <clipPath id="${ids}D"><circle r="118"/></clipPath>
+    <filter id="${ids}s" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="1.2" stdDeviation="1" flood-color="#3a1a05" flood-opacity=".35"/></filter>
+  </defs>`;
+  let s = `<svg viewBox="-150 -150 300 300" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${defs}`;
+  if (!mini) s += `<ellipse cx="0" cy="8" rx="146" ry="142" fill="rgba(40,20,5,.16)"/>`;
+  // Borda (massa)
+  s += `<circle r="140" fill="url(#${ids}b)"/>`;
+  if (!mini) {
+    const r = _pz2Rng('borda' + (esquerda?.name || ''));
+    for (let k = 0; k < 22; k++) {
+      const a = r() * Math.PI * 2, d = 126 + r() * 10;
+      s += `<ellipse cx="${(Math.cos(a) * d).toFixed(1)}" cy="${(Math.sin(a) * d).toFixed(1)}" rx="${(2 + r() * 4).toFixed(1)}" ry="${(1 + r() * 2).toFixed(1)}" fill="#8a4a1c" opacity="${(.15 + r() * .3).toFixed(2)}" transform="rotate(${Math.floor(r() * 180)} ${(Math.cos(a) * d).toFixed(1)} ${(Math.sin(a) * d).toFixed(1)})"/>`;
+    }
+  }
+  const esc = mini ? .8 : 1;
+  if (inteira) {
+    s += `<g clip-path="url(#${ids}D)">${_pz2Metade(esquerda, 0, ids, esc)}</g>`;
+  } else {
+    s += `<g clip-path="url(#${ids}L)"><g clip-path="url(#${ids}D)">${_pz2Metade(esquerda, -1, ids, esc)}</g></g>`;
+    if (direita) {
+      s += `<g class="pz2-metade-dir" clip-path="url(#${ids}R)"><g clip-path="url(#${ids}D)">${_pz2Metade(direita, 1, ids, esc)}</g></g>`;
+    } else {
+      s += `<g clip-path="url(#${ids}R)"><circle r="118" fill="#f3dcae"/><circle r="104" fill="none" stroke="#d9a35b" stroke-width="2" stroke-dasharray="6 7" opacity=".7"/></g>`;
+      s += `<g transform="translate(58 0)"><circle r="20" fill="#fff" opacity=".92"/><path d="M-8 0h16M0 -8v16" stroke="var(--accent,#f97316)" stroke-width="3.4" stroke-linecap="round"/></g>`;
+    }
+    // Divisão do meio a meio
+    s += `<line x1="0" y1="-121" x2="0" y2="121" stroke="#fff7e6" stroke-width="3" opacity=".9"/><line x1="1.6" y1="-121" x2="1.6" y2="121" stroke="#7a3d12" stroke-width="1" opacity=".25"/>`;
+  }
+  // Brilho do queijo derretido
+  if (!mini) s += `<ellipse cx="-38" cy="-44" rx="62" ry="40" fill="#fff" opacity=".09" transform="rotate(-30 -38 -44)"/>`;
+  // Cortes das 8 fatias
+  if (!mini) {
+    for (let k = 0; k < 8; k++) {
+      if (!inteira && (k === 2 || k === 6)) continue; // a divisão do meio já é corte
+      const a = k * Math.PI / 4;
+      s += `<line x1="0" y1="0" x2="${(Math.cos(a) * 119).toFixed(1)}" y2="${(Math.sin(a) * 119).toFixed(1)}" stroke="#6e3511" stroke-width="1.1" opacity=".22"/>`;
+    }
+  }
+  return s + '</svg>';
+}
+
+// ── Estilos (injetados uma vez, funcionam no tema claro e escuro) ──
+function _pz2InjectStyle() {
+  if (document.getElementById('pz2-style')) return;
+  const st = document.createElement('style');
+  st.id = 'pz2-style';
+  st.textContent = `
+  .pz2{margin-top:18px;padding:18px 14px 14px;border-radius:20px;background:linear-gradient(180deg,rgba(var(--accent-rgb,249,115,22),.07),transparent 60%);border:1px solid var(--border)}
+  .pz2-kicker{display:block;text-align:center;font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+  .pz2-stage{position:relative;width:min(264px,74vw);aspect-ratio:1;margin:10px auto 14px}
+  .pz2-stage svg{width:100%;height:100%;display:block;filter:drop-shadow(0 14px 22px rgba(60,25,0,.22))}
+  .pz2-stage.anim svg{animation:pz2gira .7s cubic-bezier(.2,.9,.25,1.1)}
+  .pz2-stage.anim .pz2-metade-dir{animation:pz2entra .55s ease-out}
+  @keyframes pz2gira{from{transform:rotate(-14deg) scale(.94)}to{transform:none}}
+  @keyframes pz2entra{from{opacity:0}to{opacity:1}}
+  .pz2-seg{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:5px;border-radius:14px;background:var(--s2);border:1px solid var(--border);margin-bottom:12px}
+  .pz2-seg.so1{grid-template-columns:1fr}
+  .pz2-seg button{font-family:inherit;border:0;border-radius:10px;padding:10px 6px;background:transparent;color:var(--muted);font-size:14px;font-weight:800;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;transition:background .18s,color .18s,box-shadow .18s}
+  .pz2-seg button small{font-size:11px;font-weight:600;opacity:.8}
+  .pz2-seg button.on{background:var(--accent,#f97316);color:var(--accent-ink,#fff);box-shadow:0 6px 16px rgba(var(--accent-rgb,249,115,22),.35)}
+  .pz2-halves{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .pz2-halves.uma{grid-template-columns:1fr}
+  .pz2-card{position:relative;display:flex;flex-direction:column;gap:3px;padding:11px 12px 10px;border-radius:14px;background:var(--s2);border:1.5px solid var(--border);min-width:0;text-align:left;font-family:inherit;color:var(--text)}
+  .pz2-card small{font-size:10.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);display:flex;align-items:center;gap:6px}
+  .pz2-card small i{width:8px;height:8px;border-radius:50%;background:var(--accent,#f97316);display:inline-block}
+  .pz2-card small i.dir{background:#7c5cff}
+  .pz2-card b{font-size:14.5px;font-weight:800;line-height:1.25;word-break:break-word}
+  .pz2-card span{font-size:13px;font-weight:700;color:var(--amber,#d97706)}
+  .pz2-card.vazia{border-style:dashed;border-color:var(--accent,#f97316);background:rgba(var(--accent-rgb,249,115,22),.06);cursor:pointer}
+  .pz2-card.vazia b{color:var(--accent,#f97316)}
+  .pz2-card.troca{cursor:pointer}
+  .pz2-card.troca:after{content:'Trocar';position:absolute;bottom:10px;right:12px;font-size:11px;font-weight:800;color:var(--accent,#f97316)}
+  .pz2-picker{margin-top:10px;border-radius:16px;border:1px solid var(--border);background:var(--s1,var(--s2));overflow:hidden}
+  .pz2-picker-top{padding:12px 12px 8px;display:flex;flex-direction:column;gap:8px}
+  .pz2-picker-top b{font-size:13px;font-weight:800}
+  .pz2-busca{width:100%;box-sizing:border-box;font-family:inherit;font-size:14px;padding:10px 12px;border-radius:11px;border:1px solid var(--border);background:var(--s2);color:var(--text);outline:none}
+  .pz2-busca:focus{border-color:var(--accent,#f97316)}
+  .pz2-lista{max-height:330px;overflow-y:auto;padding:0 6px 6px}
+  .pz2-opt{width:100%;display:flex;align-items:center;gap:12px;padding:8px 8px;border:0;border-radius:12px;background:transparent;color:var(--text);font-family:inherit;text-align:left;cursor:pointer}
+  .pz2-opt+.pz2-opt{margin-top:2px}
+  .pz2-opt:active,.pz2-opt:hover{background:var(--s2)}
+  .pz2-opt.on{background:rgba(var(--accent-rgb,249,115,22),.12)}
+  .pz2-opt-ico{width:46px;height:46px;flex-shrink:0;border-radius:50%}
+  .pz2-opt-ico svg{width:100%;height:100%;display:block}
+  .pz2-opt-txt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+  .pz2-opt-txt b{font-size:14px;font-weight:700;line-height:1.25;word-break:break-word}
+  .pz2-opt-txt small{font-size:11.5px;color:var(--muted);line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .pz2-opt-preco{font-size:13px;font-weight:800;color:var(--amber,#d97706);white-space:nowrap}
+  .pz2-opt-chk{width:20px;height:20px;border-radius:50%;border:2px solid var(--border);flex-shrink:0;display:flex;align-items:center;justify-content:center}
+  .pz2-opt.on .pz2-opt-chk{background:var(--accent,#f97316);border-color:var(--accent,#f97316)}
+  .pz2-opt.on .pz2-opt-chk:after{content:'';width:6px;height:10px;border:solid var(--accent-ink,#fff);border-width:0 2.4px 2.4px 0;transform:rotate(45deg) translate(-1px,-1px)}
+  .pz2-vazio{padding:18px;text-align:center;font-size:13px;color:var(--muted)}
+  .pz2-conta{margin-top:12px;padding:11px 12px;border-radius:12px;background:var(--s2);font-size:12.5px;line-height:1.45;color:var(--muted);display:none}
+  .pz2-conta.on{display:block}
+  .pz2-conta strong{color:var(--text);font-weight:800}
+  .pz2 .pizza-size-wrap{margin:0 0 12px}
+  @media (prefers-reduced-motion:reduce){.pz2-stage.anim svg,.pz2-stage.anim .pz2-metade-dir{animation:none}}
+  `;
+  document.head.appendChild(st);
+}
+
+// ── Monta a seção da pizza quando o produto abre ──
+function _pz2Init(item) {
+  _pz2InjectStyle();
+  const sec = document.getElementById('half-section');
+  if (!sec) return;
+  sec.innerHTML = `
+    <div class="pz2">
+      <span class="pz2-kicker">Monte sua pizza</span>
+      <div class="pz2-stage" id="pz2-stage"></div>
+      <div class="pizza-size-wrap" id="pizza-size-wrap" style="display:none">
+        <div class="pizza-size-title">Escolha o tamanho</div>
+        <div class="pizza-size-grid" id="pizza-size-grid"></div>
+        <div class="pizza-size-hint" id="pizza-size-hint"></div>
+      </div>
+      <div class="pz2-seg" id="pz2-seg">
+        <button type="button" data-m="inteira" onclick="_pz2SetModo('inteira')">Inteira<small>1 sabor</small></button>
+        <button type="button" data-m="meio" onclick="_pz2SetModo('meio')">Meio a meio<small>2 sabores</small></button>
+      </div>
+      <div class="pz2-halves" id="pz2-halves"></div>
+      <div class="pz2-picker" id="half-picker-list" style="display:none"></div>
+      <div class="pz2-conta" id="half-price-note"></div>
+    </div>`;
+  // Começa como pizza inteira do sabor aberto: o cliente já pode adicionar,
+  // e troca para meio a meio com um toque.
+  _pz2Modo = 'inteira';
+  _pz2Busca = '';
+  _pz2UltimoDesenho = '';
+  _halfItem = { ...item };
+  _halfPickerOpen = false;
+  renderPizzaSizePicker(item);
+  renderHalfPicker(item);
+  updateHalfUI();
+  _updatePizzaVisual();
+}
+
+function _pz2Preco(item) {
+  const base = allItems.find(x => x.id === _imItemId);
+  if (base && _pizzaHasSizePricing(base)) return _pizzaSizeKey ? _pizzaPriceForSize(item, _pizzaSizeKey) : _pizzaMinPrice(item);
+  return parseFloat(item?.price) || 0;
+}
+
+function _pz2SetModo(m) {
+  const base = allItems.find(x => x.id === _imItemId);
+  if (!base) return;
+  if (m === 'inteira') { selectHalfWhole(); return; }
+  _pz2Modo = 'meio';
+  if (_isWholeFlavorSelected()) _halfItem = null;
+  _halfPickerOpen = !_halfItem;
+  renderHalfPicker(base);
+  updateHalfUI();
+  updateImAddBtn();
+  if (typeof _updateImPrice === 'function') _updateImPrice();
+  _updatePizzaVisual();
+  if (_halfPickerOpen) setTimeout(() => document.getElementById('half-picker-list')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 60);
+}
+
 function selectHalfWhole() {
   const base = allItems.find(x => x.id === _imItemId);
   if (!base) return;
   _halfItem = { ...base };
+  _pz2Modo = 'inteira';
   _halfPickerOpen = false;
-  document.getElementById('half-picker-list').style.display = 'none';
   renderHalfPicker(base);
   updateHalfUI();
   updateImAddBtn();
@@ -482,103 +832,129 @@ function selectHalfWhole() {
 }
 
 function renderHalfPicker(baseItem) {
-  const siblings = getPizzaSiblings(baseItem);
   const list = document.getElementById('half-picker-list');
-  // Opção "Inteira com mesmo sabor"
-  const wholeOn = _isWholeFlavorSelected() ? ' on' : '';
-  const wholeCheck = _isWholeFlavorSelected() ? '✓' : '';
-  const wholeOpt = `
-    <div class="half-opt${wholeOn}" onclick="selectHalfWhole()" style="border-left:3px solid var(--green)">
-      <div class="half-opt-emoji"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M12 2l9 18H3L12 2z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 14h8M10 10h4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg></div>
-      <span class="half-opt-name">Inteira — mesmo sabor</span>
-      <span class="half-opt-price" style="color:var(--green)">Sem acréscimo</span>
-      <div class="half-opt-check">${wholeCheck}</div>
-    </div>`;
-  if (!siblings.length) {
-    list.innerHTML = wholeOpt;
-    return;
-  }
-  list.innerHTML = wholeOpt + siblings.map(s => {
-    const on = (_halfItem && _halfItem.id === s.id && !_isWholeFlavorSelected()) ? ' on' : '';
-    const thumbInner = s.image_url
-      ? `<img src="${_fotoMini(s.image_url, 160)}" alt="${s.name}" loading="lazy" style="width:100%;height:100%;object-fit:cover;border-radius:7px">`
-      : `<span>$<svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M12 2l9 18H3L12 2z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 14h8M10 10h4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg></span>`;
-    const check = (_halfItem && _halfItem.id === s.id && !_isWholeFlavorSelected()) ? '✓' : '';
-    const hasSizes = _pizzaHasSizePricing(baseItem);
-    const price = hasSizes
-      ? (_pizzaSizeKey ? _pizzaPriceForSize(s, _pizzaSizeKey) : _pizzaMinPrice(s))
-      : (parseFloat(s.price) || 0);
-    const pricePrefix = hasSizes && !_pizzaSizeKey ? 'A partir de ' : '';
-    return `
-    <div class="half-opt${on}" onclick="selectHalf(${s.id})">
-      <div class="half-opt-emoji">${thumbInner}</div>
-      <span class="half-opt-name">${s.name}</span>
-      <span class="half-opt-price">${pricePrefix}R$ ${fmt(price)}</span>
-      <div class="half-opt-check">${check}</div>
-    </div>`;
+  if (!list) return;
+  const siblings = getPizzaSiblings(baseItem);
+  const comBusca = siblings.length > 6;
+  list.innerHTML = `
+    <div class="pz2-picker-top">
+      <b>Escolha o sabor da 2ª metade</b>
+      ${comBusca ? `<input class="pz2-busca" id="pz2-busca" type="search" placeholder="Buscar sabor" value="${_pz2Esc(_pz2Busca)}" oninput="_pz2Busca=this.value;_pz2RenderOpcoes()">` : ''}
+    </div>
+    <div class="pz2-lista" id="pz2-lista"></div>`;
+  _pz2RenderOpcoes();
+}
+
+function _pz2RenderOpcoes() {
+  const base = allItems.find(x => x.id === _imItemId);
+  const box = document.getElementById('pz2-lista');
+  if (!base || !box) return;
+  const q = _pz2Norm(_pz2Busca).trim();
+  const sibs = getPizzaSiblings(base).filter(s => !q || _pz2Norm(s.name + ' ' + (s.description || '')).includes(q));
+  if (!sibs.length) { box.innerHTML = `<div class="pz2-vazio">Nenhum sabor encontrado</div>`; return; }
+  box.innerHTML = sibs.map(s => {
+    const on = _halfItem && _halfItem.id === s.id && !_isWholeFlavorSelected() ? ' on' : '';
+    const d0 = (s.description || '').trim();
+    const desc = (d0 && d0 !== (base.description || '').trim()) ? d0 : (_pz2Receita(s).doce ? 'Pizza doce' : 'Pizza salgada');
+    return `<button type="button" class="pz2-opt${on}" onclick="selectHalf(${s.id})">
+      <span class="pz2-opt-ico">${_pz2PizzaSvg(s, 'inteira', { mini: true })}</span>
+      <span class="pz2-opt-txt"><b>${_pz2Esc(s.name)}</b><small>${_pz2Esc(desc)}</small></span>
+      <span class="pz2-opt-preco">R$ ${fmt(_pz2Preco(s))}</span>
+      <span class="pz2-opt-chk"></span>
+    </button>`;
   }).join('');
 }
 
 function selectHalf(id) {
   _halfItem = allItems.find(x => x.id === id) || null;
+  _pz2Modo = 'meio';
   _halfPickerOpen = false;
-  document.getElementById('half-picker-list').style.display = 'none';
   const baseItem = allItems.find(x => x.id === _imItemId);
   if (baseItem) renderHalfPicker(baseItem);
   updateHalfUI();
   updateImAddBtn();
   if (typeof _updateImPrice === 'function') _updateImPrice();
-  // Atualiza visual animado da pizza
   _updatePizzaVisual();
+  setTimeout(() => document.getElementById('pz2-stage')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60);
 }
 
 function updateHalfUI() {
-  const prompt   = document.getElementById('half-pick-prompt');
-  const selected = document.getElementById('half-selected-row');
-  if (!_halfItem) {
-    prompt.style.display   = '';
-    selected.style.display = 'none';
-    document.getElementById('half-price-note').textContent = '';
-    return;
-  }
-  prompt.style.display   = 'none';
-  selected.style.display = '';
   const base = allItems.find(x => x.id === _imItemId);
-
-  if (_isWholeFlavorSelected()) {
-    // Pizza inteira — mesmo sabor
-    const emoEl = document.getElementById('half-sel-emoji');
-    if (base && base.image_url) {
-      emoEl.innerHTML = `<img src="${_fotoMini(base.image_url, 160)}" alt="${base.name}" style="width:100%;height:100%;object-fit:cover;border-radius:8px">`;
-    } else {
-      emoEl.innerHTML = (base && base.image_url ? '' : `<svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M12 2l9 18H3L12 2z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 14h8M10 10h4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>`);
-    }
-    document.getElementById('half-sel-name').textContent = 'Inteira — mesmo sabor';
-    document.getElementById('half-sel-hint').textContent  = 'Pizza inteira com um único sabor';
-    document.getElementById('half-price-note').textContent = '';
-    return;
+  const halves = document.getElementById('pz2-halves');
+  if (!base || !halves) return;
+  const temIrmas = getPizzaSiblings(base).length > 0;
+  if (!temIrmas) _pz2Modo = 'inteira';
+  // Botões Inteira / Meio a meio
+  const seg = document.getElementById('pz2-seg');
+  if (seg) {
+    seg.classList.toggle('so1', !temIrmas);
+    seg.querySelectorAll('button').forEach(b => {
+      b.classList.toggle('on', b.dataset.m === _pz2Modo);
+      if (b.dataset.m === 'meio') b.style.display = temIrmas ? '' : 'none';
+    });
   }
-
-  const halfPrice = base ? _pizzaCurrentBasePrice(base, _halfItem) : (parseFloat(_halfItem.price) || 0);
-  // Emoji/img da 2ª metade
-  const emoEl = document.getElementById('half-sel-emoji');
-  if (_halfItem.image_url) {
-    emoEl.innerHTML = `<img src="${_fotoMini(_halfItem.image_url, 160)}" alt="${_halfItem.name}" style="width:100%;height:100%;object-fit:cover;border-radius:8px">`;
+  const precoBase = _pz2Preco(base);
+  const aguardandoTam = _pizzaHasSizePricing(base) && !_pizzaSizeKey;
+  const prefixo = aguardandoTam ? 'a partir de ' : '';
+  if (_pz2Modo === 'inteira') {
+    halves.className = 'pz2-halves uma';
+    halves.innerHTML = `<div class="pz2-card"><small><i></i>Pizza inteira</small><b>${_pz2Esc(base.name)}</b><span>${prefixo}R$ ${fmt(precoBase)}</span></div>`;
   } else {
-    emoEl.innerHTML = (_halfItem.image_url ? '' : `<svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M12 2l9 18H3L12 2z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 14h8M10 10h4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>`);
+    halves.className = 'pz2-halves';
+    const dir = _halfItem && !_isWholeFlavorSelected() ? _halfItem : null;
+    halves.innerHTML = `
+      <div class="pz2-card"><small><i></i>1ª metade</small><b>${_pz2Esc(base.name)}</b><span>${prefixo}R$ ${fmt(precoBase)}</span></div>
+      ${dir
+        ? `<div class="pz2-card troca" onclick="toggleHalfPicker()"><small><i class="dir"></i>2ª metade</small><b>${_pz2Esc(dir.name)}</b><span>${prefixo}R$ ${fmt(_pz2Preco(dir))}</span></div>`
+        : `<div class="pz2-card vazia" onclick="toggleHalfPicker()"><small><i class="dir"></i>2ª metade</small><b>Escolher sabor</b><span style="color:var(--muted);font-weight:600">Toque para escolher</span></div>`}`;
   }
-  document.getElementById('half-sel-name').textContent = _halfItem.name;
-  document.getElementById('half-sel-hint').textContent = 'Toque para trocar';
-  const note = base && _pizzaHasSizePricing(base) && _pizzaHalfRule(base) === 'maior'
-    ? 'Meio a meio cobra o maior valor: '
-    : 'Preco medio das metades: ';
-  document.getElementById('half-price-note').textContent = note + `R$ ${fmt(halfPrice)}`;
+  // Lista de sabores
+  const list = document.getElementById('half-picker-list');
+  if (list) list.style.display = (_pz2Modo === 'meio' && (_halfPickerOpen || !_halfItem)) ? '' : 'none';
+  // Conta do preço, explicada
+  const note = document.getElementById('half-price-note');
+  if (note) {
+    let txt = '';
+    if (_pz2Modo === 'meio' && _halfItem && !_isWholeFlavorSelected() && !aguardandoTam) {
+      const p1 = precoBase, p2 = _pz2Preco(_halfItem);
+      const total = _pizzaCurrentBasePrice(base, _halfItem);
+      const usaMaior = _pizzaHasSizePricing(base) && _pizzaHalfRule(base) === 'maior';
+      txt = usaMaior
+        ? `Meio a meio cobra o sabor de maior valor: <strong>R$ ${fmt(total)}</strong>`
+        : `Meio a meio é a média dos dois sabores: (R$ ${fmt(p1)} + R$ ${fmt(p2)}) ÷ 2 = <strong>R$ ${fmt(total)}</strong>`;
+    }
+    note.innerHTML = txt;
+    note.classList.toggle('on', !!txt);
+  }
 }
 
 function toggleHalfPicker() {
   _halfPickerOpen = !_halfPickerOpen;
-  document.getElementById('half-picker-list').style.display = _halfPickerOpen ? '' : 'none';
+  const list = document.getElementById('half-picker-list');
+  if (list) {
+    list.style.display = (_halfPickerOpen || (_pz2Modo === 'meio' && !_halfItem)) ? '' : 'none';
+    if (_halfPickerOpen) setTimeout(() => list.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 40);
+  }
 }
+
+function _updatePizzaVisual() {
+  const base = allItems.find(x => x.id === _imItemId);
+  const stage = document.getElementById('pz2-stage');
+  if (!base || !stage) return;
+  let dir;
+  if (_pz2Modo === 'inteira' || _isWholeFlavorSelected()) dir = 'inteira';
+  else dir = _halfItem || null;
+  const chave = base.id + '|' + (dir === 'inteira' ? 'inteira' : (dir ? dir.id : 'vazia'));
+  if (chave === _pz2UltimoDesenho) return;
+  _pz2UltimoDesenho = chave;
+  stage.innerHTML = _pz2PizzaSvg(base, dir);
+  stage.classList.remove('anim');
+  void stage.offsetWidth;
+  stage.classList.add('anim');
+}
+
+// Compatibilidade: o visual antigo era um canvas animado
+function _initPizzaCanvas() { _updatePizzaVisual(); }
 
 function updateImAddBtn() {
   const i = allItems.find(x => x.id === _imItemId);
@@ -629,7 +1005,7 @@ function updateImAddBtn() {
   const disabled = (!_lojaAberta && !podeAgendadoModal && !agendaAoAdicionar) || needsSize || (isPizza && !_halfItem) || kitMontavelVazio;
   document.getElementById('im-add-btn').disabled = disabled;
   const label = (!_lojaAberta && !podeAgendadoModal && !agendaAoAdicionar) ? 'Loja fechada' : needsSize ? 'Escolha o tamanho da pizza' : (isPizza && !_halfItem
-    ? 'Escolha como quer sua pizza acima'
+    ? 'Escolha o sabor da 2ª metade'
     : (kitMontavelVazio
       ? 'Escolha ao menos um corte acima'
       : `<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M2 2h1.5l1.8 7.5h6.5l1.2-5H5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="7" cy="13" r="1" fill="currentColor"/><circle cx="12" cy="13" r="1" fill="currentColor"/></svg> ${agendaAoAdicionar ? 'Agendar e adicionar' : 'Adicionar'} · R$ ${fmt(price * _imQty)}`));
@@ -1107,56 +1483,6 @@ function _pizzaLoop() {
   _pizzaRaf = requestAnimationFrame(_pizzaLoop);
 }
 
-function _updatePizzaVisual() {
-  const base = allItems.find(x => x.id === _imItemId);
-  if (!base) return;
-  const colIdx = Math.abs((base.id||0) % _pizzaColors.length);
-  _pizzaState.leftColor    = _pizzaColors[colIdx];
-  _pizzaState.leftFill     = 0;
-  _pizzaState.leftToppings = _genToppings(colIdx);
-
-  if (_halfItem) {
-    if (_isWholeFlavorSelected()) {
-      // Inteira — mesma cor dos dois lados
-      _pizzaState.rightColor    = _pizzaColors[colIdx];
-      _pizzaState.rightTarget   = 1;
-      _pizzaState.rightToppings = _genToppings(colIdx);
-      _pizzaState.rotate        = 0;
-    } else {
-      const rIdx = Math.abs((_halfItem.id||0) % _pizzaColors.length);
-      _pizzaState.rightColor    = _pizzaColors[rIdx];
-      _pizzaState.rightTarget   = 1;
-      _pizzaState.rightToppings = _genToppings(rIdx);
-      _pizzaState.rotate        = 0.12;
-    }
-  } else {
-    _pizzaState.rightTarget = 0;
-  }
-
-  const tag1 = document.getElementById('pizza-tag-left');
-  const tag2 = document.getElementById('pizza-tag-right');
-  if (tag1) { tag1.textContent = base.name.length > 15 ? base.name.slice(0,14)+'…' : base.name; tag1.classList.add('filled'); }
-  if (tag2 && _halfItem) {
-    if (_isWholeFlavorSelected()) {
-      tag2.textContent = base.name.length > 15 ? base.name.slice(0,14)+'…' : base.name;
-    } else {
-      tag2.textContent = _halfItem.name.length > 15 ? _halfItem.name.slice(0,14)+'…' : _halfItem.name;
-    }
-    tag2.classList.add('filled');
-  }
-  else if (tag2) { tag2.textContent = '2ª metade'; tag2.classList.remove('filled'); }
-}
-
-function _initPizzaCanvas() {
-  _pizzaCanvas = document.getElementById('pizza-anim-canvas');
-  if (!_pizzaCanvas) return;
-  _pizzaCtx  = _pizzaCanvas.getContext('2d');
-  _pizzaState = { leftFill:0, leftColor:'#e89a5a', leftToppings:[], rightFill:0, rightTarget:0, rightColor:'#e89a5a', rightToppings:[], rotate:0 };
-  if (_pizzaRaf) { cancelAnimationFrame(_pizzaRaf); _pizzaRaf=null; }
-  _pizzaLoop();
-}
-
-
 function closeItemModal() {
   document.getElementById('item-modal-bg').classList.remove('on');
   const closeFab = document.getElementById('im-close-fab');
@@ -1337,8 +1663,9 @@ function _imConfirmCore() {
   }
 
   if (isPizza && !_halfItem) {
-    toast('warn', 'Escolha como quer sua pizza!');
-    document.getElementById('half-section').scrollIntoView({behavior:'smooth',block:'center'});
+    toast('warn', 'Escolha o sabor da 2ª metade!');
+    _halfPickerOpen = true; if (typeof updateHalfUI === 'function') updateHalfUI();
+    (document.getElementById('half-picker-list') || document.getElementById('half-section')).scrollIntoView({behavior:'smooth',block:'center'});
     return;
   }
 
