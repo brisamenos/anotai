@@ -3465,10 +3465,15 @@ function _printMesaNum(order) {
   return m ? m[1] : '';
 }
 
-// Forma de pagamento nas comandas e na conta (padrão: sai). A loja pode
-// desligar em Impressão pra economizar papel.
-function _printMostraPagamento() {
-  try { return localStorage.getItem('printPagamento') !== '0'; } catch (_) { return true; }
+// Forma de pagamento na comanda dos pedidos LANÇADOS PELO GARÇOM (mesa)
+// (padrão: sai). A loja pode desligar em Impressão pra economizar papel.
+// Delivery, retirada e pedido feito pelo cliente no cardápio sempre mostram.
+function _printMostraPagamento(order) {
+  let ligado = true;
+  try { ligado = localStorage.getItem('printPagamento') !== '0'; } catch (_) {}
+  if (ligado) return true;
+  const doGarcom = !!(order && (order.garcom_nome || order.garcom_id || order.status === 'mesa_aberta' || (order.mesa_num && Number(order.mesa_num) > 0)));
+  return !doGarcom;
 }
 window._printMostraPagamento = _printMostraPagamento;
 
@@ -4397,9 +4402,9 @@ function _buildTicketHtml(order, cfg) {
 
       // ── 5) Pagamento ── (forma de pagamento pode ser desligada na loja
       // pra economizar papel; total e troco sempre saem)
-      SECTION(_printMostraPagamento() ? 'Pagamento' : 'Total'),
-      _printMostraPagamento() ? D('margin-top:1px', 'Forma de Pagamento: ' + pagNome) : '',
-      _printMostraPagamento() ? cobrarBanner : '',
+      SECTION(_printMostraPagamento(order) ? 'Pagamento' : 'Total'),
+      _printMostraPagamento(order) ? D('margin-top:1px', 'Forma de Pagamento: ' + pagNome) : '',
+      _printMostraPagamento(order) ? cobrarBanner : '',
       totalBlock,
       trocoLine,
       HR(),
@@ -4930,7 +4935,7 @@ function _buildEscPos(order, cfg, cols = 32) {
   push(sep);
 
   // ── 5) Pagamento ──
-  const _escMostraPag = _printMostraPagamento();
+  const _escMostraPag = _printMostraPagamento(order);
   bytes(0x1B, 0x45, 0x01);
   push(_escMostraPag ? 'Pagamento\n' : 'Total\n');
   bytes(0x1B, 0x45, 0x00);

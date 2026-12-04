@@ -1259,7 +1259,7 @@ async function _printComandaMesa(mesaNum, mesaData) {
       <hr style="border:none;border-top:1px dashed #000;margin:4px 0">
       <div>Mesa: <b>${mesaNum}</b></div>
       <div>Data: ${now}</div>
-      ${(pagForma && (typeof _printMostraPagamento !== 'function' || _printMostraPagamento())) ? `<div>Pagamento: <b>${pagForma}</b></div>` : ''}
+      ${pagForma ? `<div>Pagamento: <b>${pagForma}</b></div>` : ''}
       <hr style="border:none;border-top:1px dashed #000;margin:4px 0">
       ${typeof _printItensContaHtml === 'function' ? _printItensContaHtml(allItems) : itens.map(i => `<div style="margin-bottom:4px">
         <div style="font-weight:bold;word-break:break-word">${i.qty}x ${i.name.toUpperCase()}
