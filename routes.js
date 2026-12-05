@@ -594,13 +594,13 @@ function _resolveMpForTenant(db, tenantId, MP_TOKEN_ENV) {
 // Pix já gerado não muda de conta: webhook e consulta usam o mp_source
 // gravado na criação (_resolveMpForExistingPayment).
 //
-// Meta (taxa do admin): ao ligar, o admin define uma meta em R$ e a faixa de
-// valor do Pix que pode passar (ex.: de R$ 20 a R$ 50). Só Pix dentro da
-// faixa vão para a plataforma; os outros seguem para a loja. Quando a soma
-// dos Pix APROVADOS desde que ligou chega na meta, a chave desliga sozinha.
-// Pix gerados e ainda não pagos (até 30 min, mesmo prazo do cancelamento de
-// pedido abandonado) contam como reserva: enquanto eles já completam a meta,
-// os próximos vão para a loja — assim não entram vários de uma vez.
+// Um Pix só (não acumula): ao ligar, o admin define a faixa de valor do Pix
+// que pode passar (ex.: de R$ 20 a R$ 50). Só UM Pix dentro da faixa vai para
+// a plataforma; os outros seguem para a loja. Quando esse Pix é pago, a chave
+// desliga sozinha. Enquanto ele foi gerado e ainda não foi pago (até 30 min,
+// mesmo prazo do cancelamento de pedido abandonado), os próximos vão para a
+// loja — assim nunca entram dois. Se o cliente não pagar em 30 min, o próximo
+// Pix dentro da faixa pode ir.
 const PIX_PLAT_JANELA_PENDENTE = '-30 minutes'
 const _pixPlatReservas = new Map() // tenant -> [{ id, valor, ts }] Pix em criação (antes de gravar)
 
@@ -658,16 +658,18 @@ function _pixPlatSoma(db, tenantId, desde) {
 }
 
 // Desliga a chave sozinha quando a meta foi atingida. Retorna true se desligou.
+// Regra: UM Pix só por vez que a chave é ligada (não acumula). Assim que o
+// primeiro Pix pago cai na conta da plataforma, a chave desliga sozinha.
 function _pixPlatVerificarMeta(db, tenantId, logFn) {
   const cfg = _pixPlatConfig(db, tenantId)
-  if (!cfg.ligado || !(cfg.meta > 0)) return false
+  if (!cfg.ligado) return false
   const soma = _pixPlatSoma(db, tenantId, cfg.desde)
-  if (soma.aprovado + 0.001 < cfg.meta) return false
+  if (soma.qtd_aprovado < 1) return false
   try {
     const r = db.prepare(`UPDATE tenants SET pix_conta_plataforma=0, pix_plat_concluido_em=datetime('now')
       WHERE id=? AND COALESCE(pix_conta_plataforma,0)=1`).run(tenantId)
     if (r.changes && typeof logFn === 'function') {
-      logFn('💳', `[PIX PLATAFORMA] meta de R$${cfg.meta.toFixed(2)} atingida tenant=${tenantId} (entrou R$${soma.aprovado.toFixed(2)}) — chave desligada, Pix volta para a conta da loja`)
+      logFn('💳', `[PIX PLATAFORMA] Pix de R$${soma.aprovado.toFixed(2)} entrou na conta da plataforma tenant=${tenantId} — chave desligada, Pix volta para a conta da loja`)
     }
     return !!r.changes
   } catch { return false }
@@ -678,12 +680,12 @@ function _pixPlatPodeUsar(db, tenantId, cfg, valor) {
   const v = parseFloat(valor) || 0
   if (cfg.min > 0 && v + 0.001 < cfg.min) return false
   if (cfg.max > 0 && v - 0.001 > cfg.max) return false
-  if (cfg.meta > 0) {
-    const soma = _pixPlatSoma(db, tenantId, cfg.desde)
-    if (soma.aprovado + 0.001 >= cfg.meta) { _pixPlatVerificarMeta(db, tenantId); return false }
-    // Pix ainda não pagos (e os sendo gerados agora) já completam a meta? Então este vai para a loja.
-    if (soma.aprovado + soma.pendente + _pixPlatReservado(tenantId) + 0.001 >= cfg.meta) return false
-  }
+  // Um Pix só (não acumula): se já entrou um, ou se já existe um gerado
+  // aguardando o cliente pagar (ou sendo gerado agora), este vai para a loja.
+  const soma = _pixPlatSoma(db, tenantId, cfg.desde)
+  if (soma.qtd_aprovado >= 1) { _pixPlatVerificarMeta(db, tenantId); return false }
+  if (soma.qtd_pendente >= 1) return false
+  if (_pixPlatReservado(tenantId) > 0) return false
   return true
 }
 
@@ -7921,7 +7923,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
         }
         // Meta da chave (ligada agora ou a última que foi concluída)
         const _pc = _pixPlatConfig(db, t.id)
-        if (_pc.meta > 0 && (_pc.ligado || _pc.concluido_em)) {
+        if (_pc.ligado || _pc.concluido_em) {
           const _ps = _pixPlatSoma(db, t.id, _pc.desde)
           linha.pix_plat = { meta: _pc.meta, min: _pc.min, max: _pc.max, desde: _pc.desde, concluido_em: _pc.concluido_em,
             entrou: _ps.aprovado, qtd: _ps.qtd_aprovado, pendente: _pc.ligado ? _ps.pendente : 0, qtd_pendente: _pc.ligado ? _ps.qtd_pendente : 0 }
@@ -8014,9 +8016,9 @@ module.exports = async function handleRoutes(req, res, ctx) {
     if (!tid) { send(res, 400, { error: 'tenant_id obrigatório' }); return true }
     // Meta e faixa de valor do Pix (só ao ligar)
     const _r2 = (v) => Math.round((parseFloat(String(v ?? '').replace(',', '.')) || 0) * 100) / 100
-    const meta = _r2(body?.meta), vMin = _r2(body?.min), vMax = _r2(body?.max)
+    // Um Pix só por vez (não acumula): a meta não é mais usada, fica 0
+    const meta = 0, vMin = _r2(body?.min), vMax = _r2(body?.max)
     if (ligar) {
-      if (!(meta > 0)) { send(res, 400, { error: 'Informe o valor da meta.' }); return true }
       if (vMin < 0 || vMax < 0) { send(res, 400, { error: 'Os valores não podem ser negativos.' }); return true }
       if (vMax > 0 && vMin > vMax) { send(res, 400, { error: 'O valor mínimo do Pix não pode ser maior que o máximo.' }); return true }
     }
@@ -8029,7 +8031,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
           send(res, 400, { error: 'A conta geral do Mercado Pago não está configurada. Cadastre o Access Token em Saques PIX antes de ligar.' })
           return true
         }
-        // Cada vez que liga começa uma meta nova (conta só o que entrar daqui pra frente)
+        // Cada vez que liga vale para UM Pix novo (conta só o que entrar daqui pra frente)
         db.prepare(`UPDATE tenants SET pix_conta_plataforma=1, pix_plat_meta=?, pix_plat_min=?, pix_plat_max=?,
           pix_plat_desde=datetime('now'), pix_plat_concluido_em=NULL WHERE id=?`).run(meta, vMin || null, vMax || null, tid)
       } else {
@@ -8037,9 +8039,9 @@ module.exports = async function handleRoutes(req, res, ctx) {
       }
       marcarDirty()
       _registrarAudit(adm, { acao: ligar ? 'pix_na_conta_plataforma_ligar' : 'pix_na_conta_plataforma_desligar', alvo_tipo: 'tenant', alvo_id: tid, alvo_nome: t.nome || t.slug || tid,
-        detalhes: ligar ? { meta, min: vMin || null, max: vMax || null } : undefined }, req.headers)
-      log('💳', `[ADMIN] Pix da loja ${t.nome || tid} ${ligar ? `agora cai na conta da plataforma (meta R$${meta.toFixed(2)}, Pix de R$${vMin.toFixed(2)} a ${vMax ? 'R$' + vMax.toFixed(2) : 'sem máximo'})` : 'voltou para a conta da loja'}`)
-      send(res, 200, { ok: true, tenant_id: tid, ativo: ligar, meta: ligar ? meta : undefined })
+        detalhes: ligar ? { um_pix: true, min: vMin || null, max: vMax || null } : undefined }, req.headers)
+      log('💳', `[ADMIN] Pix da loja ${t.nome || tid} ${ligar ? `agora: o próximo Pix (um só) de R$${vMin.toFixed(2)} a ${vMax ? 'R$' + vMax.toFixed(2) : 'sem máximo'} cai na conta da plataforma` : 'voltou para a conta da loja'}`)
+      send(res, 200, { ok: true, tenant_id: tid, ativo: ligar, min: ligar ? vMin : undefined, max: ligar ? vMax : undefined })
     } catch (e) { log('❌', '/api/admin/pix-geral/plataforma erro:', e.message); send(res, 500, { error: e.message }) }
     return true
   }

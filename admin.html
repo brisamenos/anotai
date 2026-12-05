@@ -2138,7 +2138,7 @@ body.theme-light ::-webkit-scrollbar-thumb{background:#cbd5e1}
         <div style="font-size:12px;color:var(--muted);line-height:1.6;margin-top:-6px">
           Pix geral: o pagamento cai na conta do Mercado Pago da plataforma e vira saldo na carteira da loja, que depois pede o saque.
           Conta própria: a loja cadastrou o Mercado Pago dela e recebe direto, sem passar pela carteira.
-          Na sua conta, ligado por você: a loja tem conta própria, mas você ligou "Receber na minha conta"; os Pix dela que se encaixam na regra caem na conta da plataforma, sem taxa e sem virar saldo a repassar, até chegar na meta.
+          Na sua conta, ligado por você: a loja tem conta própria, mas você ligou "Receber na minha conta"; o próximo Pix dela que se encaixar na faixa de valor (um só) cai na conta da plataforma, sem taxa e sem virar saldo a repassar, e depois a chave desliga sozinha.
           Os valores desta tela contam só pagamentos aprovados.
         </div>
       </div>
@@ -5474,17 +5474,16 @@ function _pxgChavePlataforma(l) {
   const m = l.pix_plat;
   if (!l.pix_na_plataforma) {
     const ultima = m && m.concluido_em
-      ? linha(`Meta de ${fiscalMoney(m.meta)} atingida em ${dataHora(m.concluido_em)}. Entrou ${fiscalMoney(m.entrou)} (${m.qtd} Pix).`, 'var(--success)') : '';
+      ? linha(`Último: entrou um Pix de ${fiscalMoney(m.entrou)} em ${dataHora(m.concluido_em)}.`, 'var(--success)') : '';
     return `${ultima}<div><button class="btn bg2 bsm" style="margin-top:6px" onclick="abrirPixNaMinhaConta('${tid}', true)">Receber na minha conta</button></div>`;
   }
   const aviso = !l.pix_online_ligado ? linha('O Pix online está desligado na loja, então nada entra até ela ligar.', 'var(--orange)') : '';
   let meta = '';
   if (m) {
-    const pct = Math.max(0, Math.min(100, Math.round((m.entrou / m.meta) * 100)));
-    meta = linha(`Meta: entrou <strong>${fiscalMoney(m.entrou)}</strong> de ${fiscalMoney(m.meta)}`)
-      + `<div style="height:5px;border-radius:4px;background:var(--border);margin-top:4px;max-width:200px;overflow:hidden"><div style="height:100%;width:${pct}%;background:var(--success)"></div></div>`
-      + linha(faixa(m), 'var(--muted)')
-      + (m.qtd_pendente ? linha(`${fiscalMoney(m.pendente)} aguardando o cliente pagar (${m.qtd_pendente} Pix)`, 'var(--orange)') : '');
+    meta = (m.qtd_pendente
+        ? linha(`Pix de <strong>${fiscalMoney(m.pendente)}</strong> gerado, aguardando o cliente pagar`, 'var(--orange)')
+        : linha('Aguardando o próximo Pix (um só)'))
+      + linha(faixa(m), 'var(--muted)');
   } else {
     meta = l.via_plataforma_qtd ? linha(`Entrou na sua conta: ${fiscalMoney(l.via_plataforma_valor)} (${l.via_plataforma_qtd} Pix)`) : linha('Nenhum Pix entrou por aqui ainda', 'var(--muted)');
   }
@@ -5500,29 +5499,27 @@ function abrirPixNaMinhaConta(tid, ligar) {
       ${dica ? `<span style="display:block;font-size:11px;color:var(--muted);margin-top:3px">${dica}</span>` : ''}
     </label>`;
   const corpo = ligar
-    ? `<p style="${p}">Os próximos Pix online de <strong>${nome}</strong> que se encaixarem na regra abaixo vão cair na conta do Mercado Pago da plataforma. Quando o total chegar na meta, desliga sozinho e tudo volta para a conta da loja.</p>
+    ? `<p style="${p}">O próximo Pix online de <strong>${nome}</strong> que estiver na faixa abaixo vai cair na conta do Mercado Pago da plataforma. É <strong>um Pix só</strong>: assim que ele for pago, desliga sozinho e tudo volta para a conta da loja.</p>
        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">
-         ${campo('pxg-plat-meta', 'Meta (R$)', '', 'Quanto você quer receber')}
          ${campo('pxg-plat-min', 'Pix a partir de (R$)', '20,00', 'Menor que isso vai para a loja')}
          ${campo('pxg-plat-max', 'Pix até (R$)', '50,00', 'Maior que isso vai para a loja')}
        </div>
-       <p style="${p};font-size:12px;margin-bottom:16px">O último Pix pode passar um pouco da meta (ex.: meta de R$ 30 e entra um de R$ 40). Enquanto um Pix gerado ainda não foi pago e já completa a meta, os próximos vão para a loja. Sem taxa e sem saldo a repassar; o cartão continua na conta da loja.</p>`
-    : `<p style="${p}">Os próximos Pix online de <strong>${nome}</strong> voltam a cair na conta do Mercado Pago da própria loja, mesmo sem ter chegado na meta.</p>
+       <p style="${p};font-size:12px;margin-bottom:16px">Não acumula: enquanto esse Pix foi gerado e o cliente ainda não pagou, os próximos vão para a loja. Se ele não for pago em 30 minutos, o próximo Pix na faixa ocupa o lugar. Para receber outro, ligue de novo. Sem taxa e sem saldo a repassar; o cartão continua na conta da loja.</p>`
+    : `<p style="${p}">Os próximos Pix online de <strong>${nome}</strong> voltam a cair na conta do Mercado Pago da própria loja.</p>
        <p style="${p};margin-bottom:16px">Pix que já foram gerados continuam na conta em que foram criados.</p>`;
   _pxgModal('m-pxg-plat', '520px', `<h2>${ligar ? 'Receber na minha conta' : 'Voltar para a conta da loja'}</h2>${corpo}
     <div style="display:flex;gap:8px;justify-content:flex-end">
       <button class="btn bg2 bsm" onclick="document.getElementById('m-pxg-plat').remove()">Cancelar</button>
       <button class="btn ${ligar ? 'bp' : 'bd'} bsm" id="pxg-plat-btn" onclick="confirmarPixNaMinhaConta('${escapeHtml(tid)}', ${ligar ? 'true' : 'false'})">${ligar ? 'Ligar' : 'Desligar'}</button>
     </div>`);
-  if (ligar) setTimeout(() => document.getElementById('pxg-plat-meta')?.focus(), 50);
+  if (ligar) setTimeout(() => document.getElementById('pxg-plat-min')?.focus(), 50);
 }
 async function confirmarPixNaMinhaConta(tid, ligar) {
   const btn = document.getElementById('pxg-plat-btn');
   const num = id => { let v = String(document.getElementById(id)?.value || '').replace(/[R$\s]/g, ''); if (v.includes(',')) v = v.replace(/\./g, '').replace(',', '.'); return v === '' ? 0 : parseFloat(v); };
   const corpo = { tenant_id: tid, ativo: !!ligar };
   if (ligar) {
-    corpo.meta = num('pxg-plat-meta'); corpo.min = num('pxg-plat-min'); corpo.max = num('pxg-plat-max');
-    if (!(corpo.meta > 0)) { toast('err', 'Informe o valor da meta'); document.getElementById('pxg-plat-meta')?.focus(); return; }
+    corpo.min = num('pxg-plat-min'); corpo.max = num('pxg-plat-max');
     if ([corpo.min, corpo.max].some(v => isNaN(v) || v < 0)) { toast('err', 'Confira os valores do Pix'); return; }
     if (corpo.max > 0 && corpo.min > corpo.max) { toast('err', 'O valor "a partir de" não pode ser maior que o "até"'); return; }
   }
@@ -5533,7 +5530,7 @@ async function confirmarPixNaMinhaConta(tid, ligar) {
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || 'Não foi possível alterar');
     document.getElementById('m-pxg-plat')?.remove();
-    toast('ok', ligar ? `Ligado: meta de ${fiscalMoney(corpo.meta)} na sua conta` : 'Desligado: os próximos Pix voltam para a conta da loja');
+    toast('ok', ligar ? 'Ligado: o próximo Pix na faixa cai na sua conta' : 'Desligado: os próximos Pix voltam para a conta da loja');
     carregarPixGeral();
   } catch (e) {
     toast('err', e.message);
