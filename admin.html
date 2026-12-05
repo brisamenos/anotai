@@ -2073,6 +2073,7 @@ body.theme-light ::-webkit-scrollbar-thumb{background:#cbd5e1}
             <div class="sec-head-sub">Lojas que recebem o Pix online pela conta do Mercado Pago da plataforma</div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn bg2 bsm" onclick="abrirContaPlataforma()">Conta do "Receber na minha conta"</button>
             <button class="btn bp bsm" onclick="abrirHistoricoPix()">Histórico de pagamentos Pix</button>
             <button class="btn bg2 bsm" onclick="carregarPixGeral()">Atualizar</button>
           </div>
@@ -5489,6 +5490,109 @@ function _pxgChavePlataforma(l) {
   }
   return `${aviso}${meta}<div><button class="btn bd bsm" style="margin-top:6px" onclick="abrirPixNaMinhaConta('${tid}', false)">Voltar para a conta da loja</button></div>`;
 }
+// ── Conta do "Receber na minha conta": Mercado Pago (padrão) ou Asaas ──
+async function abrirContaPlataforma() {
+  _pxgModal('m-pxg-conta', '560px', `<h2>Conta do "Receber na minha conta"</h2><div id="pxg-conta-corpo" style="color:var(--muted);font-size:13px">Carregando...</div>`);
+  try {
+    const r = await fetch('/api/admin/asaas-config', { headers: adminAuthHeader() });
+    if (r.status === 401) { toast('err', 'Sessão expirada'); setTimeout(doLogout, 1500); return; }
+    const c = await r.json();
+    if (!r.ok) throw new Error(c.error || 'Falha ao carregar');
+    _pxgContaDesenhar(c);
+  } catch (e) {
+    const el = document.getElementById('pxg-conta-corpo');
+    if (el) el.innerHTML = `<span style="color:var(--danger)">Erro: ${escapeHtml(e.message)}</span>`;
+  }
+}
+function _pxgContaDesenhar(c) {
+  const el = document.getElementById('pxg-conta-corpo');
+  if (!el) return;
+  const p = 'font-size:13px;line-height:1.6;color:var(--text-2);margin-bottom:12px';
+  const opc = (val, titulo, sub) => `<label style="display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--border);border-radius:10px;cursor:pointer;flex:1;min-width:200px">
+      <input type="radio" name="pxg-prov" value="${val}" ${c.provedor === val ? 'checked' : ''} onchange="_pxgContaProv()" style="margin-top:3px">
+      <span><strong style="display:block;font-size:13px">${titulo}</strong><span style="font-size:11.5px;color:var(--muted)">${sub}</span></span></label>`;
+  el.innerHTML = `
+    <p style="${p}">Escolha em qual conta cai o Pix da taxa administrativa. O Pix normal das lojas não muda.</p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">
+      ${opc('mercadopago', 'Mercado Pago', c.mp_configurado ? 'Conta geral já cadastrada em Saques PIX' : 'Conta geral ainda não cadastrada')}
+      ${opc('asaas', 'Asaas', c.configurado ? 'Chave cadastrada (final ' + escapeHtml(c.chave_final) + ')' : 'Precisa da chave de API')}
+    </div>
+    <div id="pxg-asaas-campos" style="display:${c.provedor === 'asaas' ? 'block' : 'none'}">
+      <label style="display:block;margin-bottom:10px">
+        <span style="display:block;font-size:12px;font-weight:600;margin-bottom:4px">Chave de API do Asaas</span>
+        <input class="minput" id="pxg-asaas-key" type="password" autocomplete="off" placeholder="${c.configurado ? 'Cadastrada (final ' + escapeHtml(c.chave_final) + '). Cole outra só para trocar' : 'Cole aqui a chave que começa com $aact_'}" style="width:100%;font-family:monospace;font-size:12px">
+        <span style="display:block;font-size:11px;color:var(--muted);margin-top:3px">No Asaas: ícone de perfil → Integrações → Chaves de API. ${c.configurado ? 'Ambiente: ' + (c.ambiente === 'sandbox' ? 'sandbox (teste)' : 'produção') + '.' : 'Chave de produção começa com $aact_prod_.'}</span>
+      </label>
+      <label style="display:block;margin-bottom:12px">
+        <span style="display:block;font-size:12px;font-weight:600;margin-bottom:4px">CPF/CNPJ das cobranças</span>
+        <input class="minput" id="pxg-asaas-doc" inputmode="numeric" value="${escapeHtml(c.cpf_cnpj || '')}" placeholder="Só números" style="width:100%">
+        <span style="display:block;font-size:11px;color:var(--muted);margin-top:3px">O Asaas pede um cliente com CPF/CNPJ em toda cobrança. Use o seu (ou o do MEI); quem paga o Pix pode ser qualquer pessoa.</span>
+      </label>
+      <div id="pxg-asaas-res" style="font-size:12.5px;line-height:1.6;margin-bottom:12px"></div>
+    </div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
+      ${c.configurado ? `<button class="btn bd bsm" onclick="_pxgContaSalvar(true)">Remover chave do Asaas</button>` : ''}
+      ${c.configurado ? `<button class="btn bg2 bsm" id="pxg-asaas-testar" onclick="_pxgContaTestar()">Testar conexão</button>` : ''}
+      <button class="btn bp bsm" id="pxg-conta-salvar" onclick="_pxgContaSalvar(false)">Salvar</button>
+    </div>`;
+}
+function _pxgContaProv() {
+  const v = document.querySelector('input[name="pxg-prov"]:checked')?.value;
+  const box = document.getElementById('pxg-asaas-campos');
+  if (box) box.style.display = v === 'asaas' ? 'block' : 'none';
+}
+function _pxgContaResultado(d) {
+  const el = document.getElementById('pxg-asaas-res');
+  if (!el) return;
+  const t = d?.teste, w = d?.webhook;
+  if (!t) { el.innerHTML = ''; return; }
+  let html = t.ok
+    ? `<div style="color:var(--success)">Conta do Asaas conectada (${t.ambiente === 'sandbox' ? 'sandbox' : 'produção'}). Saldo: ${fiscalMoney(t.saldo)}.</div>`
+      + (t.chaves_pix === 0 ? `<div style="color:var(--orange)">A conta não tem chave Pix ativa. Cadastre uma no Asaas (menu Pix), senão o QR Code só vale até 23:59 do dia.</div>` : '')
+    : `<div style="color:var(--danger)">Não conectou: ${escapeHtml(t.error || 'erro desconhecido')}</div>`;
+  if (w) {
+    html += w.ok
+      ? `<div style="color:var(--success)">Aviso de pagamento (webhook) ${w.criado ? 'criado' : 'atualizado'} no Asaas.</div>`
+      : `<div style="color:var(--orange);margin-top:6px">Não consegui criar o aviso de pagamento sozinho (${escapeHtml(w.error || '')}). Os pagamentos são conferidos a cada minuto mesmo assim. Para deixar instantâneo, crie no Asaas em Integrações → Webhooks, com o endereço <code style="user-select:all">${escapeHtml(w.url || '')}</code> e o token <code style="user-select:all;word-break:break-all">${escapeHtml(w.token || '')}</code>.</div>`;
+  }
+  el.innerHTML = html;
+}
+async function _pxgContaSalvar(remover) {
+  const btn = document.getElementById('pxg-conta-salvar');
+  const prov = document.querySelector('input[name="pxg-prov"]:checked')?.value || 'mercadopago';
+  const corpo = remover ? { remover_chave: true, provedor: 'mercadopago' } : { provedor: prov };
+  if (!remover && prov === 'asaas') {
+    const k = (document.getElementById('pxg-asaas-key')?.value || '').trim();
+    if (k) corpo.api_key = k;
+    corpo.cpf_cnpj = (document.getElementById('pxg-asaas-doc')?.value || '').replace(/\D/g, '');
+  }
+  if (remover && !confirm('Remover a chave do Asaas? O "Receber na minha conta" volta a usar o Mercado Pago.')) return;
+  if (btn) { btn.disabled = true; btn.textContent = prov === 'asaas' && !remover ? 'Salvando e testando...' : 'Salvando...'; }
+  try {
+    const r = await fetch('/api/admin/asaas-config', { method: 'POST', headers: adminAuthHeader(), body: JSON.stringify(corpo) });
+    if (r.status === 401) { toast('err', 'Sessão expirada'); setTimeout(doLogout, 1500); return; }
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'Não foi possível salvar');
+    toast('ok', remover ? 'Chave do Asaas removida' : (d.provedor === 'asaas' ? 'Salvo: o Pix da taxa vai para o Asaas' : 'Salvo: o Pix da taxa vai para o Mercado Pago'));
+    const r2 = await fetch('/api/admin/asaas-config', { headers: adminAuthHeader() });
+    const c = await r2.json().catch(() => null);
+    if (c && r2.ok) { _pxgContaDesenhar(c); _pxgContaResultado(d); }
+  } catch (e) {
+    toast('err', e.message);
+    if (btn) { btn.disabled = false; btn.textContent = 'Salvar'; }
+  }
+}
+async function _pxgContaTestar() {
+  const btn = document.getElementById('pxg-asaas-testar');
+  if (btn) { btn.disabled = true; btn.textContent = 'Testando...'; }
+  try {
+    const r = await fetch('/api/admin/asaas-testar', { method: 'POST', headers: adminAuthHeader(), body: '{}' });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'Falha no teste');
+    _pxgContaResultado(d);
+  } catch (e) { toast('err', e.message); }
+  if (btn) { btn.disabled = false; btn.textContent = 'Testar conexão'; }
+}
 function abrirPixNaMinhaConta(tid, ligar) {
   const loja = _pxgLoja(tid);
   const nome = escapeHtml(loja.nome || loja.slug || tid);
@@ -5499,7 +5603,7 @@ function abrirPixNaMinhaConta(tid, ligar) {
       ${dica ? `<span style="display:block;font-size:11px;color:var(--muted);margin-top:3px">${dica}</span>` : ''}
     </label>`;
   const corpo = ligar
-    ? `<p style="${p}">O próximo Pix online de <strong>${nome}</strong> que estiver na faixa abaixo vai cair na conta do Mercado Pago da plataforma. É <strong>um Pix só</strong>: assim que ele for pago, desliga sozinho e tudo volta para a conta da loja.</p>
+    ? `<p style="${p}">O próximo Pix online de <strong>${nome}</strong> que estiver na faixa abaixo vai cair na conta da plataforma (Mercado Pago ou Asaas, conforme a escolha em "Conta do Receber na minha conta"). É <strong>um Pix só</strong>: assim que ele for pago, desliga sozinho e tudo volta para a conta da loja.</p>
        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">
          ${campo('pxg-plat-min', 'Pix a partir de (R$)', '20,00', 'Menor que isso vai para a loja')}
          ${campo('pxg-plat-max', 'Pix até (R$)', '50,00', 'Maior que isso vai para a loja')}

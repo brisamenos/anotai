@@ -271,6 +271,16 @@ function _iniciarPixRecoveryJob(db, log, sseBroadcast, MP_TOKEN_ENV, aplicarBaix
             if (synced) liberados++
             continue
           }
+          // Pix do Asaas (taxa administrativa): consulta o Asaas
+          if (row.mp_source === 'asaas') {
+            try {
+              const cons = await _asaasConsultar(db, row.mp_payment_id)
+              const r = _asaasAplicarStatus(db, log, sseBroadcast, aplicarBaixaEstoquePedido, row.mp_payment_id, cons, 'pix-recovery-asaas')
+              if (r.order && r.eraAguardando) liberados++
+              if (cons.ok && cons.status === 'cancelado') rejeitados++
+            } catch (e) { log('⚠️', `PIX recovery Asaas: erro id=${row.mp_payment_id}:`, e.message) }
+            continue
+          }
           // Resolve token POR PAGAMENTO usando mp_source gravado.
           // Pagamentos diferentes do mesmo tenant podem ter usado contas
           // diferentes se o gestor mudou a config entre eles.
@@ -698,10 +708,204 @@ function _pixPlatPodeUsar(db, tenantId, cfg, valor) {
 function _resolveMpPixForTenant(db, tenantId, MP_TOKEN_ENV, valor) {
   const cfg = _pixPlatConfig(db, tenantId)
   if (cfg.ligado && _pixPlatPodeUsar(db, tenantId, cfg, valor)) {
+    // Conta da plataforma no Asaas (se o admin escolheu Asaas e cadastrou a chave)
+    const ac = _asaasCfg(db)
+    if (ac.provedor === 'asaas' && ac.api_key) {
+      return { mp_token: '', mp_public_key: '', source: 'asaas', via_plataforma: true, reserva: _pixPlatReservar(tenantId, valor) }
+    }
     const g = _resolveMpForTenant(db, '_global', MP_TOKEN_ENV)
     if (g.mp_token) return { ...g, source: 'global', via_plataforma: true, reserva: _pixPlatReservar(tenantId, valor) }
   }
   return { ..._resolveMpForTenant(db, tenantId, MP_TOKEN_ENV), via_plataforma: false }
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// ASAAS — conta da plataforma alternativa para a chave "Receber na minha conta"
+// O admin escolhe onde cai o Pix da taxa administrativa: Mercado Pago (padrão)
+// ou Asaas. O Pix normal das lojas continua sempre no Mercado Pago.
+// Config no ia_config do '_global': pix_plat_provedor ('mercadopago'|'asaas'),
+// asaas_api_key, asaas_cpf_cnpj, asaas_customer_id/_marca, asaas_webhook_token.
+// O ambiente sai do prefixo da chave ($aact_hmlg_ = sandbox, senão produção).
+// Pix do Asaas fica em pagamentos_pix com mp_source='asaas' e mp_payment_id
+// = id da cobrança no Asaas (pay_...).
+// ═══════════════════════════════════════════════════════════════════════
+function _globalIa(db) {
+  try { const r = db.prepare("SELECT ia_config FROM store_config WHERE tenant_id='_global'").get(); return r?.ia_config ? JSON.parse(r.ia_config) : {} } catch { return {} }
+}
+function _globalIaSalvar(db, patch) {
+  const cur = _globalIa(db)
+  Object.assign(cur, patch)
+  db.prepare("INSERT INTO store_config (tenant_id,ia_config) VALUES ('_global',?) ON CONFLICT(tenant_id) DO UPDATE SET ia_config=excluded.ia_config").run(JSON.stringify(cur))
+}
+function _asaasAmbienteDaChave(k) { return /^\$?aact_hmlg_/i.test(String(k || '')) ? 'sandbox' : 'producao' }
+function _asaasCfg(db) {
+  const g = _globalIa(db)
+  const key = String(g.asaas_api_key || '').replace(/[\s"'\u200B-\u200D\uFEFF]/g, '')
+  return {
+    provedor: g.pix_plat_provedor === 'asaas' ? 'asaas' : 'mercadopago',
+    api_key: key,
+    ambiente: _asaasAmbienteDaChave(key),
+    cpf_cnpj: String(g.asaas_cpf_cnpj || '').replace(/\D/g, ''),
+    webhook_token: String(g.asaas_webhook_token || '')
+  }
+}
+async function _asaasReq(cfg, method, path, body) {
+  const base = cfg.ambiente === 'sandbox' ? 'https://api-sandbox.asaas.com/v3' : 'https://api.asaas.com/v3'
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), 15000)
+  try {
+    const r = await fetch(base + path, {
+      method,
+      headers: { 'Content-Type': 'application/json', 'User-Agent': 'EstimaFood', 'access_token': cfg.api_key },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: ctrl.signal
+    })
+    let data = {}
+    try { data = await r.json() } catch {}
+    return { ok: r.ok, status: r.status, data }
+  } catch (e) {
+    return { ok: false, status: 0, data: { errors: [{ description: e.name === 'AbortError' ? 'O Asaas demorou para responder.' : 'Não foi possível falar com o Asaas: ' + e.message }] } }
+  } finally { clearTimeout(timer) }
+}
+function _asaasErro(r) {
+  const d = r?.data?.errors?.[0]?.description
+  if (d) return d
+  if (r?.status === 401) return 'Chave de API do Asaas inválida.'
+  return `O Asaas respondeu com erro ${r?.status || '(sem resposta)'}.`
+}
+// Cliente fixo das cobranças (o Asaas pede um cliente com CPF/CNPJ em toda
+// cobrança; quem paga o QR Code pode ser qualquer pessoa)
+async function _asaasCustomerId(db, cfg) {
+  const marca = cfg.ambiente + ':' + cfg.api_key.slice(-12) + ':' + cfg.cpf_cnpj
+  const g = _globalIa(db)
+  if (g.asaas_customer_id && g.asaas_customer_marca === marca) return { ok: true, id: g.asaas_customer_id }
+  if (!cfg.cpf_cnpj) return { ok: false, error: 'Informe o CPF/CNPJ das cobranças na configuração do Asaas no admin.' }
+  const r = await _asaasReq(cfg, 'POST', '/customers', {
+    name: 'Pedidos online EstimaFood', cpfCnpj: cfg.cpf_cnpj, notificationDisabled: true, externalReference: 'estimafood-pix-plataforma'
+  })
+  if (!r.ok || !r.data?.id) return { ok: false, error: _asaasErro(r) }
+  _globalIaSalvar(db, { asaas_customer_id: r.data.id, asaas_customer_marca: marca })
+  return { ok: true, id: r.data.id }
+}
+const _ASAAS_ESTORNO = ['REFUNDED', 'REFUND_REQUESTED', 'REFUND_IN_PROGRESS', 'CHARGEBACK_REQUESTED', 'CHARGEBACK_DISPUTE', 'AWAITING_CHARGEBACK_REVERSAL']
+function _asaasStatus(st) {
+  const s = String(st || '').toUpperCase()
+  if (['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH'].includes(s)) return 'aprovado'
+  if (_ASAAS_ESTORNO.includes(s)) return 'estornado'
+  if (s === 'DELETED' || s === 'CANCELLED') return 'cancelado'
+  return 'pendente'
+}
+async function _asaasCriarPix(db, { valor, descricao, extRef }) {
+  const cfg = _asaasCfg(db)
+  if (!cfg.api_key) return { ok: false, error: 'Chave do Asaas não configurada.' }
+  const c = await _asaasCustomerId(db, cfg)
+  if (!c.ok) return c
+  const hojeBR = new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10)
+  const r = await _asaasReq(cfg, 'POST', '/payments', {
+    customer: c.id, billingType: 'PIX', value: valor, dueDate: hojeBR,
+    description: String(descricao || 'Pedido online').slice(0, 500), externalReference: extRef
+  })
+  if (!r.ok || !r.data?.id) {
+    // Cliente apagado no painel do Asaas: limpa para recriar na próxima vez
+    if (/customer|cliente/i.test(_asaasErro(r))) { try { _globalIaSalvar(db, { asaas_customer_id: '' }) } catch {} }
+    return { ok: false, error: _asaasErro(r) }
+  }
+  const q = await _asaasReq(cfg, 'GET', `/payments/${encodeURIComponent(r.data.id)}/pixQrCode`)
+  if (!q.ok || !q.data?.payload) {
+    _asaasReq(cfg, 'DELETE', `/payments/${encodeURIComponent(r.data.id)}`).catch(() => {})
+    return { ok: false, error: q.ok ? 'O Asaas não devolveu o QR Code do Pix (confira se a conta tem chave Pix cadastrada).' : _asaasErro(q) }
+  }
+  return { ok: true, id: String(r.data.id), qr_code: q.data.payload, qr_code_base64: q.data.encodedImage || '', status: _asaasStatus(r.data.status) }
+}
+async function _asaasConsultar(db, id) {
+  const cfg = _asaasCfg(db)
+  if (!cfg.api_key) return { ok: false, error: 'Chave do Asaas não configurada.' }
+  const r = await _asaasReq(cfg, 'GET', `/payments/${encodeURIComponent(id)}`)
+  if (!r.ok) return { ok: false, error: _asaasErro(r) }
+  return { ok: true, status: _asaasStatus(r.data?.status), status_asaas: r.data?.status || '', pago_em: r.data?.clientPaymentDate || r.data?.paymentDate || null }
+}
+// URL pública do servidor (para o webhook)
+function _asaasBaseUrl(req) {
+  const env = String(process.env.PUBLIC_BASE_URL || process.env.APP_URL || process.env.BASE_URL || '').replace(/\/+$/, '')
+  if (env) return env
+  const proto = String(req.headers['x-forwarded-proto'] || (req.socket?.encrypted ? 'https' : 'http')).split(',')[0].trim()
+  const host  = String(req.headers['x-forwarded-host'] || req.headers.host || 'estimafood.evocrm.sbs').split(',')[0].trim()
+  return `${proto || 'https'}://${host || 'estimafood.evocrm.sbs'}`
+}
+// Token do webhook: 40 caracteres, sem sequência numérica nem 4 letras repetidas (regra do Asaas)
+function _asaasGerarToken() {
+  const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'
+  for (let t = 0; t < 50; t++) {
+    const b = require('crypto').randomBytes(40)
+    let tk = ''
+    for (let i = 0; i < 40; i++) tk += abc[b[i] % abc.length]
+    if (/(.)\1\1\1/.test(tk)) continue
+    if (/(012|123|234|345|456|567|678|789)/.test(tk)) continue
+    return 'ef_' + tk
+  }
+  return 'ef_' + require('crypto').randomBytes(24).toString('base64').replace(/[^A-Za-z]/g, 'x')
+}
+async function _asaasTestar(db) {
+  const cfg = _asaasCfg(db)
+  if (!cfg.api_key) return { ok: false, error: 'Chave do Asaas não configurada.' }
+  const b = await _asaasReq(cfg, 'GET', '/finance/balance')
+  if (!b.ok) return { ok: false, error: _asaasErro(b), ambiente: cfg.ambiente }
+  const k = await _asaasReq(cfg, 'GET', '/pix/addressKeys?status=ACTIVE&limit=10')
+  const chavesPix = k.ok ? (k.data?.totalCount ?? (k.data?.data || []).length) : null
+  return { ok: true, ambiente: cfg.ambiente, saldo: Number(b.data?.balance || 0), chaves_pix: chavesPix }
+}
+// Cria (ou atualiza) o webhook de cobranças no Asaas apontando para este servidor
+async function _asaasConfigurarWebhook(db, baseUrl) {
+  const cfg = _asaasCfg(db)
+  const url = `${baseUrl}/webhook/asaas`
+  if (!cfg.api_key) return { ok: false, error: 'Chave do Asaas não configurada.', url }
+  let token = cfg.webhook_token
+  if (!token) { token = _asaasGerarToken(); _globalIaSalvar(db, { asaas_webhook_token: token }) }
+  const eventos = ['PAYMENT_RECEIVED', 'PAYMENT_CONFIRMED', 'PAYMENT_DELETED', 'PAYMENT_REFUNDED']
+  try {
+    const lista = await _asaasReq(cfg, 'GET', '/webhooks?limit=100')
+    const achado = lista.ok ? (lista.data?.data || []).find(w => String(w.url || '').replace(/\/+$/, '') === url) : null
+    if (achado) {
+      const up = await _asaasReq(cfg, 'PUT', `/webhooks/${encodeURIComponent(achado.id)}`, { authToken: token, enabled: true, interrupted: false, events: eventos })
+      return up.ok ? { ok: true, url, criado: false } : { ok: false, url, token, error: _asaasErro(up) }
+    }
+    let email = ''
+    const info = await _asaasReq(cfg, 'GET', '/myAccount/commercialInfo')
+    if (info.ok) email = info.data?.email || ''
+    if (!email) return { ok: false, url, token, error: 'Não consegui ler o e-mail da conta do Asaas para criar o aviso automático.' }
+    const cr = await _asaasReq(cfg, 'POST', '/webhooks', {
+      name: 'EstimaFood - Pix da plataforma', url, email, enabled: true, interrupted: false,
+      apiVersion: 3, authToken: token, sendType: 'SEQUENTIALLY', events: eventos
+    })
+    return cr.ok ? { ok: true, url, criado: true } : { ok: false, url, token, error: _asaasErro(cr) }
+  } catch (e) { return { ok: false, url, token, error: e.message } }
+}
+
+// Aplica o resultado de uma consulta do Asaas no pagamento e no pedido.
+// Retorna { aprovadoAgora, eraAguardando, order } para quem chamou avisar o cliente.
+function _asaasAplicarStatus(db, log, sseBroadcast, aplicarBaixaEstoquePedido, mpId, cons, origem) {
+  const out = { aprovadoAgora: false, eraAguardando: false, order: null }
+  const row = db.prepare("SELECT status, tenant_id, order_id, valor FROM pagamentos_pix WHERE mp_payment_id=? AND mp_source='asaas'").get(String(mpId))
+  if (!row || !cons?.ok) return out
+  const novo = cons.status
+  if (novo === 'pendente') return out
+  if (row.status !== novo) {
+    // Não volta um pagamento aprovado para cancelado; estorno só depois de aprovado
+    if (novo === 'cancelado' && row.status === 'aprovado') return out
+    db.prepare('UPDATE pagamentos_pix SET status=?, paid_at=COALESCE(paid_at, ?) WHERE mp_payment_id=?')
+      .run(novo, novo === 'aprovado' ? (cons.pago_em || new Date().toISOString()) : null, String(mpId))
+    if (novo === 'aprovado') {
+      out.aprovadoAgora = true
+      log('✅', `PIX ASAAS APROVADO (${origem}): R$${row.valor} tenant=${row.tenant_id} id=${mpId}`)
+      try { _pixPlatVerificarMeta(db, row.tenant_id, log) } catch {}
+    }
+  }
+  if (novo === 'aprovado' && row.order_id) {
+    const antes = db.prepare('SELECT status FROM orders WHERE id=? AND tenant_id=?').get(row.order_id, row.tenant_id)
+    out.eraAguardando = antes?.status === 'aguardando_pix'
+    out.order = _sincronizarPedidoPixAprovado(db, log, sseBroadcast, aplicarBaixaEstoquePedido, row.order_id, row.tenant_id, origem)
+  }
+  return out
 }
 
 // Helper: descobre tenant_id a partir de um mp_payment_id (PIX ou cartão)
@@ -6932,7 +7136,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
     // Isolamento garantido: tid vem do x-tenant-id (autenticado).
     // Se o admin ligou "Receber na minha conta" para esta loja, usa a conta
     // da plataforma (ver _resolveMpPixForTenant).
-    const _mpCfg = _resolveMpPixForTenant(db, tid, MP_TOKEN, _mpValor(valor))
+    let _mpCfg = _resolveMpPixForTenant(db, tid, MP_TOKEN, _mpValor(valor))
     let mpToken = _mpCfg.mp_token
     let taxa = TAXA_PIX
     // Taxa PIX é da plataforma — sempre lida do global (admin define)
@@ -6941,6 +7145,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
       const gCfg = cfgMp?.ia_config ? JSON.parse(cfgMp.ia_config) : {}
       if (gCfg.taxa_pix !== undefined) taxa = parseFloat(gCfg.taxa_pix) || 0
     } catch {}
+    const _taxaGlobal = taxa
     // Se tenant tem conta própria, taxa da plataforma não se aplica (dinheiro
     // não passa pela carteira interna — vai direto pro MP do gestor)
     if (_mpCfg.source === 'tenant') taxa = 0
@@ -6948,7 +7153,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
     // admin e o acerto com a loja é feito por fora. Sem taxa e sem saldo na
     // carteira da loja (nunca vira saldo a repassar nem saque).
     if (_mpCfg.via_plataforma) taxa = 0
-    if (!mpToken) { send(res, 400, { error: 'Token Mercado Pago não configurado.' }); return true }
+    if (!mpToken && _mpCfg.source !== 'asaas') { send(res, 400, { error: 'Token Mercado Pago não configurado.' }); return true }
     // Valida e normaliza o valor ANTES de chamar a API. MP rejeita com 4037
     // ("Invalid transaction_amount") se for string com vírgula, NaN, <=0
     // ou com mais de 2 casas. O job retentava infinitamente com o valor errado.
@@ -6960,10 +7165,27 @@ module.exports = async function handleRoutes(req, res, ctx) {
     }
     // Log de diagnóstico: mostra os primeiros caracteres do token usado.
     // Útil pra confirmar se é APP_USR/TEST e se não tem caracteres estranhos.
-    log('💳', `PIX iniciando tenant=${tid} conta=${_mpCfg.source} valor=${_valorMp} token_prefix=${mpToken.slice(0, 12)}... len=${mpToken.length}`)
+    log('💳', `PIX iniciando tenant=${tid} conta=${_mpCfg.source} valor=${_valorMp}${mpToken ? ` token_prefix=${mpToken.slice(0, 12)}... len=${mpToken.length}` : ''}`)
 
     // extRef único — usa tenant_id completo + order_id (ou timestamp se não tiver pedido)
     const extRef = `ef-${tid}-${order_id || Date.now()}`
+
+    // Pix da taxa administrativa pelo Asaas. Se o Asaas falhar, o Pix sai pela
+    // conta da própria loja (o cliente nunca fica sem conseguir pagar).
+    let _asaasPix = null
+    if (_mpCfg.source === 'asaas') {
+      try { _asaasPix = await _asaasCriarPix(db, { valor: _valorMp, descricao: `Pedido online - ${client || 'Cliente'}`, extRef }) }
+      catch (e) { _asaasPix = { ok: false, error: e.message } }
+      if (!_asaasPix.ok) {
+        log('⚠️', `PIX ASAAS falhou tenant=${tid}: ${_asaasPix.error} — gerando na conta da loja`)
+        _pixPlatLiberar(tid, _mpCfg.reserva)
+        _mpCfg = { ..._resolveMpForTenant(db, tid, MP_TOKEN), via_plataforma: false }
+        mpToken = _mpCfg.mp_token
+        taxa = _mpCfg.source === 'tenant' ? 0 : _taxaGlobal
+        _asaasPix = null
+        if (!mpToken) { send(res, 400, { error: 'Não foi possível gerar o Pix agora. Tente novamente.' }); return true }
+      }
+    }
     const valorLiq = Math.max(0, _valorMp - taxa)
 
     // URL pública do servidor — necessária pra passar notification_url abaixo.
@@ -6980,6 +7202,12 @@ module.exports = async function handleRoutes(req, res, ctx) {
     })()
 
     try {
+      let mpData
+      if (_asaasPix) {
+        // Mesmo formato do Mercado Pago para seguir o fluxo de baixo sem mudanças
+        mpData = { id: _asaasPix.id, status: _asaasPix.status === 'aprovado' ? 'approved' : 'pending',
+          point_of_interaction: { transaction_data: { qr_code: _asaasPix.qr_code, qr_code_base64: _asaasPix.qr_code_base64 } } }
+      } else {
       const mp = await fetch('https://api.mercadopago.com/v1/payments', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${mpToken}`, 'X-Idempotency-Key': extRef },
@@ -6992,7 +7220,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
           payer: { email, first_name: client || 'Cliente', last_name: '' },
         })
       })
-      const mpData = await mp.json()
+      mpData = await mp.json()
       if (!mp.ok) {
         log('❌', `MP PIX erro tenant=${tid} conta=${_mpCfg.source} status=${mp.status}:`, JSON.stringify(mpData).slice(0, 500))
         // Mensagem mais útil dependendo do erro
@@ -7008,6 +7236,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
         }
         send(res, 400, { error: userMsg })
         return true
+      }
       }
 
       const qr    = mpData.point_of_interaction?.transaction_data?.qr_code || ''
@@ -7030,7 +7259,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
           (isMpProprio || _mpCfg.via_plataforma) ? 0 : valorLiq,
           (mpData.status==='approved'?'aprovado':mpData.status==='rejected'?'rejeitado':mpData.status==='cancelled'?'cancelado':'pendente'),
           client || (isMpProprio ? 'MP_PROPRIO' : ''), qr, qrB64,
-          isMpProprio ? 'tenant' : 'global')
+          _asaasPix ? 'asaas' : (isMpProprio ? 'tenant' : 'global'))
 
       // Marca o Pix que entrou na conta da plataforma pela chave do admin.
       // UPDATE separado e protegido: se algo falhar aqui, o Pix segue normal.
@@ -7042,7 +7271,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
         if (mpData.status === 'approved') { try { _pixPlatVerificarMeta(db, tid, log) } catch {} }
       }
 
-      log('💳', `PIX criado: R$${_valorMp} tenant=${tid} mp_id=${mpData.id} conta=${_mpCfg.source}${_mpCfg.via_plataforma ? ' (ligado no admin: conta da plataforma)' : ''}`)
+      log('💳', `PIX criado: R$${_valorMp} tenant=${tid} mp_id=${mpData.id} conta=${_asaasPix ? 'asaas' : _mpCfg.source}${_mpCfg.via_plataforma ? ' (ligado no admin: conta da plataforma)' : ''}`)
       send(res, 200, { ok: true, mp_payment_id: mpData.id, qr_code: qr, qr_code_base64: qrB64, valor: _valorMp, taxa, valor_liquido: (isMpProprio || _mpCfg.via_plataforma) ? 0 : valorLiq, status: mpData.status })
 
       // ── Envia copia e cola via WhatsApp ────────────────────────────────────
@@ -7087,6 +7316,19 @@ module.exports = async function handleRoutes(req, res, ctx) {
     if (tid) {
       const own = db.prepare('SELECT tenant_id FROM pagamentos_pix WHERE mp_payment_id=?').get(String(mpId))
       if (own && own.tenant_id !== tid) { send(res, 403, { error: 'Acesso negado' }); return true }
+    }
+    // Pix gerado no Asaas (taxa administrativa): consulta o Asaas
+    const _srcPoll = db.prepare('SELECT mp_source, status FROM pagamentos_pix WHERE mp_payment_id=?').get(String(mpId))
+    if (_srcPoll?.mp_source === 'asaas') {
+      try {
+        const cons = _srcPoll.status === 'aprovado' ? { ok: true, status: 'aprovado' } : await _asaasConsultar(db, mpId)
+        const r = _asaasAplicarStatus(db, log, sseBroadcast, aplicarBaixaEstoquePedido, mpId, cons, 'pix-status-asaas')
+        if (r.aprovadoAgora) marcarDirty()
+        if (r.eraAguardando && r.order) _notificarPixConfirmado(r.order.tenant_id, r.order, sendWA, fillVars, EVO_INST, db)
+        const atual = db.prepare('SELECT status FROM pagamentos_pix WHERE mp_payment_id=?').get(String(mpId))
+        send(res, 200, { status: atual?.status || 'pendente' })
+      } catch (e) { send(res, 200, { status: _srcPoll.status || 'pendente' }) }
+      return true
     }
     let mpToken = MP_TOKEN
     // Resolve token usando o mp_source GRAVADO no pagamento (evita race condition
@@ -7270,6 +7512,31 @@ module.exports = async function handleRoutes(req, res, ctx) {
       log('⚙️', `PIX/pagamentos config salva tenant=${tid} pix_ativo=${ia.pix_ativo} pag_online=${ia.pag_online_ativo}`)
       send(res, 200, { ok: true, pix_ativo: ia.pix_ativo, pix_key_manual: ia.pix_key_manual || '', pag_online_ativo: ia.pag_online_ativo !== false, cartao_online_ativo: ia.cartao_online_ativo !== false })
     } catch (e) { send(res, 500, { error: e.message }) }
+    return true
+  }
+
+  // ── Webhook Asaas (Pix da taxa administrativa) ──────
+  // O corpo só serve de aviso: o status de verdade é sempre consultado na API
+  // do Asaas. Se o token não bater, ignora (responde 200 para o Asaas não
+  // pausar a fila de avisos).
+  if (req.method === 'POST' && upath === '/webhook/asaas') {
+    const body = await readBody(req)
+    const cfgA = _asaasCfg(db)
+    const tk = String(req.headers['asaas-access-token'] || '')
+    const pid = String(body?.payment?.id || '')
+    send(res, 200, { ok: true })
+    if (cfgA.webhook_token && tk !== cfgA.webhook_token) { log('⚠️', '[ASAAS webhook] token inválido — ignorado'); return true }
+    if (!pid) return true
+    const existe = db.prepare("SELECT 1 FROM pagamentos_pix WHERE mp_payment_id=? AND mp_source='asaas'").get(pid)
+    if (!existe) return true
+    setImmediate(async () => {
+      try {
+        const cons = await _asaasConsultar(db, pid)
+        const r = _asaasAplicarStatus(db, log, sseBroadcast, aplicarBaixaEstoquePedido, pid, cons, 'asaas-webhook')
+        if (r.aprovadoAgora) marcarDirty()
+        if (r.eraAguardando && r.order) _notificarPixConfirmado(r.order.tenant_id, r.order, sendWA, fillVars, EVO_INST, db)
+      } catch (e) { log('⚠️', '[ASAAS webhook] erro:', e.message) }
+    })
     return true
   }
 
@@ -7676,6 +7943,71 @@ module.exports = async function handleRoutes(req, res, ctx) {
     return true
   }
 
+  // ── Admin: conta do "Receber na minha conta" (Mercado Pago ou Asaas) ──
+  // A chave do Asaas nunca volta inteira para o navegador (só o final).
+  if (req.method === 'GET' && upath === '/api/admin/asaas-config') {
+    if (!validarSessaoAdmin(req)) { send(res, 401, { error: 'Não autorizado' }); return true }
+    try {
+      const c = _asaasCfg(db)
+      send(res, 200, {
+        provedor: c.provedor, configurado: !!c.api_key, chave_final: c.api_key ? c.api_key.slice(-6) : '',
+        ambiente: c.ambiente, cpf_cnpj: c.cpf_cnpj,
+        webhook_url: `${_asaasBaseUrl(req)}/webhook/asaas`, webhook_token: c.webhook_token,
+        mp_configurado: !!_resolveMpForTenant(db, '_global', MP_TOKEN).mp_token
+      })
+    } catch (e) { send(res, 500, { error: e.message }) }
+    return true
+  }
+  if (req.method === 'POST' && upath === '/api/admin/asaas-config') {
+    const adm = validarSessaoAdmin(req)
+    if (!adm) { send(res, 401, { error: 'Não autorizado' }); return true }
+    const body = await readBody(req)
+    try {
+      const patch = {}
+      if (body.provedor !== undefined) patch.pix_plat_provedor = body.provedor === 'asaas' ? 'asaas' : 'mercadopago'
+      if (body.remover_chave) { patch.asaas_api_key = ''; patch.asaas_customer_id = '' }
+      const novaChave = String(body.api_key || '').replace(/[\s"'\u200B-\u200D\uFEFF]/g, '')
+      if (novaChave) {
+        if (!/^\$?aact_/i.test(novaChave)) { send(res, 400, { error: 'Essa não parece uma chave de API do Asaas (ela começa com $aact_).' }); return true }
+        patch.asaas_api_key = novaChave
+      }
+      if (body.cpf_cnpj !== undefined) {
+        const doc = String(body.cpf_cnpj || '').replace(/\D/g, '')
+        if (doc && doc.length !== 11 && doc.length !== 14) { send(res, 400, { error: 'CPF/CNPJ inválido. Use 11 dígitos (CPF) ou 14 (CNPJ).' }); return true }
+        patch.asaas_cpf_cnpj = doc
+      }
+      const atual = _asaasCfg(db)
+      const chaveFinal = patch.asaas_api_key !== undefined ? patch.asaas_api_key : atual.api_key
+      const provFinal = patch.pix_plat_provedor || atual.provedor
+      if (provFinal === 'asaas' && !chaveFinal) { send(res, 400, { error: 'Cole a chave de API do Asaas para usar o Asaas.' }); return true }
+      if (provFinal === 'asaas' && !(patch.asaas_cpf_cnpj !== undefined ? patch.asaas_cpf_cnpj : atual.cpf_cnpj)) { send(res, 400, { error: 'Informe o CPF/CNPJ das cobranças.' }); return true }
+      if (!atual.webhook_token) patch.asaas_webhook_token = _asaasGerarToken()
+      _globalIaSalvar(db, patch)
+      marcarDirty()
+      _registrarAudit(adm, { acao: 'pix_plataforma_provedor', alvo_tipo: 'config', alvo_id: '_global', alvo_nome: 'Receber na minha conta',
+        detalhes: { provedor: provFinal, chave_nova: !!novaChave, chave_removida: !!body.remover_chave } }, req.headers)
+      log('💳', `[ADMIN] Receber na minha conta: provedor=${provFinal}${novaChave ? ' (chave do Asaas atualizada)' : ''}`)
+      // Com Asaas: testa a conexão e configura o aviso de pagamento (webhook)
+      let teste = null, webhook = null
+      if (provFinal === 'asaas') {
+        teste = await _asaasTestar(db)
+        if (teste.ok) webhook = await _asaasConfigurarWebhook(db, _asaasBaseUrl(req))
+      }
+      send(res, 200, { ok: true, provedor: provFinal, teste, webhook })
+    } catch (e) { log('❌', '/api/admin/asaas-config erro:', e.message); send(res, 500, { error: e.message }) }
+    return true
+  }
+  if (req.method === 'POST' && upath === '/api/admin/asaas-testar') {
+    if (!validarSessaoAdmin(req)) { send(res, 401, { error: 'Não autorizado' }); return true }
+    try {
+      const teste = await _asaasTestar(db)
+      let webhook = null
+      if (teste.ok) webhook = await _asaasConfigurarWebhook(db, _asaasBaseUrl(req))
+      send(res, 200, { ok: true, teste, webhook })
+    } catch (e) { send(res, 500, { error: e.message }) }
+    return true
+  }
+
   // ═══════════════════════════════════════════════════════
   // GESTOR: Configuração de Mercado Pago próprio (por tenant)
   // ═══════════════════════════════════════════════════════
@@ -8028,8 +8360,11 @@ module.exports = async function handleRoutes(req, res, ctx) {
       const t = db.prepare('SELECT id, nome, slug FROM tenants WHERE id=?').get(tid)
       if (!t) { send(res, 404, { error: 'Loja não encontrada' }); return true }
       if (ligar) {
+        const _ac = _asaasCfg(db)
         const g = _resolveMpForTenant(db, '_global', MP_TOKEN)
-        if (!g.mp_token) {
+        if (_ac.provedor === 'asaas') {
+          if (!_ac.api_key) { send(res, 400, { error: 'O Asaas está escolhido, mas a chave de API não foi cadastrada. Abra "Conta do Receber na minha conta".' }); return true }
+        } else if (!g.mp_token) {
           send(res, 400, { error: 'A conta geral do Mercado Pago não está configurada. Cadastre o Access Token em Saques PIX antes de ligar.' })
           return true
         }
