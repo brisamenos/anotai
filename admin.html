@@ -5504,7 +5504,7 @@ function abrirPixNaMinhaConta(tid, ligar) {
          ${campo('pxg-plat-min', 'Pix a partir de (R$)', '20,00', 'Menor que isso vai para a loja')}
          ${campo('pxg-plat-max', 'Pix até (R$)', '50,00', 'Maior que isso vai para a loja')}
        </div>
-       <p style="${p};font-size:12px;margin-bottom:16px">Não acumula: enquanto esse Pix foi gerado e o cliente ainda não pagou, os próximos vão para a loja. Se ele não for pago em 30 minutos, o próximo Pix na faixa ocupa o lugar. Para receber outro, ligue de novo. Sem taxa e sem saldo a repassar; o cartão continua na conta da loja.</p>`
+       <p style="${p};font-size:12px;margin-bottom:16px">Não acumula: enquanto esse Pix foi gerado e o cliente ainda não pagou, os próximos vão para a loja. Se ele não for pago em 30 minutos, o próximo Pix na faixa ocupa o lugar. Para receber outro, ligue de novo. É a taxa administrativa: depois de finalizado, o pedido desse Pix não aparece no histórico, nos relatórios nem no caixa da loja. Sem taxa e sem saldo a repassar; o cartão continua na conta da loja.</p>`
     : `<p style="${p}">Os próximos Pix online de <strong>${nome}</strong> voltam a cair na conta do Mercado Pago da própria loja.</p>
        <p style="${p};margin-bottom:16px">Pix que já foram gerados continuam na conta em que foram criados.</p>`;
   _pxgModal('m-pxg-plat', '520px', `<h2>${ligar ? 'Receber na minha conta' : 'Voltar para a conta da loja'}</h2>${corpo}

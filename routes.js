@@ -7487,12 +7487,14 @@ module.exports = async function handleRoutes(req, res, ctx) {
     if (!tid) { send(res, 400, { error: 'x-tenant-id obrigatório' }); return true }
     if (!requireFinanceAccess(tid)) return true
     try {
+      // Pix da taxa administrativa (caiu na conta da plataforma) não aparece para a loja
+      const _semTaxaAdm = (() => { try { db.prepare('SELECT via_plataforma FROM pagamentos_pix LIMIT 0').all(); return ' AND COALESCE(via_plataforma,0)=0' } catch { return '' } })()
       // PIX aprovados
-      const pixRecebido  = db.prepare("SELECT COALESCE(SUM(valor_liquido),0) as v FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%'").get(tid)?.v || 0
-      const pixTaxas     = db.prepare("SELECT COALESCE(SUM(taxa),0) as v FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%'").get(tid)?.v || 0
-      const pixCount     = db.prepare("SELECT COUNT(*) as c FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%'").get(tid)?.c || 0
-      const ultimosPix   = db.prepare("SELECT * FROM pagamentos_pix WHERE tenant_id=? AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%' ORDER BY created_at DESC LIMIT 10").all(tid)
-      const pixPendentes = db.prepare("SELECT COUNT(*) as c, COALESCE(SUM(valor),0) as v FROM pagamentos_pix WHERE tenant_id=? AND status='pendente' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%'").get(tid)
+      const pixRecebido  = db.prepare("SELECT COALESCE(SUM(valor_liquido),0) as v FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%'" + _semTaxaAdm).get(tid)?.v || 0
+      const pixTaxas     = db.prepare("SELECT COALESCE(SUM(taxa),0) as v FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%'" + _semTaxaAdm).get(tid)?.v || 0
+      const pixCount     = db.prepare("SELECT COUNT(*) as c FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%'" + _semTaxaAdm).get(tid)?.c || 0
+      const ultimosPix   = db.prepare("SELECT * FROM pagamentos_pix WHERE tenant_id=? AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%'" + _semTaxaAdm + " ORDER BY created_at DESC LIMIT 10").all(tid)
+      const pixPendentes = db.prepare("SELECT COUNT(*) as c, COALESCE(SUM(valor),0) as v FROM pagamentos_pix WHERE tenant_id=? AND status='pendente' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%'" + _semTaxaAdm).get(tid)
 
       // Cartão online aprovados (taxa = 7% já descontada na hora do pagamento)
       const cartaoRows   = db.prepare("SELECT COALESCE(SUM(valor),0) as bruto, COUNT(*) as c FROM pagamentos_cartao WHERE tenant_id=? AND status='aprovado'").get(tid)

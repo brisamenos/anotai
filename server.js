@@ -2470,6 +2470,7 @@ function numeroPedidoChat(order, opts = {}) {
 
 function registrarMovimentoFinalizacaoAuto(tid, order) {
   if (!tid || !order) return
+  if (_pedidoEhTaxaAdm(tid, order.id)) return // taxa administrativa: não entra no caixa
   const num = numeroPedidoServidor(tid, order)
   const existe = db.prepare(
     "SELECT id FROM movimentos WHERE tenant_id=? AND tipo='entrada' AND description LIKE ? LIMIT 1"
@@ -3249,6 +3250,42 @@ function _validarTokenClienteServer(tid, cid, req) {
   } catch (e) { return false }
 }
 
+// ── Taxa administrativa ("Receber na minha conta" no admin) ──
+// O pedido cujo Pix caiu na conta da plataforma é a taxa administrativa:
+// depois de finalizado/entregue ele some do histórico, dos relatórios e do
+// total de vendas do gestor, e não gera movimento no caixa. Enquanto está em
+// andamento continua no kanban normalmente (a loja ainda prepara e entrega).
+let _temColViaPlat = false
+function _sqlEscondeTaxaAdm(alias = '') {
+  if (!_temColViaPlat) {
+    try { db.prepare('SELECT via_plataforma FROM pagamentos_pix LIMIT 0').all(); _temColViaPlat = true } catch { return '' }
+  }
+  const a = alias ? alias + '.' : ''
+  return `NOT (${a}status IN ('finalizado','entregue') AND ${a}id IN (SELECT CAST(pp.order_id AS INTEGER) FROM pagamentos_pix pp
+    WHERE pp.tenant_id=${a}tenant_id AND COALESCE(pp.via_plataforma,0)=1 AND pp.status='aprovado' AND pp.order_id IS NOT NULL))`
+}
+function _pedidoEhTaxaAdm(tid, orderId) {
+  if (!tid || !orderId) return false
+  try {
+    return !!db.prepare(`SELECT 1 FROM pagamentos_pix WHERE tenant_id=? AND CAST(order_id AS INTEGER)=? AND COALESCE(via_plataforma,0)=1 AND status='aprovado' LIMIT 1`).get(tid, Number(orderId))
+  } catch { return false }
+}
+// Movimento "Pedido #N – Cliente" de um pedido da taxa administrativa? (o gestor
+// grava o movimento ao finalizar; aqui o servidor descarta)
+function _movimentoEhTaxaAdm(tid, desc) {
+  const m = String(desc || '').match(/^Pedido #(\S+)\s/)
+  if (!tid || !m) return false
+  try {
+    const rows = db.prepare(`SELECT * FROM orders WHERE tenant_id=? AND created_at >= datetime('now','-3 days')
+      AND id IN (SELECT CAST(order_id AS INTEGER) FROM pagamentos_pix WHERE tenant_id=? AND COALESCE(via_plataforma,0)=1 AND status='aprovado' AND order_id IS NOT NULL)`).all(tid, tid)
+    return rows.some(o => {
+      let n = ''
+      try { n = String(numeroPedidoServidor(tid, o) || '') } catch {}
+      return m[1] === n || m[1] === String(o.order_num || '') || m[1] === String(o.id)
+    })
+  } catch { return false }
+}
+
 async function handleREST(req, res, table, params, body) {
   const cols = TABLE_COLS[table]
   if (!cols) return send(res, 404, { error: 'Tabela não encontrada' })
@@ -3371,9 +3408,16 @@ async function handleREST(req, res, table, params, body) {
       const mapped = rows.map(r=>{const c=cntStmt.get(r.id);r.sys_users=Array(c?.c||0).fill({});return parseRow(table,r)})
       return send(res, 200, isSingle ? (mapped[0]||null) : mapped)
     }
+    // Taxa administrativa: pedido finalizado some das listagens do gestor
+    // (busca exata por id continua achando — é o acompanhamento do cliente)
+    let WHERE2 = WHERE
+    if (table === 'orders' && !/^eq\.\d+$/.test(params.get('id') || '')) {
+      const _cond = _sqlEscondeTaxaAdm()
+      if (_cond) WHERE2 = WHERE ? `${WHERE} AND ${_cond}` : `WHERE ${_cond}`
+    }
     try {
-      if (isSingle) { const row=db.prepare(`SELECT ${selectCols} FROM "${table}" ${WHERE} ${ORDER} LIMIT 1`).get(...vals); return send(res,row?200:406,row?parseRow(table,row):{error:'Not found'}) }
-      return send(res, 200, db.prepare(`SELECT ${selectCols} FROM "${table}" ${WHERE} ${ORDER} LIMIT ? OFFSET ?`).all(...vals,limit,offset).map(r=>parseRow(table,r)))
+      if (isSingle) { const row=db.prepare(`SELECT ${selectCols} FROM "${table}" ${WHERE2} ${ORDER} LIMIT 1`).get(...vals); return send(res,row?200:406,row?parseRow(table,row):{error:'Not found'}) }
+      return send(res, 200, db.prepare(`SELECT ${selectCols} FROM "${table}" ${WHERE2} ${ORDER} LIMIT ? OFFSET ?`).all(...vals,limit,offset).map(r=>parseRow(table,r)))
     } catch(e) { return send(res, 400, { error: e.message }) }
   }
 
@@ -3389,6 +3433,12 @@ async function handleREST(req, res, table, params, body) {
           return send(res, 403, { error: 'tenant_id do body não bate com o header' })
         }
         payload.tenant_id = tenantId
+      }
+
+      // Taxa administrativa: o movimento "Pedido #N" desse pedido não entra no caixa
+      if (table === 'movimentos' && !isUpsert && String(payload.tipo || 'entrada') === 'entrada' &&
+          _movimentoEhTaxaAdm(tenantId, payload.description)) {
+        return send(res, 201, returnRep ? { ...payload, id: 0 } : { id: 0 })
       }
 
       let orderReqId = ''
@@ -10345,6 +10395,7 @@ const server = http.createServer(async (req,res) => {
     if(!tid){send(res,400,{error:'x-tenant-id obrigatório'});return}
     const q=params.get('q')||'', status=params.get('status')||'', de=params.get('de')||'', ate=params.get('ate')||'', page=parseInt(params.get('page')||'1'), limit=parseInt(params.get('limit')||'50')
     let where='tenant_id=?', vals=[tid]
+    { const _c=_sqlEscondeTaxaAdm(); if(_c) where+=' AND '+_c }
     if(status){where+=' AND status=?';vals.push(status)}
     if(de){where+=' AND created_at>=?';vals.push(de)}
     if(ate){where+=' AND created_at<=?';vals.push(ate+'T23:59:59.999Z')}
@@ -10415,7 +10466,8 @@ const server = http.createServer(async (req,res) => {
     if(!validarFinanceAccess(req,tid)){sendFinanceLocked(res);return}
     const de=params.get('de')||'', ate=params.get('ate')||''
     if(!de||!ate){send(res,400,{error:'Informe de e ate'});return}
-    const orders=db.prepare(`SELECT id,order_num,client,phone,addr,items,total,taxa,pag,status,mesa_num,garcom_nome,created_at FROM orders WHERE tenant_id=? AND created_at>=? AND created_at<=? ORDER BY created_at ASC`).all(tid,de,ate+'T23:59:59.999Z')
+    const _cTaxa=_sqlEscondeTaxaAdm()
+    const orders=db.prepare(`SELECT id,order_num,client,phone,addr,items,total,taxa,pag,status,mesa_num,garcom_nome,created_at FROM orders WHERE tenant_id=? AND created_at>=? AND created_at<=? ${_cTaxa?'AND '+_cTaxa:''} ORDER BY created_at ASC`).all(tid,de,ate+'T23:59:59.999Z')
     const movs=db.prepare(`SELECT id,description,tipo,val,pag,time,created_at FROM movimentos WHERE tenant_id=? AND created_at>=? AND created_at<=? ORDER BY created_at ASC`).all(tid,de,ate+'T23:59:59.999Z')
     const contas=db.prepare(`SELECT id,descricao,valor,vencimento,categoria,status,pago_em FROM contas_pagar WHERE tenant_id=? AND vencimento>=? AND vencimento<=? ORDER BY vencimento ASC`).all(tid,de,ate)
     const entregas=db.prepare(`
