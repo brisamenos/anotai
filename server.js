@@ -10296,9 +10296,6 @@ const server = http.createServer(async (req,res) => {
   res.setHeader('Access-Control-Allow-Methods','GET,POST,PATCH,DELETE,OPTIONS')
   res.setHeader('Access-Control-Allow-Headers','Content-Type,Prefer,apikey,Authorization,x-tenant-id,x-finance-auth,x-user-id')
   if(req.method==='OPTIONS'){res.writeHead(200);res.end();return}
-  // Checagem de saúde usada pelo Docker (HEALTHCHECK no Dockerfile): se o
-  // servidor travar e parar de responder aqui, o EasyPanel reinicia sozinho.
-  if(req.url==='/healthz'){res.writeHead(200,{'Content-Type':'text/plain'});res.end('ok');return}
 
   const url    = new URL(req.url,`http://localhost:${PORT}`)
   const upath  = url.pathname.replace(/\/$/,'')||'/'

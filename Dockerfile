@@ -30,10 +30,4 @@ RUN mkdir -p /app/data/uploads
 
 EXPOSE 3001
 
-# Se o servidor travar (parar de responder por ~2 minutos seguidos),
-# o Docker marca como "doente" e o EasyPanel reinicia sozinho.
-# start-period dá 3 min para o sistema subir antes de começar a vigiar.
-HEALTHCHECK --interval=30s --timeout=10s --start-period=180s --retries=4 \
-  CMD wget -q --no-proxy -T 8 -O /dev/null "http://127.0.0.1:${PORT:-3001}/healthz" || exit 1
-
 CMD ["node", "server.js"]
