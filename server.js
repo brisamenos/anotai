@@ -2138,7 +2138,7 @@ function fazerBackup(forcar = false) {
   // Evita chamadas simultâneas
   if (fazerBackup._running) return
   fazerBackup._running = true
-  _gravarBackup()
+  _gravarBackupWorker()
     .then(info => {
       const maiores = info.maiores.map(([t, b]) => `${t} ${(b / 1048576).toFixed(1)} MB`).join(', ')
       log('💾', `Backup salvo (${info.total} registros, ${(info.bytes / 1048576).toFixed(1)} MB em ${(info.ms / 1000).toFixed(1)}s; maiores: ${maiores})`)
@@ -2247,6 +2247,54 @@ async function _gravarBackup() {
   return { total, bytes, ms: Date.now() - t0, maiores: porTabela.slice(0, 3) }
 }
 fazerBackup._running = false
+
+// Roda o backup numa linha de execução separada (backup-worker.js), para o
+// servidor não ficar sem responder enquanto lê e grava o banco inteiro.
+// Se o worker não puder ser usado, cai no jeito antigo (_gravarBackup).
+function _gravarBackupWorker() {
+  let Worker
+  try { ({ Worker } = require('worker_threads')) } catch (e) { return _gravarBackup() }
+  const arq = path.join(__dirname, 'backup-worker.js')
+  if (!fs.existsSync(arq)) return _gravarBackup()
+  return new Promise((ok, falha) => {
+    let fim = false
+    let w
+    try {
+      w = new Worker(arq, { workerData: { DB_PATH, BACKUP_PATH, TABELAS: TABELAS_BACKUP, LIMITE_TEXTO: 50000 } })
+    } catch (e) {
+      log('⚠️', 'Backup: worker indisponível, usando o modo antigo:', e.message)
+      return _gravarBackup().then(ok, falha)
+    }
+    // Trava de segurança: um backup preso não segura os próximos para sempre
+    const limite = setTimeout(() => { if (!fim) { fim = true; w.terminate().catch(() => {}); falha(new Error('backup passou de 10 min e foi cancelado')) } }, 10 * 60 * 1000)
+    w.once('message', m => {
+      if (fim) return; fim = true; clearTimeout(limite)
+      m && m.ok ? ok(m.info) : falha(new Error(m?.erro || 'erro no worker do backup'))
+    })
+    w.once('error', e => { if (fim) return; fim = true; clearTimeout(limite); falha(e) })
+    w.once('exit', code => { if (fim) return; fim = true; clearTimeout(limite); falha(new Error('worker do backup saiu com código ' + code)) })
+  })
+}
+
+// ── Vigia de travamento ──
+// Registra no log quando o servidor fica sem responder por mais de 2 s,
+// dizendo o que estava rodando, para descobrir a causa sem adivinhar.
+try {
+  const { monitorEventLoopDelay } = require('perf_hooks')
+  const _vigia = monitorEventLoopDelay({ resolution: 50 })
+  _vigia.enable()
+  setInterval(() => {
+    const maxMs = _vigia.max / 1e6
+    _vigia.reset()
+    if (maxMs < 2000) return
+    const mem = process.memoryUsage()
+    log('⏱️', `Servidor ficou travado ${(maxMs / 1000).toFixed(1)}s`, {
+      backup_rodando: !!fazerBackup._running,
+      telegram_enviando: !!enviarBackupTelegram._enviando,
+      memoria_mb: Math.round(mem.rss / 1048576), heap_mb: Math.round(mem.heapUsed / 1048576)
+    })
+  }, 15000).unref()
+} catch (e) {}
 
 function restaurarBackup() {
   if (!fs.existsSync(BACKUP_PATH)) { log('⚠️', 'Nenhum backup encontrado.'); return false }
