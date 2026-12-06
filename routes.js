@@ -8617,21 +8617,36 @@ module.exports = async function handleRoutes(req, res, ctx) {
       // diferentes (com/sem 9, com parênteses/traço do checkout, dígitos puros
       // do gestor etc.), e comparar a string exata deixava de contar pedidos
       // de um cliente que já tinha pedido antes com outra formatação.
+      // Mesma regra de antes, mas calculada em memória numa única passada.
+      // O JOIN antigo comparava CADA cliente com CADA pedido (limpando o
+      // telefone 2x por par) — numa loja com milhares de clientes/pedidos
+      // levava mais de 1 minuto e travava o servidor inteiro nesse tempo.
+      const _ult8 = v => String(v ?? '').replace(/[+ \-()./\t\n\r]/g, '').slice(-8)
       const customers = db.prepare(`
-        SELECT
-          c.id, c.name, c.phone, c.email, c.birthday, c.addr,
-          c.created_at,
-          COUNT(o.id)                       AS orders_count,
-          COALESCE(SUM(o.total + o.taxa), 0) AS total_spent,
-          MAX(o.created_at)                  AS last_order_at
-        FROM customers c
-        LEFT JOIN orders o ON o.tenant_id = c.tenant_id
-          AND (o.customer_id = c.id OR substr(${phoneDigitsSql('o.phone')}, -8) = substr(${phoneDigitsSql('c.phone')}, -8))
-          AND o.status NOT IN ('cancelado', 'aguardando_pix')
-        WHERE c.tenant_id = ?
-        GROUP BY c.id
-        ORDER BY c.created_at DESC
+        SELECT id, name, phone, email, birthday, addr, created_at
+        FROM customers WHERE tenant_id = ? ORDER BY created_at DESC
       `).all(tid)
+      const _ords = db.prepare(`
+        SELECT id, customer_id, phone, total, taxa, created_at FROM orders
+        WHERE tenant_id = ? AND status NOT IN ('cancelado', 'aguardando_pix')
+      `).all(tid)
+      const _porCliente = new Map(), _porFone = new Map()
+      const _add = (m, k, o) => { const l = m.get(k); if (l) l.push(o); else m.set(k, [o]) }
+      for (const o of _ords) {
+        if (o.customer_id != null) _add(_porCliente, String(o.customer_id), o)
+        _add(_porFone, _ult8(o.phone), o)
+      }
+      for (const c of customers) {
+        const a = _porCliente.get(String(c.id)) || [], b = _porFone.get(_ult8(c.phone)) || []
+        const lista = !a.length ? b : !b.length ? a : [...new Set([...a, ...b])]
+        let n = 0, soma = null, ultimo = null
+        for (const o of lista) {
+          n++
+          if (o.total != null && o.taxa != null) soma = (soma || 0) + o.total + o.taxa
+          if (o.created_at != null && (ultimo == null || o.created_at > ultimo)) ultimo = o.created_at
+        }
+        c.orders_count = n; c.total_spent = soma ?? 0; c.last_order_at = ultimo
+      }
 
       // Fidelidade por telefone (para pontos)
       const fid = db.prepare(
