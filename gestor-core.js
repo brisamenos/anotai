@@ -60,7 +60,7 @@ window._limparConfigImpressao = function (tenantId) {
       'printPrinter', 'printPrinterCozinha', 'printViaMode', 'printMode', 'printTarget',
       'printSetoresCategoria', 'printOverridesItem', 'printItensIndustrializados',
       'printNome', 'printSub', 'printRodape',
-      'printFormat', 'printFontSize', 'printMarginV', 'printMarginH', 'printBebidaSolo', 'printPagamento',
+      'printFormat', 'printFontSize', 'printMarginV', 'printMarginH', 'printBebidaSolo', 'printPagamento', 'printValoresGarcom',
       'bebidaProntaKanban', 'printModoPC', 'printPCConfig', 'printPCImpressos', 'printConfig',
       'printTempoEntrega', 'printTempoRetirada',
       'anotai_modelos', 'anotai_impressoras'
@@ -82,7 +82,7 @@ window._limparConfigImpressaoDesconhecida = function () {
     'printPrinter', 'printPrinterCozinha', 'printViaMode', 'printMode', 'printTarget',
     'printSetoresCategoria', 'printOverridesItem', 'printItensIndustrializados',
     'printNome', 'printSub', 'printRodape',
-    'printFormat', 'printFontSize', 'printBebidaSolo', 'printPagamento',
+    'printFormat', 'printFontSize', 'printBebidaSolo', 'printPagamento', 'printValoresGarcom',
     'bebidaProntaKanban', 'printConfig', 'printTempoEntrega', 'printTempoRetirada',
     'anotai_modelos', 'anotai_impressoras'
   ].forEach(k => localStorage.removeItem(k));
@@ -1717,6 +1717,7 @@ function subscribeOrders() {
       } catch(e) {}
     }, 250); // pequeno debounce: uma edição normal dispara vários eventos seguidos
   }
+  window._refetchCardapioGestor = _refetchCardapioGestor; // usado pela sincronia entre aparelhos
   const chCardapio = sb.channel('cardapio-gestor-rt')
     .on('postgres_changes', {event:'*', schema:'public', table:'menu_items'}, _refetchCardapioGestor)
     .on('postgres_changes', {event:'*', schema:'public', table:'categories'}, _refetchCardapioGestor)
@@ -1779,6 +1780,176 @@ function subscribeOrders() {
   _subscribeRadio();
   // ── SSE do servidor para pedidos PIX online ────────────────────
   _subscribeOrdersSSE();
+  // ── Sincronia entre aparelhos (celular ↔ computador) ─────────────
+  _subscribeGestorSync();
+}
+
+// ══ SINCRONIA ENTRE APARELHOS DO GESTOR ══════════════════════════════════
+// Quando algo é salvo em OUTRO aparelho da loja (ex.: mudou pelo celular),
+// o servidor avisa e esta tela recarrega sozinha a página que está aberta —
+// sem precisar apertar F5. Pedidos, mesas, entregas e estoque já eram ao
+// vivo pelos canais próprios; aqui entra todo o resto (cardápio, cupons,
+// clientes, caixa, financeiro, relatórios, configurações, impressão...).
+// Nunca recarrega enquanto a pessoa está digitando ou com uma janela aberta:
+// espera ela terminar.
+let _gsSSE = null, _gsTimer = null, _gsPendente = false, _gsCaiu = false;
+const _gsEditadoEm = {};
+// Páginas com formulário: se a pessoa mexeu num campo há pouco e ainda não
+// salvou, não recarrega por cima (perderia o que ela digitou).
+const _GS_PAGINAS_FORM = new Set(['configuracoes', 'impressao', 'taxa', 'cardapio-publico', 'cupom', 'garcom']);
+const _GS_PAGINAS = {
+  'cupom':          async () => {
+    const r = await sb.from('cupons').select('*').order('id');
+    if (Array.isArray(r?.data)) cupons = r.data.map(c => ({
+      id: c.id, code: c.code, tipo: c.type || 'percent', val: parseFloat(c.value) || 0,
+      minimo: parseFloat(c.min_order) || 0, usos: (c.uses_left === null || c.uses_left === undefined) ? -1 : parseInt(c.uses_left), ativo: !!c.ativo
+    }));
+    renderCupons(); loadCashbackConfig(); loadStampConfig(); loadPromoAutoConfig();
+  },
+  'fidelidade':     async () => {
+    const r = await sb.from('fidelidade').select('*').order('pts', { ascending: false });
+    if (Array.isArray(r?.data)) fidClients = r.data.map(f => ({
+      id: f.id, name: f.name, phone: f.phone || '', pts: f.pts || 0,
+      max: f.max_pts || _fidConfig.meta_pts || 500,
+      orders: f.orders_count || 0, resgates: f.resgates || 0
+    }));
+    renderFidelidade();
+  },
+  'garcom':         () => { renderGarcom(); loadGarcons(); },
+  'desempenho':     () => setDesempPrd(_desempPrd),
+  'relatorios':     () => setRelPeriodo(_relPeriodo),
+  'satisfacao':     () => renderSatisfacao(),
+  'clientes':       () => cliCarregar(),
+  'impressao':      async () => { await loadPrintConfigServer(); renderImpressao(); },
+  'caixa':          async () => {
+    // Mesma busca da abertura do gestor: movimentos de hoje (horário de Brasília)
+    const d = new Date(); d.setHours(d.getHours() - 3);
+    const r = await sb.from('movimentos').select('*').gte('created_at', d.toISOString().split('T')[0]).order('created_at');
+    if (Array.isArray(r?.data)) movimentos = r.data.map(m => ({
+      id: m.id, desc: m.description || '', tipo: m.tipo,
+      val: parseFloat(m.val) || 0, pag: m.pag || '', time: m.time || ''
+    }));
+    _renderCaixaTela();
+  },
+  'configuracoes':  () => _renderConfiguracoes(),
+  'taxa':           () => renderTaxaPage(),
+  'historico':      () => renderHistorico(),
+  'fornecedores':   () => renderFornecedores(),
+  'contas-pagar':   () => renderFornecedores().then(() => renderContasPagar()),
+  'dre':            () => renderDRE(),
+  'cardapio-publico': () => loadCardapioPublico(),
+};
+
+function _gsPaginaAtual() {
+  const pg = document.querySelector('.page.on');
+  return pg ? { el: pg, id: pg.id.replace(/^page-/, '') } : null;
+}
+
+// Pessoa ocupada: digitando, com janela (modal) aberta, ou editou um
+// formulário desta página há menos de 90 s.
+function _gsOcupado(pag) {
+  const a = document.activeElement;
+  if (a && a !== document.body && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return true;
+  if (document.querySelector('.modal-bg.on')) return true;
+  // Alguma janela/painel cobrindo a página? Olha o que está de fato na frente
+  // em 3 pontos da área da página (camadas transparentes que não recebem
+  // clique, como a do chat, não contam).
+  if (pag) {
+    const r = pag.el.getBoundingClientRect();
+    const top = Math.max(r.top, 0), bot = Math.min(r.bottom, innerHeight);
+    if (r.width > 0 && bot > top) {
+      let coberto = 0;
+      for (const [fx, fy] of [[.5, .5], [.3, .3], [.7, .7]]) {
+        const x = Math.min(innerWidth - 2, Math.max(1, r.left + r.width * fx));
+        const y = Math.min(innerHeight - 2, Math.max(1, top + (bot - top) * fy));
+        const el = document.elementFromPoint(x, y);
+        if (el && !pag.el.contains(el) && !el.contains(pag.el)) coberto++;
+      }
+      if (coberto >= 2) return true;
+    }
+  }
+  if (pag && _GS_PAGINAS_FORM.has(pag.id) && Date.now() - (_gsEditadoEm[pag.id] || 0) < 90000) return true;
+  return false;
+}
+
+async function _gsRecarregar() {
+  const pag = _gsPaginaAtual();
+  if (!pag || !_GS_PAGINAS[pag.id]) { _gsPendente = false; return; }
+  if (document.hidden || _gsOcupado(pag)) { _gsPendente = true; return; }
+  _gsPendente = false;
+  const main = document.querySelector('.main');
+  const topo = main ? main.scrollTop : 0;
+  try { await _GS_PAGINAS[pag.id](); } catch (e) { console.warn('[SYNC] recarregar', pag.id, e?.message || e); }
+  if (main) requestAnimationFrame(() => { main.scrollTop = topo; });
+}
+
+function _gsAgendar(ms = 700) {
+  clearTimeout(_gsTimer);
+  _gsTimer = setTimeout(_gsRecarregar, ms);
+}
+
+function _gsAoMudar(caminho) {
+  const c = String(caminho || '');
+  // Configuração da loja (inclui impressão): vale para o aparelho inteiro,
+  // não só para a página aberta — ex.: o computador que imprime precisa
+  // saber na hora que a opção mudou no celular.
+  if (/store_config/.test(c)) {
+    if (typeof loadPrintConfigServer === 'function') loadPrintConfigServer().catch?.(() => {});
+    // Caixa aberto/fechado no outro aparelho: atualiza o botão do topo
+    if (typeof setCaixaState === 'function' && _sessao?.tenant_id) {
+      sb.from('store_config').select('caixa_open').eq('tenant_id', _sessao.tenant_id).single()
+        .then(r => { if (r?.data && r.data.caixa_open !== undefined && r.data.caixa_open !== null) setCaixaState(r.data.caixa_open !== false && r.data.caixa_open !== 0); })
+        .catch?.(() => {});
+    }
+  }
+  // Cardápio: os dados ficam guardados na memória do gestor; busca de novo
+  // (o cardápio, a edição, as imagens e o PDV se redesenham sozinhos).
+  if (/menu_items|categories|addons|cardapio|categoria/.test(c) && typeof window._refetchCardapioGestor === 'function') {
+    window._refetchCardapioGestor();
+  }
+  _gsAgendar();
+}
+
+function _subscribeGestorSync() {
+  const tid = _sessao?.tenant_id;
+  if (!tid || typeof EventSource === 'undefined') return;
+  if (_gsSSE) { try { _gsSSE.close(); } catch {} }
+  _gsSSE = new EventSource('/sse/' + encodeURIComponent('gestor-sync:' + tid));
+  _gsSSE.onopen = () => {
+    // Voltou depois de cair (internet, tela bloqueada): pode ter perdido avisos
+    if (_gsCaiu) { _gsCaiu = false; _gsAoMudar(''); }
+  };
+  _gsSSE.addEventListener('mudou', (e) => {
+    let d = {};
+    try { d = JSON.parse(e.data || '{}'); } catch {}
+    if (d.o && d.o === window._rtOrigem) return; // foi esta mesma tela que salvou
+    _gsAoMudar(d.p);
+  });
+  _gsSSE.onerror = () => {
+    _gsCaiu = true;
+    try { _gsSSE.close(); } catch {}
+    _gsSSE = null;
+    setTimeout(_subscribeGestorSync, 5000);
+  };
+}
+
+if (!window._gsListenersSet) {
+  window._gsListenersSet = true;
+  // Marca a página como "em edição" quando a pessoa mexe num campo
+  document.addEventListener('input', (e) => {
+    const pg = e.target?.closest?.('.page');
+    if (pg) _gsEditadoEm[pg.id.replace(/^page-/, '')] = Date.now();
+  }, true);
+  // Ao trocar de página, a página nova já abre com dados novos
+  document.addEventListener('click', (e) => {
+    if (e.target?.closest?.('.si')) _gsPendente = false;
+  }, true);
+  // Recarregamento que ficou esperando: tenta de novo a cada 3 s
+  setInterval(() => { if (_gsPendente) _gsRecarregar(); }, 3000);
+  // Celular/computador voltou a ficar visível: pode ter perdido avisos
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && _gsSSE) _gsAgendar(400);
+  });
 }
 
 // ══ RÁDIO GARÇOM ↔ GESTOR (push-to-talk + chat de áudios) ══════════════════

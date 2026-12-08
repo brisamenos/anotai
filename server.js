@@ -2669,6 +2669,21 @@ const TABLE_CHANNELS = {
 }
 const GARCOM_PREFIXES = ['garcom-mesas-', 'garcom-orders-']
 
+// Avisa as telas do gestor da loja que algo foi salvo (ver createServer).
+// Ignora rotas que gravam o tempo todo e não mudam nada que o gestor veja
+// (impressão, localização do entregador, rádio, sinais de vida).
+const _GESTOR_SYNC_IGNORAR = /^\/(sse\/|api\/print-queue|api\/print\b|api\/printers|api\/entregador\/localizacao|api\/radio|api\/rastreio-wa|api\/ia-|api\/evo|api\/gestor-login|api\/gestor-logout|api\/garcom-login|api\/entregador-login|api\/finance)/
+function _gestorSyncAvisar(tid, url, origem) {
+  try {
+    if (!tid || tid === 'global') return
+    const canal = `gestor-sync:${tid}`
+    if (!sseClients.get(canal)?.size) return
+    const caminho = String(url || '').split('?')[0]
+    if (_GESTOR_SYNC_IGNORAR.test(caminho)) return
+    sseBroadcast(canal, 'mudou', { p: caminho, o: origem || '' })
+  } catch (_) {}
+}
+
 function emit(tenantId, table, record, type) {
   const tid = tenantId || record?.tenant_id
   if (!tid || tid === 'global') return
@@ -10296,6 +10311,13 @@ const server = http.createServer(async (req,res) => {
   res.setHeader('Access-Control-Allow-Methods','GET,POST,PATCH,DELETE,OPTIONS')
   res.setHeader('Access-Control-Allow-Headers','Content-Type,Prefer,apikey,Authorization,x-tenant-id,x-finance-auth,x-user-id')
   if(req.method==='OPTIONS'){res.writeHead(200);res.end();return}
+  // Sincronia entre aparelhos do gestor: toda alteração salva com sucesso
+  // avisa as telas abertas da mesma loja (celular ↔ computador) para
+  // recarregarem a página que estiver aberta.
+  if(req.method!=='GET'&&req.method!=='HEAD'&&req.headers['x-tenant-id']){
+    const _gsTid=String(req.headers['x-tenant-id']), _gsOrigem=String(req.headers['x-rt-origem']||'').slice(0,40)
+    res.on('finish',()=>{ if(res.statusCode<400) _gestorSyncAvisar(_gsTid, req.url, _gsOrigem) })
+  }
 
   const url    = new URL(req.url,`http://localhost:${PORT}`)
   const upath  = url.pathname.replace(/\/$/,'')||'/'

@@ -3021,6 +3021,7 @@ async function _syncPrintConfigServer() {
       printFontSize:        (typeof _printFontSize !== 'undefined' ? _printFontSize : null) || parseInt(localStorage.getItem('printFontSize')||'13'),
       printBebidaSolo:      localStorage.getItem('printBebidaSolo') !== '0',
       printPagamento:       localStorage.getItem('printPagamento') !== '0',
+      printValoresGarcom:   localStorage.getItem('printValoresGarcom') !== '0',
       bebidaProntaKanban:   localStorage.getItem('bebidaProntaKanban') === '1',
       printNome:            localStorage.getItem('printNome')   || '',
       printSub:             localStorage.getItem('printSub')    || '',
@@ -3121,6 +3122,13 @@ async function loadPrintConfigServer() {
       localStorage.setItem('printPagamento', vp);
       const togP = document.getElementById('toggle-print-pagamento');
       if (togP) togP.classList.toggle('on', vp === '1');
+    }
+    // Toggle "valores na comanda do garçom" (padrão: ligado)
+    if (cfg.printValoresGarcom !== undefined) {
+      const vv = cfg.printValoresGarcom === false || cfg.printValoresGarcom === '0' || cfg.printValoresGarcom === 0 ? '0' : '1';
+      localStorage.setItem('printValoresGarcom', vv);
+      const togV = document.getElementById('toggle-print-valores-garcom');
+      if (togV) togV.classList.toggle('on', vv === '1');
     }
     // Toggle "bebida pronta aparece no kanban" — mesmo padrão de sincronização.
     // Padrão (campo ausente/false): bebida industrializada NÃO entra no kanban.
@@ -3468,14 +3476,28 @@ function _printMesaNum(order) {
 // Forma de pagamento na comanda dos pedidos LANÇADOS PELO GARÇOM (mesa)
 // (padrão: sai). A loja pode desligar em Impressão pra economizar papel.
 // Delivery, retirada e pedido feito pelo cliente no cardápio sempre mostram.
+function _printEhDoGarcom(order) {
+  return !!(order && (order.garcom_nome || order.garcom_id || order.status === 'mesa_aberta' || (order.mesa_num && Number(order.mesa_num) > 0)));
+}
 function _printMostraPagamento(order) {
   let ligado = true;
   try { ligado = localStorage.getItem('printPagamento') !== '0'; } catch (_) {}
   if (ligado) return true;
-  const doGarcom = !!(order && (order.garcom_nome || order.garcom_id || order.status === 'mesa_aberta' || (order.mesa_num && Number(order.mesa_num) > 0)));
-  return !doGarcom;
+  return !_printEhDoGarcom(order);
 }
 window._printMostraPagamento = _printMostraPagamento;
+
+// Valores (preço de cada item, subtotal e total) na comanda dos pedidos
+// LANÇADOS PELO GARÇOM (padrão: saem). Desligado em Impressão, essa comanda
+// sai sem nenhum valor. Delivery, retirada, pedido do cliente no cardápio e
+// a conta/fechamento da mesa continuam com os valores.
+function _printMostraValores(order) {
+  let ligado = true;
+  try { ligado = localStorage.getItem('printValoresGarcom') !== '0'; } catch (_) {}
+  if (ligado) return true;
+  return !_printEhDoGarcom(order);
+}
+window._printMostraValores = _printMostraValores;
 
 function _buildSetorHtml(order, cfg, titulo, lista) {
   const fontSize = cfg?.fontSize || _printFontSize || 13;
@@ -4173,10 +4195,13 @@ function _buildTicketHtml(order, cfg) {
   const _isCoz = (item) => !_ehIndustrializada(item);
   const itensCozinha = items.filter(_isCoz);
 
+  // Comanda do garçom sem valores (opção em Impressão)
+  const _mostraValores = _printMostraValores(order);
+
   // ── Renderiza um item do pedido (estilo Anota: "(qty) nome    R$ x") ──
   const renderItem = (i) => {
     const qtyPrefix = `(${i.qty||1})`;
-    const preco = money((i.price||0) * (i.qty||1));
+    const preco = _mostraValores ? money((i.price||0) * (i.qty||1)) : '';
     const parsed = _parseObs(i.obs);
     let kitHtml = '';
     let extrasHtml = '';
@@ -4252,7 +4277,7 @@ function _buildTicketHtml(order, cfg) {
       // 58mm: nome com qty na primeira linha, preço alinhado direita na seguinte
       return D('margin-bottom:3px',
         D('word-break:break-word', `${qtyPrefix} ${nome}`) +
-        D('text-align:right;font-size:0.9em;color:#000', preco) +
+        (preco ? D('text-align:right;font-size:0.9em;color:#000', preco) : '') +
         kitHtml + meioHtml + cortesHtml + extrasHtml + obsLivreHtml);
     }
     // 80mm: "(qty) nome ............ R$ X,XX" na mesma linha
@@ -4406,8 +4431,8 @@ function _buildTicketHtml(order, cfg) {
         SECTION('Pagamento'),
         D('margin-top:1px', 'Forma de Pagamento: ' + pagNome),
         cobrarBanner,
-        totalBlock,
-        trocoLine,
+        _mostraValores ? totalBlock : '',
+        _mostraValores ? trocoLine : '',
         HR()
       ) : '',
 
@@ -4819,6 +4844,8 @@ function _buildEscPos(order, cfg, cols = 32) {
   const items = (Array.isArray(order.items) ? order.items : [])
     .filter(i => (i?.item_status || 'active') !== 'cancelado');
   const maxNameLen = cols - 14;
+  // Comanda do garçom sem valores (opção em Impressão)
+  const _escMostraVal = _printMostraValores(order);
 
   // Agrupa por categoria pra dar contexto. Mantém ordem de inserção.
   const _itensPorCatEsc = [];
@@ -4856,8 +4883,12 @@ function _buildEscPos(order, cfg, cols = 32) {
 
     const qtyPrefix = `(${i.qty||1}) `;
     const fullName  = (qtyPrefix + nomeFinal).substring(0, maxNameLen);
-    const price = money((i.price || 0) * (i.qty || 1));
-    push(cols2(fullName, price) + '\n');
+    if (_escMostraVal) {
+      const price = money((i.price || 0) * (i.qty || 1));
+      push(cols2(fullName, price) + '\n');
+    } else {
+      _wrapText(qtyPrefix + nomeFinal, cols, '    ').forEach(l => push(l + '\n'));
+    }
 
     // Sabores meio a meio em linhas separadas (em negrito)
     if (saboresMeio) {
@@ -4973,6 +5004,7 @@ function _buildEscPos(order, cfg, cols = 32) {
   const _temCancEsc   = _itemsAllEsc.some(i => (i?.item_status||'active') === 'cancelado');
   const desconto = (!_temCancEsc && !isNaN(orderTotal) && orderTotal < subtotal) ? Math.max(0, subtotal - orderTotal) : 0;
   const total = (_temCancEsc || isNaN(orderTotal)) ? (subtotal + taxa) : (orderTotal + taxa);
+  if (_escMostraVal) {
   push(cols2('Subtotal:', money(subtotal)) + '\n');
   if (desconto > 0) push(cols2('Desconto:', '-' + money(desconto)) + '\n');
   if (taxa > 0)     push(cols2('Taxa de entrega:', money(taxa)) + '\n');
@@ -4999,6 +5031,7 @@ function _buildEscPos(order, cfg, cols = 32) {
       push(cols2('Troco:', 'Nao precisa') + '\n');
     }
   }
+  } // fim dos valores (somem na comanda do garçom se a loja desligar)
   push(sep);
   } // fim do bloco de pagamento (some na comanda do garçom se a loja desligar)
 
@@ -5988,6 +6021,9 @@ function _loadRoteamento() {
   // Restaura toggle de "imprimir forma de pagamento" (padrão: ligado)
   const pagToggle = document.getElementById('toggle-print-pagamento');
   if (pagToggle) pagToggle.classList.toggle('on', localStorage.getItem('printPagamento') !== '0');
+  // Restaura toggle de "valores na comanda do garçom" (padrão: ligado)
+  const valToggle = document.getElementById('toggle-print-valores-garcom');
+  if (valToggle) valToggle.classList.toggle('on', localStorage.getItem('printValoresGarcom') !== '0');
   // Restaura toggle de "bebida pronta aparece no kanban" (padrão: desligado)
   const bebidaKanbanToggle = document.getElementById('toggle-bebida-kanban');
   if (bebidaKanbanToggle) {
