@@ -1047,6 +1047,7 @@ function renderCupons() {
         <div class="coupon-use">${c.usos === -1 ? 'Usos ilimitados' : c.usos <= 0 ? 'Esgotado' : 'Restam ' + c.usos + (c.usos === 1 ? ' uso' : ' usos')}, ${c.minimo > 0 ? 'pedido mínimo de R$ ' + Number(c.minimo).toFixed(2).replace('.', ',') : 'sem pedido mínimo'}</div>
       </div>
       <span class="pf-chip ${c.ativo ? 'ok' : ''}"><span class="pf-dot"></span>${c.ativo ? 'Ativo' : 'Pausado'}</span>
+      <button class="btn bg pf-sm" onclick="toggleCupomVitrine(${i})" title="${c.vitrine !== false ? 'Aparece no cardápio com faixa animada e selo nos produtos. Clique para esconder.' : 'Não aparece no cardápio (só quem souber o código usa). Clique para divulgar.'}">${c.vitrine !== false ? '📣 No cardápio' : '🙈 Escondido'}</button>
       <button class="btn bg pf-sm" onclick="toggleCupom(${i})">${c.ativo ? 'Pausar' : 'Ativar'}</button>
       <button class="btn bd pf-sm pf-icon" title="Excluir cupom" aria-label="Excluir cupom" onclick="deleteCupom(${i})"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" style="display:inline-block;vertical-align:middle;flex-shrink:0" xmlns="http://www.w3.org/2000/svg"><path d="M3 4h10M6 4V2.5A.5.5 0 0 1 6.5 2h3a.5.5 0 0 1 .5.5V4M5 4l.7 9.5a.5.5 0 0 0 .5.5h3.6a.5.5 0 0 0 .5-.5L11 4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     </div>`).join('');
@@ -1061,6 +1062,17 @@ async function toggleCupom(i) {
   c.ativo = novoAtivo;
   renderCupons();
   sbToast('ok', `Cupom ${c.code} ${c.ativo ? 'ativado' : 'pausado'}!`);
+}
+// Divulgar ou esconder o cupom no cardápio (faixa animada + selo nos produtos)
+async function toggleCupomVitrine(i) {
+  const c = cupons[i];
+  if (!c) return;
+  const nova = c.vitrine === false;
+  const { error } = await sb.from('cupons').update({ vitrine: nova ? 1 : 0 }).eq('id', c.id);
+  if (error) { sbToast('err', 'Erro ao atualizar o cupom'); return; }
+  c.vitrine = nova;
+  renderCupons();
+  sbToast('ok', nova ? `Cupom ${c.code} aparece no cardápio!` : `Cupom ${c.code} escondido do cardápio`);
 }
 async function deleteCupom(idx) {
   const c = cupons[idx];
@@ -1077,15 +1089,16 @@ async function addCupom() {
   const minimo = parseFloat(document.getElementById('cupom-minimo')?.value) || 0;
   const usosInput = document.getElementById('cupom-usos')?.value;
   const usesLeft = (usosInput === '' || usosInput === undefined || usosInput === null) ? -1 : (parseInt(usosInput) || 0);
+  const vitrine = document.getElementById('cupom-vitrine') ? document.getElementById('cupom-vitrine').checked : true;
   if (!code) { sbToast('err', 'Informe o código'); return; }
   sbLoading(true);
   if (!_sessao?.tenant_id) { sbLoading(false); sbToast('err', 'Sessão sem tenant'); return; }
   const { data, error } = await sb.from('cupons').insert({
-    tenant_id: _sessao.tenant_id, code, type: tipo === '%' ? 'percent' : 'fixed', value: val, min_order: minimo, uses_left: usesLeft, ativo: true
+    tenant_id: _sessao.tenant_id, code, type: tipo === '%' ? 'percent' : 'fixed', value: val, min_order: minimo, uses_left: usesLeft, ativo: true, vitrine: vitrine ? 1 : 0
   }).select().single();
   sbLoading(false);
   if (error) { sbToast('err', error.code === '23505' ? 'Código já existe' : 'Erro ao criar cupom'); return; }
-  cupons.push({ id: data.id, code, tipo: tipo === '%' ? 'percent' : 'fixed', val, minimo, usos: usesLeft, ativo: true });
+  cupons.push({ id: data.id, code, tipo: tipo === '%' ? 'percent' : 'fixed', val, minimo, usos: usesLeft, ativo: true, vitrine });
   closeModal('modal-add-cupom');
   document.getElementById('cupom-code').value = '';
   if (document.getElementById('cupom-minimo')) document.getElementById('cupom-minimo').value = '';

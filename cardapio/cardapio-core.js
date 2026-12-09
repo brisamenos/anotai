@@ -1140,6 +1140,8 @@ async function init() {
       if (c.uses_left !== undefined && c.uses_left !== null && c.uses_left !== -1 && parseInt(c.uses_left) <= 0) return false;
       return true;
     });
+    // Faixa animada do cupom em destaque (acima das categorias)
+    try { if (typeof renderCupomFaixa === 'function') renderCupomFaixa(); } catch (e) {}
 
     try {
       window._cardapioItems = allItems;

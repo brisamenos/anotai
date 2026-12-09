@@ -5784,6 +5784,10 @@ Use no seu próximo pedido.</textarea>
       <div class="form-row"><label class="form-label">Pedido mínimo (R$)</label><input class="form-input" id="cupom-minimo" type="number" step="0.01" placeholder="0,00"></div>
       <div class="form-row"><label class="form-label">Limite de usos</label><input class="form-input" id="cupom-usos" type="number" placeholder="Ilimitado"></div>
     </div>
+    <label style="display:flex;gap:10px;align-items:flex-start;margin:2px 0 12px;cursor:pointer;font-size:13px;line-height:1.4">
+      <input type="checkbox" id="cupom-vitrine" checked style="width:16px;height:16px;margin-top:2px;flex:none">
+      <span><b>Divulgar no cardápio</b><br><span style="color:var(--muted)">Mostra uma faixa animada com o cupom no topo do cardápio e um selo nos produtos. Desmarque para um cupom secreto (só quem souber o código usa).</span></span>
+    </label>
     <div style="display:flex;gap:8px;margin-top:4px">
       <button class="btn bg" style="flex:1;justify-content:center" onclick="closeModal('modal-add-cupom')">Cancelar</button>
       <button class="btn bp" style="flex:1;justify-content:center" onclick="addCupom()">Criar cupom</button>

@@ -1788,6 +1788,15 @@ function openCart() {
   // Se não está logado, ainda tenta restaurar endereço do localStorage
   if (!_customer) loadSavedAddr();
   renderFaixas();
+  // Cupom guardado pela faixa do cardápio: entra sozinho
+  try {
+    const _cv = window._cupomVitrinePendente;
+    const _inpC = document.getElementById('cupom-input');
+    if (_cv && cart.length && _inpC && !(appliedCupom && String(appliedCupom.code || '').toUpperCase() === String(_cv).toUpperCase())) {
+      _inpC.value = _cv;
+      applyCupom().then(() => { try { renderCupomFaixa(); } catch (e) {} });
+    }
+  } catch (e) {}
   // Recalcula os horários de agendamento (o relógio andou desde a última vez)
   if (typeof agRender === 'function') { try { agRender(); applyStatus(); } catch(e) {} }
 }
@@ -2394,6 +2403,7 @@ async function applyCupom() {
   }
   renderTotals();
   if (typeof updateCartFloat === 'function') updateCartFloat();
+  try { if (typeof renderCupomFaixa === 'function') renderCupomFaixa(); } catch (e) {}
   // Efeito só quando um cupom novo entrou de verdade
   if (appliedCupom && (appliedCupom.code || '') !== _cupomAntes) {
     const economia = Math.max(0, _totalAntes - displayTotal());
@@ -3562,6 +3572,7 @@ function itemCard(i) {
       </div>
       ${porcaoBadge}
       ${_ofertaRelogioHtml(i)}
+      ${typeof _cupomTagHtml === 'function' ? _cupomTagHtml(i) : ''}
     </div>
     <div class="item-img${(i.image_url||i.video_url) ? ' has-photo' : ' sem-foto'}">
       ${i.video_url
@@ -3587,6 +3598,112 @@ function itemCardVideoFallback(videoEl, imgUrl, name) {
     videoEl.replaceWith(img);
   } else {
     videoEl.remove();
+  }
+}
+
+// ── Cupom em destaque ────────────────────────────────────────────────
+// Cupons que a loja marcou para divulgar ("Divulgar no cardápio" no gestor)
+// ganham uma faixa animada acima das categorias e um selo em cada produto.
+// Tocar na faixa guarda o cupom: ele entra sozinho quando o cliente abre o
+// carrinho (o desconto é validado no servidor, como sempre).
+function _cupomVitrineLista() {
+  return (allCupons || []).filter(c => c && c.code && c.vitrine !== false && Number(c.vitrine ?? 1) !== 0);
+}
+function _cupomOffTexto(c) {
+  const t = c.type || c.tipo || '';
+  const v = parseFloat(c.value ?? c.val ?? 0) || 0;
+  if (t === 'percent' || t === '%') return `${String(v).replace('.', ',')}% OFF`;
+  if (t === 'frete') return 'FRETE GRÁTIS';
+  return v > 0 ? `R$ ${fmt(v)} OFF` : '';
+}
+// O melhor cupom de desconto para o selo dos produtos (porcentagem primeiro)
+function _cupomVitrineSelo() {
+  const l = _cupomVitrineLista().filter(c => _cupomOffTexto(c) && (c.type || c.tipo) !== 'frete');
+  if (!l.length) return null;
+  const pct = l.filter(c => (c.type || c.tipo) === 'percent' || (c.type || c.tipo) === '%');
+  const base = pct.length ? pct : l;
+  return base.slice().sort((a, b) => (parseFloat(b.value ?? b.val) || 0) - (parseFloat(a.value ?? a.val) || 0))[0];
+}
+function _cupomTagHtml(i) {
+  if (!i || i.hide_price || i.status === 'esgotado') return '';
+  const c = _cupomVitrineSelo(); if (!c) return '';
+  const code = String(c.code).replace(/[<>&"']/g, '');
+  return `<div class="item-cupom-tag" onclick="event.stopPropagation();usarCupomVitrine('${code}')"><span class="ict-ico">🎟️</span><b>${_cupomOffTexto(c)}</b><span>com cupom</span><b class="ict-code">${code}</b></div>`;
+}
+function _cupomVitrineCss() {
+  if (document.getElementById('cupom-vitrine-css')) return;
+  const st = document.createElement('style'); st.id = 'cupom-vitrine-css';
+  st.textContent = `
+  .cupom-faixa{position:relative;display:flex;align-items:center;margin:10px 16px 6px;height:48px;border-radius:14px;overflow:hidden;cursor:pointer;
+    color:#fff;background:linear-gradient(100deg,var(--accent,#e11d48),#ff3dbb 55%,#8b5cf6);box-shadow:0 6px 20px rgba(255,61,187,.28);-webkit-tap-highlight-color:transparent}
+  .cupom-faixa::before{content:"";position:absolute;top:0;bottom:0;width:70px;left:-90px;transform:skewX(-20deg);
+    background:linear-gradient(90deg,transparent,rgba(255,255,255,.55),transparent);animation:cfBrilho 3.4s ease-in-out infinite;z-index:2;pointer-events:none}
+  .cupom-faixa .cf-trilho{display:flex;white-space:nowrap;animation:cfCorre var(--cf-dur,18s) linear infinite;will-change:transform}
+  .cupom-faixa .cf-item{display:inline-flex;align-items:center;gap:8px;padding:0 22px;font-size:13.5px;font-weight:600;letter-spacing:.2px}
+  .cupom-faixa .cf-item b{font-weight:800}
+  .cupom-faixa .cf-code{background:#fff;color:#7a1d6b;padding:3px 9px;border-radius:7px;font-weight:900;letter-spacing:1.5px;border:1.5px dashed rgba(122,29,107,.45)}
+  .cupom-faixa .cf-sep{opacity:.6}
+  .cupom-faixa .cf-btn{position:absolute;right:0;top:0;bottom:0;display:flex;align-items:center;padding:0 14px 0 26px;font-size:12.5px;font-weight:900;letter-spacing:.6px;z-index:3;
+    background:linear-gradient(90deg,transparent,rgba(122,20,110,.95) 30%);}
+  .cupom-faixa .cf-btn span{background:#fff;color:#a0167f;border-radius:99px;padding:6px 12px;animation:cfPulsa 1.6s ease-in-out infinite;box-shadow:0 0 0 0 rgba(255,255,255,.6)}
+  .cupom-faixa.usado .cf-btn span{background:#22c55e;color:#fff;animation:none}
+  @keyframes cfCorre{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+  @keyframes cfBrilho{0%{left:-90px}45%,100%{left:110%}}
+  @keyframes cfPulsa{0%,100%{transform:scale(1);box-shadow:0 0 0 0 rgba(255,255,255,.55)}50%{transform:scale(1.06);box-shadow:0 0 0 7px rgba(255,255,255,0)}}
+  .item-cupom-tag{position:relative;overflow:hidden;display:inline-flex;align-self:flex-start;width:fit-content;align-items:center;gap:5px;margin-top:7px;padding:4px 9px 4px 7px;border-radius:8px;
+    font-size:11px;font-weight:600;color:#a0167f;background:rgba(255,61,187,.1);border:1px dashed rgba(255,61,187,.55);cursor:pointer;max-width:100%}
+  .item-cupom-tag b{font-weight:800}
+  .item-cupom-tag .ict-code{background:#ff3dbb;color:#fff;border-radius:5px;padding:1px 6px;letter-spacing:.8px}
+  .item-cupom-tag .ict-ico{display:inline-block;animation:ictBalanca 2.2s ease-in-out infinite}
+  .item-cupom-tag::after{content:"";position:absolute;top:0;bottom:0;width:30px;left:-40px;transform:skewX(-20deg);
+    background:linear-gradient(90deg,transparent,rgba(255,255,255,.8),transparent);animation:ictBrilho 3s ease-in-out infinite}
+  :root[data-escuro] .item-cupom-tag{color:#ff8ad8;background:rgba(255,61,187,.14)}
+  @keyframes ictBalanca{0%,70%,100%{transform:rotate(0)}78%{transform:rotate(-14deg)}86%{transform:rotate(12deg)}94%{transform:rotate(-6deg)}}
+  @keyframes ictBrilho{0%{left:-40px}50%,100%{left:120%}}
+  @media (prefers-reduced-motion: reduce){
+    .cupom-faixa .cf-trilho{animation:none}.cupom-faixa::before,.item-cupom-tag::after,.item-cupom-tag .ict-ico,.cupom-faixa .cf-btn span{animation:none}
+  }`;
+  document.head.appendChild(st);
+}
+function renderCupomFaixa() {
+  const lista = _cupomVitrineLista().filter(c => _cupomOffTexto(c));
+  let el = document.getElementById('cupom-faixa');
+  if (!lista.length) { if (el) el.remove(); return; }
+  _cupomVitrineCss();
+  if (!el) {
+    el = document.createElement('div'); el.id = 'cupom-faixa'; el.className = 'cupom-faixa';
+    el.setAttribute('role', 'button');
+    const ref = document.getElementById('sticky-bar') || document.getElementById('menu-wrap');
+    if (!ref || !ref.parentNode) return;
+    ref.parentNode.insertBefore(el, ref);
+  }
+  const esc = s => String(s || '').replace(/[<>&"']/g, '');
+  const itens = lista.map(c => {
+    const min = parseFloat(c.min_order ?? c.minimo ?? 0) || 0;
+    const t = c.type || c.tipo;
+    const onde = t === 'frete' ? 'no seu pedido' : 'em todo o cardápio';
+    return `<span class="cf-item">🎟️ Use o cupom <span class="cf-code">${esc(c.code)}</span> e ganhe <b>${_cupomOffTexto(c)}</b> ${onde}${min > 0 ? ` <span class="cf-sep">·</span> pedido mínimo R$ ${fmt(min)}` : ''} <span class="cf-sep">✦</span></span>`;
+  }).join('');
+  // Repete o conteúdo para o letreiro andar sem emenda
+  const bloco = itens.repeat(lista.length > 1 ? 2 : 3);
+  const code = esc(lista[0].code);
+  const usado = typeof appliedCupom !== 'undefined' && appliedCupom && String(appliedCupom.code || '').toUpperCase() === code.toUpperCase();
+  el.classList.toggle('usado', !!usado);
+  el.setAttribute('aria-label', `Usar o cupom ${code}`);
+  el.onclick = () => usarCupomVitrine(code);
+  el.style.setProperty('--cf-dur', Math.max(14, lista.length * 12) + 's');
+  el.innerHTML = `<div class="cf-trilho">${bloco}${bloco}</div><div class="cf-btn"><span>${usado ? '✓ ATIVO' : 'USAR'}</span></div>`;
+}
+function usarCupomVitrine(code) {
+  window._cupomVitrinePendente = code;
+  try { if (navigator.clipboard) navigator.clipboard.writeText(code).catch(() => {}) } catch (e) {}
+  const inp = document.getElementById('cupom-input');
+  if (typeof cart !== 'undefined' && cart.length && inp) {
+    inp.value = code;
+    if (typeof applyCupom === 'function') applyCupom().then(() => { try { renderCupomFaixa(); } catch (e) {} });
+    toast('ok', `Cupom ${code} aplicado no seu carrinho! 🎉`);
+  } else {
+    toast('ok', `Cupom ${code} guardado! Ele entra sozinho quando você abrir o carrinho 🎉`);
   }
 }
 
@@ -12003,6 +12120,8 @@ async function init() {
       if (c.uses_left !== undefined && c.uses_left !== null && c.uses_left !== -1 && parseInt(c.uses_left) <= 0) return false;
       return true;
     });
+    // Faixa animada do cupom em destaque (acima das categorias)
+    try { if (typeof renderCupomFaixa === 'function') renderCupomFaixa(); } catch (e) {}
 
     try {
       window._cardapioItems = allItems;

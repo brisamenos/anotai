@@ -449,6 +449,15 @@ function openCart() {
   // Se não está logado, ainda tenta restaurar endereço do localStorage
   if (!_customer) loadSavedAddr();
   renderFaixas();
+  // Cupom guardado pela faixa do cardápio: entra sozinho
+  try {
+    const _cv = window._cupomVitrinePendente;
+    const _inpC = document.getElementById('cupom-input');
+    if (_cv && cart.length && _inpC && !(appliedCupom && String(appliedCupom.code || '').toUpperCase() === String(_cv).toUpperCase())) {
+      _inpC.value = _cv;
+      applyCupom().then(() => { try { renderCupomFaixa(); } catch (e) {} });
+    }
+  } catch (e) {}
   // Recalcula os horários de agendamento (o relógio andou desde a última vez)
   if (typeof agRender === 'function') { try { agRender(); applyStatus(); } catch(e) {} }
 }
@@ -1055,6 +1064,7 @@ async function applyCupom() {
   }
   renderTotals();
   if (typeof updateCartFloat === 'function') updateCartFloat();
+  try { if (typeof renderCupomFaixa === 'function') renderCupomFaixa(); } catch (e) {}
   // Efeito só quando um cupom novo entrou de verdade
   if (appliedCupom && (appliedCupom.code || '') !== _cupomAntes) {
     const economia = Math.max(0, _totalAntes - displayTotal());
