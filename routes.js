@@ -8418,7 +8418,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
   // dono abre o gestor, aparece a janela com "Concordo" e "Falar com o
   // administrador". Cada resposta fica registrada (quem, quando, IP e o texto
   // que viu) e o admin vê o status na lista de clientes e recebe no WhatsApp.
-  const AVISO_PCT_TEXTO = 'v1 · A partir de agora, sem mensalidade. Com as mudanças no Pix e na tributação a partir de 2027, ter os pagamentos confirmados e registrados direto no sistema deixa a sua loja mais organizada e segura. Nada de valor fixo todo mês; 7% só sobre o Pix online (dinheiro e maquininha sem taxa); Pix confirmado na hora. Todo dia o sistema fecha as vendas em Pix online do dia anterior e o repasse dos 7% acontece de forma automática nos Pix seguintes.'
+  const AVISO_PCT_TEXTO = 'v2 · A partir de agora, sem mensalidade. Com as novas regras do Pix e as mudanças na tributação, ter os pagamentos confirmados e registrados direto no sistema deixa a sua loja mais organizada e segura. A partir de agora, você paga só quando vender. Nada de valor fixo todo mês; 7% só sobre o Pix online (dinheiro e maquininha sem taxa); Pix confirmado na hora. Todo dia o sistema fecha as vendas em Pix online do dia anterior e o repasse dos 7% acontece de forma automática nos Pix seguintes.'
   // Mesmo WhatsApp do "Falar com suporte" de Meu plano (contato oficial)
   const _avisoPctSuporte = () => '5588981841517'
   if (upath === '/api/gestor/aviso-cobranca' && (req.method === 'GET' || req.method === 'POST')) {

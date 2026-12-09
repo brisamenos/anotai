@@ -4078,7 +4078,7 @@ let movimentos   = [];
         <div style="padding:22px 22px 4px">
           <span style="display:inline-block;font-size:12px;font-weight:700;color:var(--accent);background:var(--accent-dim);padding:4px 10px;border-radius:99px;margin-bottom:12px">Novidade na sua cobrança</span>
           <div id="${ID}-t" style="font-size:21px;line-height:1.25;font-weight:800">A partir de agora, sem mensalidade</div>
-          <div style="font-size:13.5px;color:var(--muted);line-height:1.55;margin-top:8px">Com as mudanças no Pix e na tributação a partir de 2027, ter os pagamentos confirmados e registrados direto no sistema deixa a sua loja mais organizada e segura. Por isso, mudamos a forma de cobrança: você paga só quando vender.</div>
+          <div style="font-size:13.5px;color:var(--muted);line-height:1.55;margin-top:8px">Com as novas regras do Pix e as mudanças na tributação, ter os pagamentos confirmados e registrados direto no sistema deixa a sua loja mais organizada e segura. Por isso, mudamos a forma de cobrança: a partir de agora, você paga só quando vender.</div>
         </div>
         <div style="padding:14px 22px 2px;display:flex;flex-direction:column;gap:12px">
           ${item(ico.ok, 'Nada de valor fixo todo mês', 'A mensalidade deixa de existir. Sem boleto, sem vencimento, sem bloqueio.')}
