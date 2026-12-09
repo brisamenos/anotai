@@ -668,11 +668,22 @@ function _cobrancaPctManualCobrando(db, tenantId, MP_TOKEN_ENV) {
     return _pixTaxaSaldo(db, tenantId) > 0.009
   } catch { return false }
 }
+// A loja usava Pix manual? Manual escolhido no botão (pix_ativo=false), ou
+// manual "de fábrica": nunca mexeu no botão e tem chave manual cadastrada
+// (o cardápio usa a chave nesse caso). Olha também como estava antes de
+// ligar a porcentagem (a versão anterior trocava para o Pix online).
+function _iaEhManual(ia) {
+  const temChave = !!String(ia.pix_key_manual || '').trim()
+  if (ia.pix_ativo === false) return true
+  if (Object.prototype.hasOwnProperty.call(ia, 'pix_ativo_antes_pct')) {
+    return ia.pix_ativo_antes_pct === false || (ia.pix_ativo_antes_pct === null && temChave)
+  }
+  return !Object.prototype.hasOwnProperty.call(ia, 'pix_ativo') && temChave
+}
 // Loja por porcentagem que usa Pix manual (sem conta própria do Mercado Pago)
 function _cobrancaPctManual(db, tenantId, mpProprio) {
   if (mpProprio || !_cobrancaPct(db, tenantId)) return false
-  const ia = _iaConfigLoja(db, tenantId)
-  return ia.pix_ativo === false || ia.pix_ativo_antes_pct === false
+  return _iaEhManual(_iaConfigLoja(db, tenantId))
 }
 // Deixa a cobrança da loja por porcentagem coerente com a conta dela:
 //  - Mercado Pago próprio + conta geral configurada → liga a "Taxa por dia"
@@ -8549,7 +8560,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
       if (req.method === 'GET') {
         const _mpPropAv = _resolveMpForTenant(db, tid, MP_TOKEN).source === 'tenant'
         const _iaAv = _iaConfigLoja(db, tid)
-        const pixManual = !_mpPropAv && (_iaAv.pix_ativo === false || _iaAv.pix_ativo_antes_pct === false)
+        const pixManual = !_mpPropAv && _iaEhManual(_iaAv)
         send(res, 200, { mostrar: t.aviso_pct === 1, suporte: _avisoPctSuporte(), pct: COBRANCA_PCT, loja: t.nome || '', pix_manual: pixManual }); return true
       }
       const body = await readBody(req)
@@ -8559,7 +8570,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
       const nome = String(sess.nome || sess.email || '').slice(0, 80)
       // Qual texto a loja viu (o servidor decide, igual ao GET)
       const _iaPost = _iaConfigLoja(db, tid)
-      const _textoManual = _resolveMpForTenant(db, tid, MP_TOKEN).source !== 'tenant' && (_iaPost.pix_ativo === false || _iaPost.pix_ativo_antes_pct === false)
+      const _textoManual = _resolveMpForTenant(db, tid, MP_TOKEN).source !== 'tenant' && _iaEhManual(_iaPost)
       let status = acao === 'nao_ver' ? 'dispensou' : 'falar', ativado = false
       if (acao === 'concordo') {
         if (t.cobranca_pct === 1) { status = 'concordou'; ativado = true }
