@@ -1030,7 +1030,7 @@ function openOrderDetail(id) {
   }
   if (taxaServRow) {
     taxaServRow.style.display = _odTaxaServ > 0.004 ? '' : 'none';
-    taxaServRow.innerHTML = '<span>Taxa de serviço (Pix)</span><span>' + fmt(_odTaxaServ) + '</span>';
+    taxaServRow.innerHTML = '<span>Taxa de serviço</span><span>' + fmt(_odTaxaServ) + '</span>';
   }
 
   // Troco

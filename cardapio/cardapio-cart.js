@@ -941,7 +941,7 @@ function renderTotals() {
     ${stDesc > 0 ? `<div class="total-row total-disc"><span>Cartão fidelidade</span><span>− R$ ${fmt(stDesc)}</span></div>` : ''}
     ${getFidDesconto() > 0 ? `<div class="total-row total-disc"><span>Pontos de fidelidade</span><span>− R$ ${fmt(getFidDesconto())}</span></div>` : ''}
     ${cbDesc > 0 ? `<div class="total-row total-disc"><span>Cashback usado</span><span>− R$ ${fmt(cbDesc)}</span></div>` : ''}
-    ${getTaxaServicoPix() > 0 ? `<div class="total-row"><span>Taxa de serviço (Pix)</span><span>R$ ${fmt(getTaxaServicoPix())}</span></div>` : ''}
+    ${getTaxaServicoPix() > 0 ? `<div class="total-row"><span>Taxa de serviço</span><span>R$ ${fmt(getTaxaServicoPix())}</span></div>` : ''}
     <div class="total-row big"><span>Total</span><span>R$ ${fmt(tot)}</span></div>`;
 }
 

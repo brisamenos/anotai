@@ -7787,7 +7787,7 @@ async function _vozMontarConfirmacaoFinal(tenantId, phone, inst, draft) {
   })
   await _vozEnviarOpcoes(phone, inst, {
     titulo: 'Confirmar pedido',
-    texto: `🎙️ Confirma seu pedido?\n\n${listaItens}\n\n${linhaEntrega}\nSubtotal: R$${fmt(subtotal)}${_feePix > 0 ? `\nTaxa de serviço (Pix): R$${fmt(_feePix)}` : ''}\n*Total: R$${fmt(total)}*\nPagamento: ${pagLabel}`,
+    texto: `🎙️ Confirma seu pedido?\n\n${listaItens}\n\n${linhaEntrega}\nSubtotal: R$${fmt(subtotal)}${_feePix > 0 ? `\nTaxa de serviço: R$${fmt(_feePix)}` : ''}\n*Total: R$${fmt(total)}*\nPagamento: ${pagLabel}`,
     buttonText: 'Confirmar',
     rows: opcoes.map(o => ({ id: o.id, title: o.label }))
   })
@@ -7824,7 +7824,7 @@ async function _vozCriarPedido(tenantId, phone, inst, draft, nomeCliente) {
   // item do pedido e já vai no valor do Pix
   const _feePixVoz = (pag === 'pix' || pag === 'pix_manual') && handleRoutes.taxaPixCliente ? handleRoutes.taxaPixCliente(db, tenantId) : 0
   if (_feePixVoz > 0) {
-    items.push({ id: null, qty: 1, name: 'Taxa de serviço (Pix)', price: _feePixVoz, cat: '', cat_key: '_taxa_servico_pix', obs: '', taxa_servico_pix: true })
+    items.push({ id: null, qty: 1, name: 'Taxa de serviço', price: _feePixVoz, cat: '', cat_key: '_taxa_servico_pix', obs: '', taxa_servico_pix: true })
     subtotal = Math.round((subtotal + _feePixVoz) * 100) / 100
     total = Math.round((total + _feePixVoz) * 100) / 100
   }
@@ -7901,7 +7901,7 @@ async function _vozCriarPedido(tenantId, phone, inst, draft, nomeCliente) {
       })
       const pd = await pr.json().catch(() => ({}))
       if (pr.ok && pd?.qr_code) {
-        await sendWA(phone, `✅ Pedido #${numero} confirmado! Segue o PIX pra pagamento — R$${fmt(total)}${_feePixVoz > 0 ? ` (já com R$${fmt(_feePixVoz)} de taxa de serviço do Pix)` : ''}:`, inst)
+        await sendWA(phone, `✅ Pedido #${numero} confirmado! Segue o PIX pra pagamento — R$${fmt(total)}${_feePixVoz > 0 ? ` (já com R$${fmt(_feePixVoz)} de taxa de serviço)` : ''}:`, inst)
         await new Promise(res2 => setTimeout(res2, 1000))
         await sendWA(phone, pd.qr_code, inst)
         if (pd.qr_code_base64) await sendWAImage(phone, pd.qr_code_base64, `📱 QR Code PIX — R$${fmt(total)}`, inst)
@@ -7934,7 +7934,7 @@ async function _vozCriarPedido(tenantId, phone, inst, draft, nomeCliente) {
 async function _vozEnviarPixManual(phone, inst, numero, total, pixInfo, feePix = 0) {
   const fmt = v => v.toFixed(2).replace('.', ',')
   await sendWA(phone,
-    `✅ Pedido #${numero} confirmado! Pague via PIX:\n\nChave (${pixInfo.tipo || 'aleatória'}): ${pixInfo.chave}\n${pixInfo.banco ? `Banco: ${pixInfo.banco}\n` : ''}Valor: R$${fmt(total)}${feePix > 0 ? ` (já com R$${fmt(feePix)} de taxa de serviço do Pix)` : ''}\n\n📎 Depois de pagar, me envie o comprovante aqui. Seu pedido só entra em preparo depois que a loja confirmar o pagamento — você recebe uma mensagem assim que isso acontecer.`,
+    `✅ Pedido #${numero} confirmado! Pague via PIX:\n\nChave (${pixInfo.tipo || 'aleatória'}): ${pixInfo.chave}\n${pixInfo.banco ? `Banco: ${pixInfo.banco}\n` : ''}Valor: R$${fmt(total)}${feePix > 0 ? ` (já com R$${fmt(feePix)} de taxa de serviço)` : ''}\n\n📎 Depois de pagar, me envie o comprovante aqui. Seu pedido só entra em preparo depois que a loja confirmar o pagamento — você recebe uma mensagem assim que isso acontecer.`,
     inst)
 }
 

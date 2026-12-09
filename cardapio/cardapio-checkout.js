@@ -494,7 +494,7 @@ async function _doSubmitOrder(addr, troco) {
   }));
   // Taxa de serviço do Pix (paga pelo cliente): vai como item do pedido
   const _taxaServicoPedido = getTaxaServicoPix();
-  if (_taxaServicoPedido > 0) items.push({ id: null, qty: 1, name: 'Taxa de serviço (Pix)', price: _taxaServicoPedido, cat: '', cat_key: '_taxa_servico_pix', obs: '', taxa_servico_pix: true });
+  if (_taxaServicoPedido > 0) items.push({ id: null, qty: 1, name: 'Taxa de serviço', price: _taxaServicoPedido, cat: '', cat_key: '_taxa_servico_pix', obs: '', taxa_servico_pix: true });
   const time  = new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
   // Total bruto (o que o cliente efetivamente paga — já considera cashback e cupom)
   const _grossTotal = displayTotal();

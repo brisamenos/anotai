@@ -4368,7 +4368,7 @@ function _buildTicketHtml(order, cfg) {
     ROW('Subtotal:', money(subtotal)),
     desconto > 0 ? ROW('Desconto:', '−' + money(desconto)) : '',
     taxa > 0     ? ROW('Taxa de entrega:', money(taxa))    : '',
-    _txServPix > 0 ? ROW('Taxa de serviço (Pix):', money(_txServPix)) : '',
+    _txServPix > 0 ? ROW('Taxa de serviço:', money(_txServPix)) : '',
     ROW(S('font-weight:bold', 'Total:'), S('font-weight:bold', money(total)))
   );
 
@@ -5040,7 +5040,7 @@ function _buildEscPos(order, cfg, cols = 32) {
   push(cols2('Subtotal:', money(subtotal)) + '\n');
   if (desconto > 0) push(cols2('Desconto:', '-' + money(desconto)) + '\n');
   if (taxa > 0)     push(cols2('Taxa de entrega:', money(taxa)) + '\n');
-  if (_txServPixEsc > 0) push(cols2('Taxa servico (Pix):', money(_txServPixEsc)) + '\n');
+  if (_txServPixEsc > 0) push(cols2('Taxa de servico:', money(_txServPixEsc)) + '\n');
   bytes(0x1B, 0x45, 0x01);
   push(cols2('Total:', money(total)) + '\n');
   bytes(0x1B, 0x45, 0x00);
@@ -5594,7 +5594,7 @@ async function _printAskReprintItemChoice(order, ticket) {
 
 // Taxa de serviço do Pix (paga pelo cliente): não é produto, então não sai na
 // lista de itens nem na via da cozinha. Sai só nos totais do recibo, como a
-// taxa de entrega ("Taxa de serviço (Pix): R$ 0,99").
+// taxa de entrega ("Taxa de serviço: R$ 0,99").
 function _printSeparaTaxaServico(order) {
   const its = Array.isArray(order?.items) ? order.items : [];
   if (!its.some(i => i && i.taxa_servico_pix)) return order;

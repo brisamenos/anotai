@@ -656,7 +656,7 @@ function _cobrancaPct(db, tenantId) {
 const TAXA_PIX_CLIENTE = 0.99
 const TAXA_PIX_CLIENTE_LIMITE = 15   // mínimo: o limite de cada loja nunca fica abaixo disso
 const TAXA_PIX_CLIENTE_LIMITE_MAX = 80
-const TAXA_PIX_CLIENTE_NOME = 'Taxa de serviço (Pix)'
+const TAXA_PIX_CLIENTE_NOME = 'Taxa de serviço'
 function _taxaPixCliente(db, tenantId) {
   try { return Number(db.prepare('SELECT COALESCE(taxa_pix_cliente,0) AS v FROM tenants WHERE id=?').get(tenantId)?.v) === 1 ? TAXA_PIX_CLIENTE : 0 } catch { return 0 }
 }

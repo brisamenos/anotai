@@ -2280,7 +2280,7 @@ function renderTotals() {
     ${stDesc > 0 ? `<div class="total-row total-disc"><span>Cartão fidelidade</span><span>− R$ ${fmt(stDesc)}</span></div>` : ''}
     ${getFidDesconto() > 0 ? `<div class="total-row total-disc"><span>Pontos de fidelidade</span><span>− R$ ${fmt(getFidDesconto())}</span></div>` : ''}
     ${cbDesc > 0 ? `<div class="total-row total-disc"><span>Cashback usado</span><span>− R$ ${fmt(cbDesc)}</span></div>` : ''}
-    ${getTaxaServicoPix() > 0 ? `<div class="total-row"><span>Taxa de serviço (Pix)</span><span>R$ ${fmt(getTaxaServicoPix())}</span></div>` : ''}
+    ${getTaxaServicoPix() > 0 ? `<div class="total-row"><span>Taxa de serviço</span><span>R$ ${fmt(getTaxaServicoPix())}</span></div>` : ''}
     <div class="total-row big"><span>Total</span><span>R$ ${fmt(tot)}</span></div>`;
 }
 
@@ -6055,7 +6055,7 @@ async function _doSubmitOrder(addr, troco) {
   }));
   // Taxa de serviço do Pix (paga pelo cliente): vai como item do pedido
   const _taxaServicoPedido = getTaxaServicoPix();
-  if (_taxaServicoPedido > 0) items.push({ id: null, qty: 1, name: 'Taxa de serviço (Pix)', price: _taxaServicoPedido, cat: '', cat_key: '_taxa_servico_pix', obs: '', taxa_servico_pix: true });
+  if (_taxaServicoPedido > 0) items.push({ id: null, qty: 1, name: 'Taxa de serviço', price: _taxaServicoPedido, cat: '', cat_key: '_taxa_servico_pix', obs: '', taxa_servico_pix: true });
   const time  = new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
   // Total bruto (o que o cliente efetivamente paga — já considera cashback e cupom)
   const _grossTotal = displayTotal();
@@ -7181,7 +7181,7 @@ function renderTrackItems(items, client, details) {
       ${subtotal > 0 ? `<div style="display:flex;justify-content:space-between"><span>Subtotal dos itens</span><strong style="color:var(--text)">R$ ${fmt(subtotal)}</strong></div>` : ''}
       ${desconto > 0.009 ? `<div style="display:flex;justify-content:space-between;color:var(--green)"><span>Descontos/Cashback</span><strong>-R$ ${fmt(desconto)}</strong></div>` : ''}
       ${entrega.label === 'Entrega' ? `<div style="display:flex;justify-content:space-between"><span>Taxa de entrega</span><strong style="color:var(--text)">R$ ${fmt(taxa)}</strong></div>` : ''}
-      ${taxaServ > 0.004 ? `<div style="display:flex;justify-content:space-between"><span>Taxa de serviço (Pix)</span><strong style="color:var(--text)">R$ ${fmt(taxaServ)}</strong></div>` : ''}
+      ${taxaServ > 0.004 ? `<div style="display:flex;justify-content:space-between"><span>Taxa de serviço</span><strong style="color:var(--text)">R$ ${fmt(taxaServ)}</strong></div>` : ''}
       <div style="display:flex;justify-content:space-between;font-size:14px;padding-top:4px;border-top:1px solid var(--border)"><span style="font-weight:700;color:var(--text)">Total</span><strong style="color:var(--accent)">R$ ${fmt(totalFinal)}</strong></div>
       <div style="margin-top:6px;line-height:1.45"><strong style="color:var(--text)">${_trackEsc(entrega.label)}:</strong> ${_trackEsc(entrega.detail)}</div>
       ${pag ? `<div><strong style="color:var(--text)">Pagamento:</strong> ${_trackEsc(pag)}</div>` : ''}

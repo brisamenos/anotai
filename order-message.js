@@ -149,7 +149,7 @@ function buildOrderTrackingMessage(options) {
   if (desconto > 0.009) lines.push(`Descontos/Cashback: -R$ ${moneyBR(desconto)}`)
   if (delivery.kind === 'delivery') lines.push(`Taxa de entrega: R$ ${moneyBR(taxa)}`)
   else if (taxa > 0.009) lines.push(`Taxa: R$ ${moneyBR(taxa)}`)
-  if (taxaServ > 0.004) lines.push(`Taxa de serviço (Pix): R$ ${moneyBR(taxaServ)}`)
+  if (taxaServ > 0.004) lines.push(`Taxa de serviço: R$ ${moneyBR(taxaServ)}`)
   lines.push(`Total: R$ ${moneyBR(totalFinal)}`)
   if (pay) lines.push(`Pagamento: ${pay}`)
   if (troco > 0) lines.push(`Troco para: R$ ${moneyBR(troco)}`)
