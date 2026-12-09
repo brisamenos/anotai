@@ -4079,16 +4079,13 @@ let movimentos   = [];
           <button type="button" id="${ID}-x" aria-label="Fechar" title="Fechar" style="position:absolute;top:12px;right:12px;width:34px;height:34px;border-radius:50%;border:0;background:var(--surface2);color:var(--muted);font-size:20px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center">&times;</button>
           <span style="display:inline-block;font-size:12px;font-weight:700;color:var(--accent);background:var(--accent-dim);padding:4px 10px;border-radius:99px;margin-bottom:12px">Novidade na sua cobrança</span>
           <div id="${ID}-t" style="font-size:21px;line-height:1.25;font-weight:800">A partir de agora, sem mensalidade</div>
-          <div style="font-size:13.5px;color:var(--muted);line-height:1.55;margin-top:8px">${cfg.pix_manual
-            ? 'O Pix vai ficar mais vigiado, com novas regras contra golpes, e a tributação está mudando. Ter cada pagamento registrado direto no sistema deixa sua loja organizada e pronta para prestar contas. Para isso, a mensalidade deixa de existir: você paga só sobre o que vende.'
-            : 'O Pix vai ficar mais vigiado, com novas regras contra golpes, e a tributação está mudando. Ter cada pagamento confirmado e registrado direto no sistema protege sua loja de comprovante falso e deixa tudo pronto para prestar contas. Para isso, a mensalidade deixa de existir: você paga só sobre o que vende.'}</div>
+          <div style="font-size:13.5px;color:var(--muted);line-height:1.55;margin-top:8px">O Pix vai ficar mais vigiado, com novas regras contra golpes, e a tributação está mudando. Ter cada pagamento registrado direto no sistema deixa sua loja organizada e pronta para prestar contas. Para isso, a mensalidade deixa de existir: você paga só sobre o que vende.</div>
         </div>
         <div style="padding:14px 22px 2px;display:flex;flex-direction:column;gap:12px">
           ${item(ico.ok, 'Nada de valor fixo todo mês', 'A mensalidade deixa de existir. Sem boleto, sem vencimento, sem bloqueio.')}
           ${cfg.pix_manual
             ? item(ico.pct, pct + ' sobre o Pix', 'Vale para o Pix, manual ou online. Dinheiro e cartão na maquininha continuam sem nenhuma taxa.')
             : item(ico.pct, pct + ' só sobre o Pix online', 'Dinheiro e cartão na maquininha continuam sem nenhuma taxa.')}
-          ${cfg.pix_manual ? '' : item(ico.esc, 'Pix confirmado na hora', 'O pedido só é aceito quando o dinheiro cai. Acaba o risco de comprovante falso.')}
         </div>
         <div style="margin:14px 22px 0;background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:12px 14px;font-size:12.5px;line-height:1.55;color:var(--muted)"><b style="color:var(--text)">Como funciona:</b> ${cfg.pix_manual
           ? `todo dia o sistema soma os Pix do dia anterior e calcula os ${pct}. Você acompanha tudo em Carteira e saques.`
