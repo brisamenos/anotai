@@ -793,8 +793,10 @@ function _pixTaxaBaseDia(db, tenantId, dia, base) {
   if (base === 'pix') {
     // Pix que já tiveram taxa descontada na carteira (Pix geral) não entram:
     // senão seriam cobrados duas vezes
+    // Pix de pedido cancelado também não entra
     const r = db.prepare(`SELECT COALESCE(SUM(valor),0) AS v FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado'
       AND COALESCE(taxa,0) = 0
+      AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.id = pagamentos_pix.order_id AND o.status = 'cancelado')
       AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%' AND created_at >= ? AND created_at < ?`).get(tenantId, ini, fim)
     // Loja por porcentagem: o Pix manual confirmado (pedido aceito) também conta
     let manual = 0
@@ -847,6 +849,29 @@ function _pixTaxaCobrarDias(db, tenantId, cfg, logFn) {
     const [y, m, d] = dia.split('-').map(Number)
     dia = new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10)
   }
+  _pixTaxaAjustarCancelados(db, tenantId, cfg, logFn)
+}
+// Pedido cancelado DEPOIS do fechamento das 4h: a taxa daquele dia já foi
+// lançada. Recalcula os dias fechados dos últimos 15 dias e, se as vendas
+// diminuíram, lança um ajuste que devolve a diferença (um por dia; só reduz).
+function _pixTaxaAjustarCancelados(db, tenantId, cfg, logFn) {
+  try {
+    const desde = new Date(Date.now() - 3 * 3600e3 - 15 * 864e5).toISOString().slice(0, 10)
+    const dias = db.prepare(`SELECT ref_dia, base, pct FROM pix_plat_taxa WHERE tenant_id=? AND tipo='taxa' AND ref_dia >= ?`).all(tenantId, desde)
+    for (const t of dias) {
+      const baseAgora = _pixTaxaBaseDia(db, tenantId, t.ref_dia, cfg.base)
+      const difBase = _r2(Math.min(0, baseAgora - (t.base || 0)))
+      const alvo = _r2(difBase * (t.pct || cfg.pct) / 100)
+      const aj = db.prepare(`SELECT id, valor FROM pix_plat_taxa WHERE tenant_id=? AND tipo='ajuste' AND ref_dia=? AND obs LIKE 'Cancelad%'`).get(tenantId, t.ref_dia)
+      if (aj) {
+        if (Math.abs((aj.valor || 0) - alvo) > 0.004) db.prepare('UPDATE pix_plat_taxa SET valor=?, base=? WHERE id=?').run(alvo, difBase, aj.id)
+      } else if (alvo < -0.004) {
+        db.prepare(`INSERT INTO pix_plat_taxa (tenant_id, tipo, ref_dia, base, pct, valor, obs) VALUES (?, 'ajuste', ?, ?, ?, ?, ?)`)
+          .run(tenantId, t.ref_dia, difBase, t.pct || cfg.pct, alvo, 'Cancelado depois do fechamento')
+        if (typeof logFn === 'function') logFn('💳', `[TAXA] tenant=${tenantId} dia ${t.ref_dia}: pedido(s) cancelado(s) depois do fechamento → ajuste R$${alvo.toFixed(2)}`)
+      }
+    }
+  } catch (e) { if (typeof logFn === 'function') logFn('⚠️', `[TAXA] ajuste de cancelados tenant=${tenantId}: ${e.message}`) }
 }
 // Quadro do dia na Carteira e saques (só loja por porcentagem): Pix online
 // do último dia apurado, a taxa dele e quanto falta repassar ou sobrou de
@@ -881,7 +906,8 @@ function _cobrancaPctResumoDia(db, tenantId, mpProprio, logFn) {
       const d = somaPix(ini, fim)
       const ant = _r2(db.prepare(`SELECT COALESCE(SUM(valor),0) AS v FROM pix_plat_taxa WHERE tenant_id=?
         AND (created_at < ? OR (created_at = ? AND id < ?))`).get(tenantId, ult.created_at, ult.created_at, ult.id)?.v)
-      return { ...out, dia: ult.ref_dia, pix_valor: _r2(ult.base), pix_qtd: d.q || 0, taxa: _r2(ult.valor),
+      const _aj = db.prepare(`SELECT COALESCE(SUM(base),0) AS b, COALESCE(SUM(valor),0) AS v FROM pix_plat_taxa WHERE tenant_id=? AND tipo='ajuste' AND ref_dia=?`).get(tenantId, ult.ref_dia)
+      return { ...out, dia: ult.ref_dia, pix_valor: _r2((ult.base || 0) + (_aj?.b || 0)), pix_qtd: d.q || 0, taxa: _r2((ult.valor || 0) + (_aj?.v || 0)),
         saldo_anterior: ant, abatido: _r2(saldo - ant - ult.valor) }
     }
     // Pix geral: taxa descontada em cada Pix
@@ -8580,8 +8606,8 @@ module.exports = async function handleRoutes(req, res, ctx) {
           _pixTaxaCobrarDias(db, t.id, cfg, log)
           l.modo = mpProprio ? 'proprio' : (_cobrancaPctManual(db, t.id, mpProprio) ? 'manual' : 'proprio')
           l.desde_dia = cfg.desde ? _pixTaxaDiaBR(cfg.desde) : null
-          for (const r of db.prepare(`SELECT ref_dia, base, valor FROM pix_plat_taxa WHERE tenant_id=? AND tipo='taxa' AND ref_dia >= ? AND ref_dia <= ?`).all(t.id, de, ate)) {
-            l.vendas += r.base || 0; l.taxa += r.valor || 0; l.dias_fechados++
+          for (const r of db.prepare(`SELECT tipo, ref_dia, base, valor FROM pix_plat_taxa WHERE tenant_id=? AND tipo IN ('taxa','ajuste') AND ref_dia IS NOT NULL AND ref_dia >= ? AND ref_dia <= ?`).all(t.id, de, ate)) {
+            l.vendas += r.base || 0; l.taxa += r.valor || 0; if (r.tipo === 'taxa') l.dias_fechados++
             addDia(r.ref_dia, 'vendas', r.base || 0); addDia(r.ref_dia, 'taxa', r.valor || 0)
           }
           for (const r of db.prepare(`SELECT date(created_at, '-3 hours') AS dia, -valor AS v FROM pix_plat_taxa WHERE tenant_id=? AND tipo='pix' AND created_at >= ? AND created_at < ?`).all(t.id, ini, fim)) {
