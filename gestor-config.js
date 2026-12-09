@@ -451,7 +451,9 @@ async function carregarCarteira() {
             <div style="flex:none;width:40px;height:40px;border-radius:12px;background:var(--accent-glow, rgba(37,99,235,.12));color:var(--accent);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px">${pctTxt}</div>
             <div style="min-width:0">
               <div style="font-weight:800;font-size:14px">Plano por porcentagem · sem mensalidade</div>
-              <div style="font-size:12.5px;color:var(--muted);line-height:1.55;margin-top:3px">A taxa da plataforma é de <b style="color:var(--text)">${pctTxt} sobre o valor de cada Pix online</b>. Vale apenas para Pix online: pagamentos em dinheiro, cartão na maquininha e outros não têm taxa.${cart.mp_proprio ? '' : ' A taxa já sai descontada de cada Pix: o valor líquido de cada pagamento é o que fica para a loja.'}</div>
+              <div style="font-size:12.5px;color:var(--muted);line-height:1.55;margin-top:3px">${cart.cobranca_pix_manual
+                ? `A taxa da plataforma é de <b style="color:var(--text)">${pctTxt} sobre o valor de cada Pix</b>, manual ou online. Pagamentos em dinheiro, cartão na maquininha e outros não têm taxa. Enquanto o Pix for manual, o valor fica acumulado aqui; quando o Pix online for ligado, o repasse acontece de forma automática.`
+                : `A taxa da plataforma é de <b style="color:var(--text)">${pctTxt} sobre o valor de cada Pix online</b>. Vale apenas para Pix online: pagamentos em dinheiro, cartão na maquininha e outros não têm taxa.${cart.mp_proprio ? '' : ' A taxa já sai descontada de cada Pix: o valor líquido de cada pagamento é o que fica para a loja.'}`}</div>
             </div>
           </div>`;
         taxaInfo.style.display = '';
@@ -673,7 +675,7 @@ function _crtResumoDiaHtml(t) {
       <div style="font-size:20px;font-weight:800;margin-top:2px;white-space:nowrap;color:${cor || 'var(--text)'}">${val}</div></div>`;
   return `<div class="pf-card" style="margin-bottom:14px">
       <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:12px">
-        <div style="font-weight:800;font-size:15px">Pix online</div>
+        <div style="font-weight:800;font-size:15px">${t.manual ? 'Pix' : 'Pix online'}</div>
         <div style="font-size:12.5px;color:var(--muted)">${refTxt}</div>
       </div>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px">

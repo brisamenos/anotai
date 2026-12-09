@@ -643,11 +643,22 @@ const COBRANCA_PCT = 7
 function _cobrancaPct(db, tenantId) {
   try { return Number(db.prepare('SELECT COALESCE(cobranca_pct,0) AS v FROM tenants WHERE id=?').get(tenantId)?.v) === 1 ? COBRANCA_PCT : 0 } catch { return 0 }
 }
-// Loja por porcentagem com Mercado Pago (próprio ou geral) funcionando: o Pix
-// é só online — a chave manual some do cardápio, do robô e do WhatsApp.
+// Loja por porcentagem com Mercado Pago PRÓPRIO: o Pix é só online — a chave
+// manual some do cardápio, do robô e do WhatsApp. Loja que usa Pix manual e
+// ainda não tem conta própria continua no manual (os 7% dos Pix manuais
+// confirmados ficam acumulados até a conta dela ser ligada).
 // A chave continua salva e volta se a cobrança por porcentagem for desligada.
-function _pixSoOnline(db, tenantId, mpConfigurado) {
-  return !!mpConfigurado && _cobrancaPct(db, tenantId) > 0
+function _pixSoOnline(db, tenantId, mpProprio) {
+  return !!mpProprio && _cobrancaPct(db, tenantId) > 0
+}
+function _iaConfigLoja(db, tenantId) {
+  try { const r = db.prepare('SELECT ia_config FROM store_config WHERE tenant_id=?').get(tenantId); return r?.ia_config ? JSON.parse(r.ia_config) : {} } catch { return {} }
+}
+// Loja por porcentagem que usa Pix manual (sem conta própria do Mercado Pago)
+function _cobrancaPctManual(db, tenantId, mpProprio) {
+  if (mpProprio || !_cobrancaPct(db, tenantId)) return false
+  const ia = _iaConfigLoja(db, tenantId)
+  return ia.pix_ativo === false || ia.pix_ativo_antes_pct === false
 }
 // Deixa a cobrança da loja por porcentagem coerente com a conta dela:
 //  - Mercado Pago próprio + conta geral configurada → liga a "Taxa por dia"
@@ -662,7 +673,18 @@ function _cobrancaPctAjustarMp(db, tenantId, MP_TOKEN_ENV) {
   out.mpProprio = _resolveMpForTenant(db, tenantId, MP_TOKEN_ENV).source === 'tenant'
   const cfg = _pixPlatConfig(db, tenantId)
   const percentualLigado = cfg.ligado && cfg.modo === 'percentual'
-  if (out.mpProprio) {
+  // Pix manual sem conta própria: continua no manual (volta para o manual se
+  // a versão anterior tinha ligado o Pix online) e usa a conta do dia
+  out.manual = _cobrancaPctManual(db, tenantId, out.mpProprio)
+  if (out.manual) {
+    const ia = _iaConfigLoja(db, tenantId)
+    if (ia.pix_ativo !== false) {
+      ia.pix_ativo = false
+      db.prepare('INSERT INTO store_config (tenant_id,ia_config) VALUES (?,?) ON CONFLICT(tenant_id) DO UPDATE SET ia_config=excluded.ia_config').run(tenantId, JSON.stringify(ia))
+      out.mudou = true
+    }
+  }
+  if (out.mpProprio || out.manual) {
     if (percentualLigado) { out.taxaPorDia = true; return out }
     if (!_resolveMpForTenant(db, '_global', MP_TOKEN_ENV).mp_token) return out
     db.prepare(`UPDATE tenants SET pix_conta_plataforma=1, pix_plat_meta=0, pix_plat_min=NULL, pix_plat_max=NULL,
@@ -769,9 +791,21 @@ function _pixTaxaDiaBR(utcSql) {
 function _pixTaxaBaseDia(db, tenantId, dia, base) {
   const [ini, fim] = _pixTaxaJanela(dia)
   if (base === 'pix') {
+    // Pix que já tiveram taxa descontada na carteira (Pix geral) não entram:
+    // senão seriam cobrados duas vezes
     const r = db.prepare(`SELECT COALESCE(SUM(valor),0) AS v FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado'
+      AND COALESCE(taxa,0) = 0
       AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%' AND created_at >= ? AND created_at < ?`).get(tenantId, ini, fim)
-    return _r2(r?.v)
+    // Loja por porcentagem: o Pix manual confirmado (pedido aceito) também conta
+    let manual = 0
+    if (_cobrancaPct(db, tenantId)) {
+      try {
+        manual = db.prepare(`SELECT COALESCE(SUM(COALESCE(total,0) + COALESCE(taxa,0)),0) AS v FROM orders WHERE tenant_id=?
+          AND pag='pix_manual' AND status IN ('producao','pronto','saiu','entregue','finalizado')
+          AND created_at >= ? AND created_at < ?`).get(tenantId, ini, fim)?.v || 0
+      } catch {}
+    }
+    return _r2((r?.v || 0) + manual)
   }
   const r = db.prepare(`SELECT COALESCE(SUM(COALESCE(total,0) + COALESCE(taxa,0)),0) AS v FROM orders WHERE tenant_id=?
     AND status IN ('producao','pronto','saiu','entregue','finalizado') AND created_at >= ? AND created_at < ?`).get(tenantId, ini, fim)
@@ -828,9 +862,11 @@ function _cobrancaPctResumoDia(db, tenantId, mpProprio, logFn) {
       AND created_at >= ? AND created_at < ?`).get(tenantId, ini, fim || '9999-12-31')
     const hojeBR = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10)
     const diaMais = (dia, n) => { const [y, m, d] = dia.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10) }
-    if (mpProprio) {
-      const cfg = _pixPlatConfig(db, tenantId)
-      if (!(cfg.ligado && cfg.modo === 'percentual')) return null
+    const _cfgR = _pixPlatConfig(db, tenantId)
+    const _contaDoDia = _cfgR.ligado && _cfgR.modo === 'percentual'
+    if (mpProprio && !_contaDoDia) return null
+    if (_contaDoDia) {
+      const cfg = _cfgR
       _pixTaxaSincronizarPix(db, tenantId, cfg.desde)
       _pixTaxaCobrarDias(db, tenantId, cfg, logFn)
       const saldo = _pixTaxaSaldo(db, tenantId)
@@ -838,7 +874,8 @@ function _cobrancaPctResumoDia(db, tenantId, mpProprio, logFn) {
       // O que ainda não foi apurado (dias depois do último fechado, até agora)
       const desdeDia = ult ? diaMais(ult.ref_dia, 1) : _pixTaxaDiaBR(cfg.desde)
       const ab = somaPix(_pixTaxaJanela(desdeDia)[0])
-      const out = { modo: 'diario', pct, saldo, apuracao_desde: desdeDia, apuracao_valor: _r2(ab.v), apuracao_qtd: ab.q || 0, hoje: hojeBR }
+      const out = { modo: 'diario', pct, saldo, apuracao_desde: desdeDia, apuracao_valor: _r2(ab.v), apuracao_qtd: ab.q || 0, hoje: hojeBR,
+        manual: _cobrancaPctManual(db, tenantId, mpProprio) }
       if (!ult) return { ...out, dia: null }
       const [ini, fim] = _pixTaxaJanela(ult.ref_dia)
       const d = somaPix(ini, fim)
@@ -883,7 +920,8 @@ function _cobrancaPctLigar(db, tid, MP_TOKEN_ENV, _desdeDia, emitFn, logFn) {
   if (!Object.prototype.hasOwnProperty.call(_ia, 'pix_ativo_antes_pct')) {
     _ia.pix_ativo_antes_pct = Object.prototype.hasOwnProperty.call(_ia, 'pix_ativo') ? _ia.pix_ativo : null
   }
-  _ia.pix_ativo = true
+  // Conta própria: Pix só online. Pix manual sem conta própria: continua no manual.
+  if (_resolveMpForTenant(db, tid, MP_TOKEN_ENV).source === 'tenant') _ia.pix_ativo = true
   db.prepare('INSERT INTO store_config (tenant_id,ia_config) VALUES (?,?) ON CONFLICT(tenant_id) DO UPDATE SET ia_config=excluded.ia_config').run(tid, JSON.stringify(_ia))
   // Cardápios já abertos recebem a mudança na hora (some a chave manual)
   try {
@@ -899,7 +937,7 @@ function _pixTaxaRodar(db, logFn, MP_TOKEN_ENV) {
     for (const { id } of db.prepare('SELECT id FROM tenants WHERE COALESCE(cobranca_pct,0)=1').all()) {
       try {
         const r = _cobrancaPctAjustarMp(db, id, MP_TOKEN_ENV)
-        if (r.mudou && typeof logFn === 'function') logFn('💳', `[PCT] tenant=${id}: ${r.taxaPorDia ? 'Mercado Pago próprio → taxa por dia de ' + COBRANCA_PCT + '% ligada' : 'Pix geral → taxa por dia desligada (a taxa sai de cada Pix)'}`)
+        if (r.mudou && typeof logFn === 'function') logFn('💳', `[PCT] tenant=${id}: ${r.manual ? 'Pix manual → taxa por dia de ' + COBRANCA_PCT + '% (acumula até ligar o Mercado Pago da loja)' : r.taxaPorDia ? 'Mercado Pago próprio → taxa por dia de ' + COBRANCA_PCT + '% ligada' : 'Pix geral → taxa por dia desligada (a taxa sai de cada Pix)'}`)
       } catch (e) { if (typeof logFn === 'function') logFn('⚠️', `[PCT] tenant=${id}: ${e.message}`) }
     }
   } catch {}
@@ -7194,7 +7232,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
       const _cfgPixRow = db.prepare('SELECT ia_config FROM store_config WHERE tenant_id=?').get(tid)
       const _iaPixCfg  = _cfgPixRow?.ia_config ? JSON.parse(_cfgPixRow.ia_config) : {}
       const _pixModoDefinido = Object.prototype.hasOwnProperty.call(_iaPixCfg, 'pix_ativo')
-      if (_pixModoDefinido && _iaPixCfg.pix_ativo === false && !_cobrancaPct(db, tid)) {
+      if (_pixModoDefinido && _iaPixCfg.pix_ativo === false && !_pixSoOnline(db, tid, _resolveMpForTenant(db, tid, MP_TOKEN).source === 'tenant')) {
         log('🚫', `PIX online bloqueado tenant=${tid}: modo manual ativo (pix_ativo=false)`)
         send(res, 403, { error: 'PIX online está desativado para esta loja (modo manual ativo). Use a chave PIX manual.' })
         return true
@@ -7524,7 +7562,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
       const cartaoDisponivel   = !!_mpResolv.mp_public_key
       const cartaoOnlineAtivo  = ia.cartao_online_ativo !== false && cartaoDisponivel
       // Loja por porcentagem: Pix só online, sem chave manual em lugar nenhum
-      if (_pixSoOnline(db, tid, mpConfigurado)) {
+      if (_pixSoOnline(db, tid, _mpResolv.source === 'tenant')) {
         send(res, 200, {
           pix_ativo: true, pix_ativo_gestor: true, pix_ativo_definido: true, pix_so_online: true,
           mp_configurado: true,
@@ -7562,7 +7600,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
     try {
       const cfg = db.prepare('SELECT ia_config FROM store_config WHERE tenant_id=?').get(tid)
       const ia  = cfg?.ia_config ? JSON.parse(cfg.ia_config) : {}
-      if (body.pix_ativo === false && _pixSoOnline(db, tid, !!_resolveMpForTenant(db, tid, MP_TOKEN).mp_token)) {
+      if (body.pix_ativo === false && _pixSoOnline(db, tid, _resolveMpForTenant(db, tid, MP_TOKEN).source === 'tenant')) {
         send(res, 400, { error: 'No plano por porcentagem o Pix é sempre online.' }); return true
       }
       if (body.pix_ativo !== undefined)            ia.pix_ativo            = body.pix_ativo !== false
@@ -7855,6 +7893,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
         mp_source:         _mpResolv.source,
         cobranca_pct:      _cobrancaPct(db, tid),
         taxa_dia:          _cobrancaPctResumoDia(db, tid, mpProprio, log),
+        cobranca_pix_manual: _cobrancaPctManual(db, tid, mpProprio),
       })
     } catch (e) { log('❌', '/api/carteira erro:', e.message); send(res, 500, { error: e.message }) }
     return true
@@ -8427,6 +8466,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
   // que viu) e o admin vê o status na lista de clientes e recebe no WhatsApp.
   const AVISO_PCT_TEXTO = 'v2 · A partir de agora, sem mensalidade. Com as novas regras do Pix e as mudanças na tributação, ter os pagamentos confirmados e registrados direto no sistema deixa a sua loja mais organizada e segura. A partir de agora, você paga só quando vender. Nada de valor fixo todo mês; 7% só sobre o Pix online (dinheiro e maquininha sem taxa); Pix confirmado na hora. Todo dia o sistema fecha as vendas em Pix online do dia anterior e o repasse dos 7% acontece de forma automática nos Pix seguintes.'
   // Mesmo WhatsApp do "Falar com suporte" de Meu plano (contato oficial)
+  const AVISO_PCT_TEXTO_MANUAL = 'v2-manual · A partir de agora, sem mensalidade. Com as novas regras do Pix e as mudanças na tributação, ter os pagamentos confirmados e registrados direto no sistema deixa a sua loja mais organizada e segura. A partir de agora, você paga só quando vender. Nada de valor fixo todo mês; 7% sobre o Pix, manual ou online (dinheiro e maquininha sem taxa); Pix online em breve, confirmado na hora. Todo dia o sistema soma os Pix do dia anterior. Enquanto o Pix for manual, os 7% ficam acumulados em Carteira e saques; quando o Pix online for ligado na sua conta do Mercado Pago, o repasse acontece de forma automática nos Pix seguintes.'
   const _avisoPctSuporte = () => '5588981841517'
   if (upath === '/api/gestor/aviso-cobranca' && (req.method === 'GET' || req.method === 'POST')) {
     const tid = String(req.headers['x-tenant-id'] || '')
@@ -8438,13 +8478,19 @@ module.exports = async function handleRoutes(req, res, ctx) {
         FROM tenants WHERE id=?`).get(tid)
       if (!t) { send(res, 404, { error: 'Loja não encontrada' }); return true }
       if (req.method === 'GET') {
-        send(res, 200, { mostrar: t.aviso_pct === 1, suporte: _avisoPctSuporte(), pct: COBRANCA_PCT, loja: t.nome || '' }); return true
+        const _mpPropAv = _resolveMpForTenant(db, tid, MP_TOKEN).source === 'tenant'
+        const _iaAv = _iaConfigLoja(db, tid)
+        const pixManual = !_mpPropAv && (_iaAv.pix_ativo === false || _iaAv.pix_ativo_antes_pct === false)
+        send(res, 200, { mostrar: t.aviso_pct === 1, suporte: _avisoPctSuporte(), pct: COBRANCA_PCT, loja: t.nome || '', pix_manual: pixManual }); return true
       }
       const body = await readBody(req)
       const acao = ['concordo', 'falar', 'nao_ver'].includes(body?.acao) ? body.acao : ''
       if (!acao) { send(res, 400, { error: 'Ação inválida' }); return true }
       if (t.aviso_pct !== 1) { send(res, 200, { ok: true, status: t.aviso_pct_status || null }); return true }
       const nome = String(sess.nome || sess.email || '').slice(0, 80)
+      // Qual texto a loja viu (o servidor decide, igual ao GET)
+      const _iaPost = _iaConfigLoja(db, tid)
+      const _textoManual = _resolveMpForTenant(db, tid, MP_TOKEN).source !== 'tenant' && (_iaPost.pix_ativo === false || _iaPost.pix_ativo_antes_pct === false)
       let status = acao === 'nao_ver' ? 'dispensou' : 'falar', ativado = false
       if (acao === 'concordo') {
         if (t.cobranca_pct === 1) { status = 'concordou'; ativado = true }
@@ -8455,7 +8501,8 @@ module.exports = async function handleRoutes(req, res, ctx) {
       }
       db.prepare(`INSERT INTO cobranca_pct_aceites (tenant_id, acao, user_id, nome, email, ip, user_agent, texto, ativado)
         VALUES (?,?,?,?,?,?,?,?,?)`).run(tid, acao, String(sess.user_id || sess.id || ''), nome, String(sess.email || ''),
-        String((typeof clientIp === 'function' ? clientIp(req) : '') || ''), String(req.headers['user-agent'] || '').slice(0, 250), AVISO_PCT_TEXTO, ativado ? 1 : 0)
+        String((typeof clientIp === 'function' ? clientIp(req) : '') || ''), String(req.headers['user-agent'] || '').slice(0, 250),
+        _textoManual ? AVISO_PCT_TEXTO_MANUAL : AVISO_PCT_TEXTO, ativado ? 1 : 0)
       // Concordou ou "Não ver mais": o aviso não aparece mais. Pediu para falar: continua aparecendo.
       db.prepare(`UPDATE tenants SET aviso_pct=?, aviso_pct_status=?, aviso_pct_em=datetime('now'), aviso_pct_nome=? WHERE id=?`)
         .run(acao === 'falar' ? 1 : 0, status, nome || null, tid)
@@ -11634,5 +11681,5 @@ module.exports = async function handleRoutes(req, res, ctx) {
 // Usado pelo server.js (aviso de Pix manual por WhatsApp): loja por porcentagem
 // com Mercado Pago funcionando não manda chave manual.
 module.exports.pixSoOnlineTenant = (db, tenantId, MP_TOKEN_ENV) => {
-  try { return _pixSoOnline(db, tenantId, !!_resolveMpForTenant(db, tenantId, MP_TOKEN_ENV).mp_token) } catch { return false }
+  try { return _pixSoOnline(db, tenantId, _resolveMpForTenant(db, tenantId, MP_TOKEN_ENV).source === 'tenant') } catch { return false }
 }
