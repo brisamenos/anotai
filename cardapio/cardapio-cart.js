@@ -392,6 +392,12 @@ function getDescontosFidelidade() {
        + (typeof getFidDesconto === 'function' ? getFidDesconto() : 0);
 }
 
+// Taxa de serviço do Pix: o cliente paga um valor fixo a mais quando escolhe
+// Pix (só nas lojas que têm a taxa). Entra no pedido como um item.
+function getTaxaServicoPix() {
+  return (selectedPay === 'pix' && cart.length && _taxaServicoPix > 0) ? _taxaServicoPix : 0;
+}
+
 function grandTotal() {
   // Total "do pedido" = subtotal - desconto - parte do cashback que não foi pra taxa.
   // A taxa é salva separadamente no campo 'taxa' do pedido, nunca misturada aqui.
@@ -404,7 +410,7 @@ function grandTotal() {
   // reflete o que o restaurante efetivamente recebe pelos itens.
   const cbSobraProTotal = Math.max(0, cbDesc - taxa);
   const net = Math.max(0, sub - disc - getDescontosFidelidade() - cbSobraProTotal);
-  return net;
+  return Math.round((net + getTaxaServicoPix()) * 100) / 100;
 }
 
 // Total para exibição ao cliente (subtotal + taxa - desconto - cashback, nunca negativo)
@@ -413,7 +419,7 @@ function displayTotal() {
   const disc  = getDiscount();
   const taxa  = getTaxa();
   const cb    = getCashbackDesconto();
-  return Math.max(0, sub - disc - getDescontosFidelidade() + taxa - cb);
+  return Math.round((Math.max(0, sub - disc - getDescontosFidelidade() + taxa - cb) + getTaxaServicoPix()) * 100) / 100;
 }
 
 function updateCartFloat() {
@@ -837,6 +843,8 @@ function setPay(el) {
   document.querySelectorAll('.pay-opt').forEach(b => b.classList.remove('on'));
   el.classList.add('on');
   selectedPay = el.dataset.pay;
+  // Taxa de serviço do Pix entra/sai do total conforme a forma de pagamento
+  if (_taxaServicoPix > 0) { try { renderTotals(); const _ctf = document.getElementById('cart-total-float'); if (_ctf) _ctf.textContent = fmt(displayTotal()); } catch (e) {} }
   // Se selecionou crédito ou débito → pergunta se paga agora (online) ou na entrega
   if (selectedPay === 'credito' || selectedPay === 'debito') {
     openPagModal(selectedPay);
@@ -924,6 +932,7 @@ function renderTotals() {
     ${stDesc > 0 ? `<div class="total-row total-disc"><span>Cartão fidelidade</span><span>− R$ ${fmt(stDesc)}</span></div>` : ''}
     ${getFidDesconto() > 0 ? `<div class="total-row total-disc"><span>Pontos de fidelidade</span><span>− R$ ${fmt(getFidDesconto())}</span></div>` : ''}
     ${cbDesc > 0 ? `<div class="total-row total-disc"><span>Cashback usado</span><span>− R$ ${fmt(cbDesc)}</span></div>` : ''}
+    ${getTaxaServicoPix() > 0 ? `<div class="total-row"><span>Taxa de serviço (Pix)</span><span>R$ ${fmt(getTaxaServicoPix())}</span></div>` : ''}
     <div class="total-row big"><span>Total</span><span>R$ ${fmt(tot)}</span></div>`;
 }
 

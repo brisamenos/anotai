@@ -1380,6 +1380,9 @@ const MIGRATIONS = [
     `ALTER TABLE pagamentos_pix ADD COLUMN wa_repasse_ok INTEGER DEFAULT 0`,
     `UPDATE pagamentos_pix SET wa_repasse_ok=2 WHERE COALESCE(via_plataforma,0)=1`
   ]},
+  { version:106, description:'taxa de serviço do Pix (R$ 0,99 pago pelo cliente em cada pedido no Pix): acumula por loja e, a partir de R$ 15, o próximo Pix vai para a conta da plataforma', up:[
+    `ALTER TABLE tenants ADD COLUMN taxa_pix_cliente INTEGER DEFAULT 0`
+  ]},
 ]
 
 function runMigrations() {
@@ -3071,7 +3074,7 @@ try {
 agendarResetDiarioPedidos()
 
 const TABLE_COLS = {
-  tenants:      ['id','nome','plano','ativo','slug','segmento','expires_at','updated_at','created_at','valor_mensalidade','valor_mensalidade_expira_em','telefone_cobranca','cobranca_pct','aviso_pct','aviso_pct_status','aviso_pct_em','aviso_pct_nome','voz_ativo','tv_ativo','tv_limite','ia_teste_ate'],
+  tenants:      ['id','nome','plano','ativo','slug','segmento','expires_at','updated_at','created_at','valor_mensalidade','valor_mensalidade_expira_em','telefone_cobranca','cobranca_pct','taxa_pix_cliente','aviso_pct','aviso_pct_status','aviso_pct_em','aviso_pct_nome','voz_ativo','tv_ativo','tv_limite','ia_teste_ate'],
   sys_users:    ['id','tenant_id','nome','email','senha_hash','role','ativo','ultimo_acesso','created_at'],
   store_config: ['id','tenant_id','store_open','caixa_open','delivery_fee_config','fid_config','evo_automacoes','evo_aniv_last','wa_server_url','sidebar_state','evo_instance','store_name','store_descricao','store_logo_url','store_banner_url','store_banners','store_cor','store_cor_texto','store_tema','cats_carrossel','store_tempo_entrega','store_tempo_retirada','store_avaliacao','store_whatsapp','gestor_tema','ia_config','horarios_config','order_num_offset','order_auto_reset_daily','order_auto_reset_last_date','cashback_config','pedido_minimo','pedido_minimo_retirada','store_address','store_lat','store_lng','tipos_entrega','print_config','taxa_servico_pct','stamp_config','pickup_addresses','telegram_backup_config','promo_banner_ativo','promo_banner_titulo','promo_banner_destaque','promo_banner_subtitulo','promo_banner_cta_texto','promo_banner_image_url','promo_banner_selo','promo_banner_categoria','promo_banners','mostrar_indicacao_preparo','permitir_agendamento','tablet_splash_bg_url','promo_automatica','agendamento_config','ofertas_programadas'],
   categories:   ['id','tenant_id','name','label','type','promo','emoji','image_url','sort_order','ativo','garcom_oculto','cardapio_oculto'],
@@ -3765,13 +3768,18 @@ async function handleREST(req, res, table, params, body) {
               if (_aplica) {
                 const _itensMin = Array.isArray(payload.items) ? payload.items
                   : (typeof payload.items === 'string' ? JSON.parse(payload.items) : [])
-                const _soma = _itensMin.reduce((s, i) => s + (parseFloat(i?.price) || 0) * (parseFloat(i?.qty) || 1), 0)
+                const _soma = _itensMin.filter(i => !(i && i.taxa_servico_pix === true)).reduce((s, i) => s + (parseFloat(i?.price) || 0) * (parseFloat(i?.qty) || 1), 0)
                 if (_soma + 0.005 < _minimo) {
                   return send(res, 422, { error: `Pedido mínimo ${_ehRetirada ? 'para retirada' : 'para delivery'}: R$ ${_minimo.toFixed(2).replace('.', ',')}` })
                 }
               }
             }
           } catch(e) { log('⚠️', 'validação de pedido mínimo falhou:', e.message) }
+
+          // Taxa de serviço do Pix (paga pelo cliente): o servidor garante o
+          // item com o valor certo quando o pagamento é Pix e tira quando não é
+          try { if (handleRoutes.taxaPixClienteAplicar) handleRoutes.taxaPixClienteAplicar(db, tenantId, payload) }
+          catch (e) { log('⚠️', 'taxa de serviço do Pix falhou:', e.message) }
         }
 
         const addrRaw = String(payload.addr || '').trim()
@@ -7741,7 +7749,9 @@ async function _vozContinuarPagamento(tenantId, phone, inst, draftIn) {
 async function _vozMontarConfirmacaoFinal(tenantId, phone, inst, draft) {
   const subtotal = draft.itens.reduce((s, i) => s + i.price * i.qty, 0)
   const taxa = parseFloat(draft.taxa) || 0
-  const total = subtotal + taxa
+  // Taxa de serviço do Pix (paga pelo cliente), se a loja tiver
+  const _feePix = draft.forma_pagamento === 'pix' && handleRoutes.taxaPixCliente ? handleRoutes.taxaPixCliente(db, tenantId) : 0
+  const total = Math.round((subtotal + taxa + _feePix) * 100) / 100
   const fmt = v => v.toFixed(2).replace('.', ',')
   const listaItens = draft.itens.map(i => `${i.qty}x ${i.name}${i.obs ? ` (${i.obs})` : ''}`).join('\n')
   const pagLabelMap = { pix: 'PIX', credito: 'Cartão de Crédito (na entrega)', debito: 'Cartão de Débito (na entrega)', dinheiro: 'Dinheiro na entrega' }
@@ -7768,7 +7778,7 @@ async function _vozMontarConfirmacaoFinal(tenantId, phone, inst, draft) {
   })
   await _vozEnviarOpcoes(phone, inst, {
     titulo: 'Confirmar pedido',
-    texto: `🎙️ Confirma seu pedido?\n\n${listaItens}\n\n${linhaEntrega}\nSubtotal: R$${fmt(subtotal)}\n*Total: R$${fmt(total)}*\nPagamento: ${pagLabel}`,
+    texto: `🎙️ Confirma seu pedido?\n\n${listaItens}\n\n${linhaEntrega}\nSubtotal: R$${fmt(subtotal)}${_feePix > 0 ? `\nTaxa de serviço (Pix): R$${fmt(_feePix)}` : ''}\n*Total: R$${fmt(total)}*\nPagamento: ${pagLabel}`,
     buttonText: 'Confirmar',
     rows: opcoes.map(o => ({ id: o.id, title: o.label }))
   })
@@ -7779,8 +7789,8 @@ async function _vozMontarConfirmacaoFinal(tenantId, phone, inst, draft) {
 // validações que já existem lá (bairro bloqueado, delivery pausado, loja
 // fechada, etc.), em vez de duplicar essa lógica aqui.
 async function _vozCriarPedido(tenantId, phone, inst, draft, nomeCliente) {
-  const subtotal = draft.itens.reduce((s, i) => s + i.price * i.qty, 0)
-  const total = subtotal + (parseFloat(draft.taxa) || 0)
+  let subtotal = draft.itens.reduce((s, i) => s + i.price * i.qty, 0)
+  let total = subtotal + (parseFloat(draft.taxa) || 0)
   const fmt = v => v.toFixed(2).replace('.', ',')
   const items = draft.itens.map(i => ({ id: i.id, qty: i.qty, name: i.name, price: i.price, cat: '', cat_key: '', obs: i.obs || '' }))
   const reqId = 'vzc_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10)
@@ -7800,6 +7810,14 @@ async function _vozCriarPedido(tenantId, phone, inst, draft, nomeCliente) {
   else if (querPix) {
     pag = 'dinheiro'
     await sendWA(phone, 'Não consegui gerar PIX pra essa loja no momento — vou registrar seu pedido como pagamento na entrega (dinheiro). Se preferir, fale com a loja.', inst)
+  }
+  // Taxa de serviço do Pix (paga pelo cliente), se a loja tiver: entra como
+  // item do pedido e já vai no valor do Pix
+  const _feePixVoz = (pag === 'pix' || pag === 'pix_manual') && handleRoutes.taxaPixCliente ? handleRoutes.taxaPixCliente(db, tenantId) : 0
+  if (_feePixVoz > 0) {
+    items.push({ id: null, qty: 1, name: 'Taxa de serviço (Pix)', price: _feePixVoz, cat: '', cat_key: '_taxa_servico_pix', obs: '', taxa_servico_pix: true })
+    subtotal = Math.round((subtotal + _feePixVoz) * 100) / 100
+    total = Math.round((total + _feePixVoz) * 100) / 100
   }
 
   const body = {
@@ -7874,7 +7892,7 @@ async function _vozCriarPedido(tenantId, phone, inst, draft, nomeCliente) {
       })
       const pd = await pr.json().catch(() => ({}))
       if (pr.ok && pd?.qr_code) {
-        await sendWA(phone, `✅ Pedido #${numero} confirmado! Segue o PIX pra pagamento — R$${fmt(total)}:`, inst)
+        await sendWA(phone, `✅ Pedido #${numero} confirmado! Segue o PIX pra pagamento — R$${fmt(total)}${_feePixVoz > 0 ? ` (já com R$${fmt(_feePixVoz)} de taxa de serviço do Pix)` : ''}:`, inst)
         await new Promise(res2 => setTimeout(res2, 1000))
         await sendWA(phone, pd.qr_code, inst)
         if (pd.qr_code_base64) await sendWAImage(phone, pd.qr_code_base64, `📱 QR Code PIX — R$${fmt(total)}`, inst)
@@ -7892,7 +7910,7 @@ async function _vozCriarPedido(tenantId, phone, inst, draft, nomeCliente) {
           body: JSON.stringify({ pag: 'pix_manual' })
         })
       } catch (e) {}
-      await _vozEnviarPixManual(phone, inst, numero, total, pixInfo)
+      await _vozEnviarPixManual(phone, inst, numero, total, pixInfo, _feePixVoz)
       return
     }
     await sendWA(phone, `✅ Pedido #${numero} confirmado, mas não consegui gerar o PIX automaticamente. A loja vai te enviar os dados de pagamento em instantes.`, inst)
@@ -7900,14 +7918,14 @@ async function _vozCriarPedido(tenantId, phone, inst, draft, nomeCliente) {
   }
 
   if (pag === 'pix_manual') {
-    await _vozEnviarPixManual(phone, inst, numero, total, pixInfo)
+    await _vozEnviarPixManual(phone, inst, numero, total, pixInfo, _feePixVoz)
   }
 }
 
-async function _vozEnviarPixManual(phone, inst, numero, total, pixInfo) {
+async function _vozEnviarPixManual(phone, inst, numero, total, pixInfo, feePix = 0) {
   const fmt = v => v.toFixed(2).replace('.', ',')
   await sendWA(phone,
-    `✅ Pedido #${numero} confirmado! Pague via PIX:\n\nChave (${pixInfo.tipo || 'aleatória'}): ${pixInfo.chave}\n${pixInfo.banco ? `Banco: ${pixInfo.banco}\n` : ''}Valor: R$${fmt(total)}\n\n📎 Depois de pagar, me envie o comprovante aqui. Seu pedido só entra em preparo depois que a loja confirmar o pagamento — você recebe uma mensagem assim que isso acontecer.`,
+    `✅ Pedido #${numero} confirmado! Pague via PIX:\n\nChave (${pixInfo.tipo || 'aleatória'}): ${pixInfo.chave}\n${pixInfo.banco ? `Banco: ${pixInfo.banco}\n` : ''}Valor: R$${fmt(total)}${feePix > 0 ? ` (já com R$${fmt(feePix)} de taxa de serviço do Pix)` : ''}\n\n📎 Depois de pagar, me envie o comprovante aqui. Seu pedido só entra em preparo depois que a loja confirmar o pagamento — você recebe uma mensagem assim que isso acontecer.`,
     inst)
 }
 

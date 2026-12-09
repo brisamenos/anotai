@@ -643,13 +643,61 @@ const COBRANCA_PCT = 7
 function _cobrancaPct(db, tenantId) {
   try { return Number(db.prepare('SELECT COALESCE(cobranca_pct,0) AS v FROM tenants WHERE id=?').get(tenantId)?.v) === 1 ? COBRANCA_PCT : 0 } catch { return 0 }
 }
+// ── Taxa de serviço do Pix (opção do admin em Editar cliente) ──
+// O CLIENTE FINAL paga R$ 0,99 a mais em cada pedido pago no Pix (cardápio e
+// robô do WhatsApp). A loja continua com a mensalidade. A taxa entra no pedido
+// como um item "Taxa de serviço (Pix)" e acumula por loja:
+//  - Mercado Pago próprio ou Pix manual: conta corrente da "taxa por dia"
+//    (pix_plat_base='servico'). Quando o acumulado chega a R$ 15, o próximo
+//    Pix do cardápio vai para a conta da plataforma e quita (o que passar
+//    vira crédito para as próximas taxas).
+//  - Pix geral (dinheiro já passa pela carteira): os R$ 0,99 saem do próprio
+//    Pix, junto com a taxa normal por pagamento.
+const TAXA_PIX_CLIENTE = 0.99
+const TAXA_PIX_CLIENTE_LIMITE = 15
+const TAXA_PIX_CLIENTE_NOME = 'Taxa de serviço (Pix)'
+function _taxaPixCliente(db, tenantId) {
+  try { return Number(db.prepare('SELECT COALESCE(taxa_pix_cliente,0) AS v FROM tenants WHERE id=?').get(tenantId)?.v) === 1 ? TAXA_PIX_CLIENTE : 0 } catch { return 0 }
+}
+// Loja com cobrança pelo Pix (porcentagem OU taxa de serviço)
+function _cobrancaPix(db, tenantId) {
+  return _cobrancaPct(db, tenantId) > 0 || _taxaPixCliente(db, tenantId) > 0
+}
+// Quanto precisa acumular para começar a cobrar pelo Pix da plataforma
+function _pixTaxaMinimo(cfg) {
+  return cfg && cfg.base === 'servico' ? TAXA_PIX_CLIENTE_LIMITE : 0.01
+}
+// Valor da taxa de serviço que está nos itens de um pedido
+function _taxaPixClienteDoPedido(items) {
+  try {
+    const arr = Array.isArray(items) ? items : JSON.parse(items || '[]')
+    return _r2((arr || []).filter(i => i && i.taxa_servico_pix === true).reduce((s, i) => s + (parseFloat(i.price) || 0) * (parseFloat(i.qty) || 1), 0))
+  } catch { return 0 }
+}
+// Pedido pago no Pix de loja com a taxa de serviço: garante UM item da taxa
+// com o valor certo (o servidor manda, não o navegador). Outra forma de
+// pagamento: tira o item, se veio. Ajusta o total. Devolve os itens.
+function _taxaPixClienteAplicar(db, tenantId, payload) {
+  try {
+    let items = Array.isArray(payload.items) ? payload.items : (typeof payload.items === 'string' ? JSON.parse(payload.items) : [])
+    if (!Array.isArray(items)) return
+    const antes = _taxaPixClienteDoPedido(items)
+    items = items.filter(i => !(i && i.taxa_servico_pix === true))
+    const fee = ['pix', 'pix_manual'].includes(String(payload.pag || '')) ? _taxaPixCliente(db, tenantId) : 0
+    if (fee > 0) items.push({ id: null, qty: 1, name: TAXA_PIX_CLIENTE_NOME, price: fee, obs: '', cat: '', cat_key: '_taxa_servico_pix', taxa_servico_pix: true })
+    if (Math.abs(antes - fee) > 0.004 || antes > 0 || fee > 0) {
+      payload.items = typeof payload.items === 'string' ? JSON.stringify(items) : items
+      payload.total = _r2((parseFloat(payload.total) || 0) - antes + fee)
+    }
+  } catch {}
+}
 // Loja por porcentagem com Mercado Pago PRÓPRIO: o Pix é só online — a chave
 // manual some do cardápio, do robô e do WhatsApp. Loja que usa Pix manual e
 // ainda não tem conta própria continua no manual (os 7% dos Pix manuais
 // confirmados ficam acumulados até a conta dela ser ligada).
 // A chave continua salva e volta se a cobrança por porcentagem for desligada.
 function _pixSoOnline(db, tenantId, mpProprio) {
-  return !!mpProprio && _cobrancaPct(db, tenantId) > 0
+  return !!mpProprio && _cobrancaPix(db, tenantId)
 }
 function _iaConfigLoja(db, tenantId) {
   try { const r = db.prepare('SELECT ia_config FROM store_config WHERE tenant_id=?').get(tenantId); return r?.ia_config ? JSON.parse(r.ia_config) : {} } catch { return {} }
@@ -665,7 +713,7 @@ function _cobrancaPctManualCobrando(db, tenantId, MP_TOKEN_ENV) {
     if (!(cfg.ligado && cfg.modo === 'percentual')) return false
     if (!_resolveMpForTenant(db, '_global', MP_TOKEN_ENV).mp_token) return false
     _pixTaxaSincronizarPix(db, tenantId, cfg.desde)
-    return _pixTaxaSaldo(db, tenantId) > 0.009
+    return _pixTaxaSaldo(db, tenantId) >= _pixTaxaMinimo(cfg) - 0.001
   } catch { return false }
 }
 // A loja usava Pix manual? Manual escolhido no botão (pix_ativo=false), ou
@@ -682,7 +730,7 @@ function _iaEhManual(ia) {
 }
 // Loja por porcentagem que usa Pix manual (sem conta própria do Mercado Pago)
 function _cobrancaPctManual(db, tenantId, mpProprio) {
-  if (mpProprio || !_cobrancaPct(db, tenantId)) return false
+  if (mpProprio || !_cobrancaPix(db, tenantId)) return false
   return _iaEhManual(_iaConfigLoja(db, tenantId))
 }
 // Deixa a cobrança da loja por porcentagem coerente com a conta dela:
@@ -694,7 +742,10 @@ function _cobrancaPctManual(db, tenantId, mpProprio) {
 // do Mercado Pago da loja depois de ligar a porcentagem).
 function _cobrancaPctAjustarMp(db, tenantId, MP_TOKEN_ENV) {
   const out = { mpProprio: false, taxaPorDia: false, mudou: false }
-  if (!_cobrancaPct(db, tenantId)) return out
+  if (!_cobrancaPix(db, tenantId)) return out
+  // Taxa de serviço (cliente paga R$ 0,99) ou porcentagem (7% da loja)
+  const servico = !_cobrancaPct(db, tenantId)
+  const baseQuer = servico ? 'servico' : 'pix'
   out.mpProprio = _resolveMpForTenant(db, tenantId, MP_TOKEN_ENV).source === 'tenant'
   const cfg = _pixPlatConfig(db, tenantId)
   const percentualLigado = cfg.ligado && cfg.modo === 'percentual'
@@ -710,13 +761,23 @@ function _cobrancaPctAjustarMp(db, tenantId, MP_TOKEN_ENV) {
     }
   }
   if (out.mpProprio || out.manual) {
-    if (percentualLigado) { out.taxaPorDia = true; return out }
+    if (percentualLigado) {
+      // Trocou de porcentagem para taxa de serviço (ou o contrário): só muda
+      // o jeito de contar daqui para frente; o saldo continua
+      if (cfg.base !== baseQuer) {
+        db.prepare(`UPDATE tenants SET pix_plat_pct=?, pix_plat_base=?, pix_plat_sobra=? WHERE id=?`)
+          .run(servico ? 100 : COBRANCA_PCT, baseQuer, 15, tenantId)
+        out.mudou = true
+      }
+      out.taxaPorDia = true; return out
+    }
     if (!_resolveMpForTenant(db, '_global', MP_TOKEN_ENV).mp_token) return out
     db.prepare(`UPDATE tenants SET pix_conta_plataforma=1, pix_plat_meta=0, pix_plat_min=NULL, pix_plat_max=NULL,
       pix_plat_desde=datetime('now'), pix_plat_concluido_em=NULL,
       pix_plat_modo='percentual', pix_plat_qtd=1, pix_plat_horarios=NULL, pix_plat_dias=NULL,
       pix_plat_pix_desde=datetime('now'),
-      pix_plat_pct=?, pix_plat_base='pix', pix_plat_sobra=COALESCE(pix_plat_sobra, 15) WHERE id=?`).run(COBRANCA_PCT, tenantId)
+      pix_plat_pct=?, pix_plat_base=?, pix_plat_sobra=CASE WHEN ?='servico' THEN 15 ELSE COALESCE(pix_plat_sobra, 15) END WHERE id=?`)
+      .run(servico ? 100 : COBRANCA_PCT, baseQuer, baseQuer, tenantId)
     out.taxaPorDia = true; out.mudou = true
   } else if (percentualLigado) {
     db.prepare('UPDATE tenants SET pix_conta_plataforma=0 WHERE id=?').run(tenantId)
@@ -748,7 +809,7 @@ function _pixPlatConfig(db, tenantId) {
       const t = db.prepare('SELECT pix_plat_pct AS pct, pix_plat_base AS base, pix_plat_sobra AS sobra FROM tenants WHERE id=?').get(tenantId)
       if (t) {
         const pct = parseFloat(t.pct); if (pct > 0) cfg.pct = pct
-        cfg.base = t.base === 'pix' ? 'pix' : 'todas'
+        cfg.base = t.base === 'pix' || t.base === 'servico' ? t.base : 'todas'
         const sb = parseFloat(t.sobra); if (sb >= 0 && t.sobra !== null) cfg.sobra = sb
       }
     } catch {}
@@ -813,8 +874,20 @@ function _pixTaxaDiaBR(utcSql) {
 }
 // Base de um dia: todas as vendas aceitas (com frete; inclusive as pagas
 // com Pix que foi para a plataforma) ou só os Pix online aprovados
+// Itens "taxa de serviço do Pix" dos pedidos (cardápio e robô) — valor de
+// cada um, por pedido. Usado pela base 'servico'.
+const _SQL_TAXA_PIX_CLIENTE = `(SELECT COALESCE(SUM(COALESCE(json_extract(j.value,'$.price'),0) * COALESCE(json_extract(j.value,'$.qty'),1)),0)
+  FROM json_each(CASE WHEN json_valid(o.items) THEN o.items ELSE '[]' END) j WHERE json_extract(j.value,'$.taxa_servico_pix') = 1)`
 function _pixTaxaBaseDia(db, tenantId, dia, base) {
   const [ini, fim] = _pixTaxaJanela(dia)
+  if (base === 'servico') {
+    // Taxa de serviço: soma dos R$ 0,99 dos pedidos pagos no Pix (online ou
+    // manual) que foram aceitos — inclusive o Pix que foi para a plataforma
+    const r = db.prepare(`SELECT COALESCE(SUM(${_SQL_TAXA_PIX_CLIENTE}),0) AS v FROM orders o WHERE o.tenant_id=?
+      AND o.status IN ('producao','pronto','saiu','entregue','finalizado') AND o.items LIKE '%taxa_servico_pix%'
+      AND o.created_at >= ? AND o.created_at < ?`).get(tenantId, ini, fim)
+    return _r2(r?.v)
+  }
   if (base === 'pix') {
     // Pix que já tiveram taxa descontada na carteira (Pix geral) não entram:
     // senão seriam cobrados duas vezes
@@ -886,6 +959,8 @@ function _pixTaxaAjustarCancelados(db, tenantId, cfg, logFn) {
     const desde = new Date(Date.now() - 3 * 3600e3 - 15 * 864e5).toISOString().slice(0, 10)
     const dias = db.prepare(`SELECT ref_dia, base, pct, created_at FROM pix_plat_taxa WHERE tenant_id=? AND tipo='taxa' AND ref_dia >= ?`).all(tenantId, desde)
     for (const t of dias) {
+      // Dia cobrado no outro jeito (trocou porcentagem ↔ taxa de serviço): não mexe
+      if ((cfg.base === 'servico') !== (Number(t.pct) === 100)) continue
       const baseAgora = _pixTaxaBaseDia(db, tenantId, t.ref_dia, cfg.base)
       // Só devolve pedido que existe, está cancelado e foi cancelado DEPOIS
       // que o dia foi cobrado (cancelado antes já ficou fora da conta).
@@ -896,6 +971,10 @@ function _pixTaxaAjustarCancelados(db, tenantId, cfg, logFn) {
         WHERE h.order_id = o.id AND h.new_status = 'cancelado'), o.updated_at, '') > ?`
       let cancelados = 0
       try {
+        if (cfg.base === 'servico') {
+          cancelados = db.prepare(`SELECT COALESCE(SUM(${_SQL_TAXA_PIX_CLIENTE}),0) AS v FROM orders o WHERE o.tenant_id=?
+            AND o.items LIKE '%taxa_servico_pix%' AND o.created_at >= ? AND o.created_at < ? AND ${canceladoDepois}`).get(tenantId, ini, fim, cobradoEm)?.v || 0
+        } else
         cancelados = (db.prepare(`SELECT COALESCE(SUM(p.valor),0) AS v FROM pagamentos_pix p WHERE p.tenant_id=? AND p.status='aprovado'
             AND COALESCE(p.taxa,0) = 0 AND COALESCE(p.via_plataforma,0) = 0 AND p.created_at >= ? AND p.created_at < ?
             AND EXISTS (SELECT 1 FROM orders o WHERE o.id = p.order_id AND ${canceladoDepois})`).get(tenantId, ini, fim, cobradoEm)?.v || 0)
@@ -968,7 +1047,7 @@ function _cobrancaPctResumoDia(db, tenantId, mpProprio, logFn) {
 function _cobrancaPctLigar(db, tid, MP_TOKEN_ENV, _desdeDia, emitFn, logFn) {
   const _cfgRow = db.prepare('SELECT ia_config FROM store_config WHERE tenant_id=?').get(tid)
   let _ia = {}; try { _ia = _cfgRow?.ia_config ? JSON.parse(_cfgRow.ia_config) : {} } catch { _ia = {} }
-  db.prepare("UPDATE tenants SET cobranca_pct=1, expires_at='2099-12-31', ativo=1, updated_at=datetime('now') WHERE id=?").run(tid)
+  db.prepare("UPDATE tenants SET cobranca_pct=1, taxa_pix_cliente=0, expires_at='2099-12-31', ativo=1, updated_at=datetime('now') WHERE id=?").run(tid)
   db.prepare(`UPDATE faturas SET status='cancelado', cancelado_em=datetime('now'),
       obs=TRIM(COALESCE(obs,'') || ' | cancelada: loja passou para cobrança por porcentagem (sem mensalidade)')
     WHERE tenant_id=? AND status='pendente'`).run(tid)
@@ -998,11 +1077,56 @@ function _cobrancaPctLigar(db, tid, MP_TOKEN_ENV, _desdeDia, emitFn, logFn) {
   } catch {}
   return { taxaPorDia }
 }
+// Liga/desliga a taxa de serviço do Pix de uma loja (Editar cliente). A loja
+// continua com a mensalidade. Ligar desliga a cobrança por porcentagem (as
+// duas não andam juntas). Conta própria do Mercado Pago: Pix só online (o
+// Pix que quita precisa ser gerado pelo sistema). Pix manual: continua no
+// manual e quita pelo QR Code da plataforma quando chega a R$ 15.
+function _taxaPixClienteDefinir(db, tid, ligar, MP_TOKEN_ENV, emitFn, logFn) {
+  const _cfgRow = db.prepare('SELECT ia_config FROM store_config WHERE tenant_id=?').get(tid)
+  let _ia = {}; try { _ia = _cfgRow?.ia_config ? JSON.parse(_cfgRow.ia_config) : {} } catch { _ia = {} }
+  let iaMudou = false
+  let taxaPorDia = false
+  if (ligar) {
+    const eraPct = _cobrancaPct(db, tid) > 0
+    db.prepare("UPDATE tenants SET taxa_pix_cliente=1, cobranca_pct=0, updated_at=datetime('now') WHERE id=?").run(tid)
+    // Saiu da porcentagem: a mensalidade volta (vencimento em 30 dias)
+    if (eraPct) {
+      const exp = new Date(Date.now() - 3 * 3600e3 + 30 * 864e5).toISOString().slice(0, 10)
+      db.prepare("UPDATE tenants SET expires_at=? WHERE id=? AND expires_at >= '2099-01-01'").run(exp, tid)
+    }
+    if (!Object.prototype.hasOwnProperty.call(_ia, 'pix_ativo_antes_pct')) {
+      _ia.pix_ativo_antes_pct = Object.prototype.hasOwnProperty.call(_ia, 'pix_ativo') ? _ia.pix_ativo : null
+      iaMudou = true
+    }
+    if (_resolveMpForTenant(db, tid, MP_TOKEN_ENV).source === 'tenant' && _ia.pix_ativo !== true) { _ia.pix_ativo = true; iaMudou = true }
+    if (iaMudou) db.prepare('INSERT INTO store_config (tenant_id,ia_config) VALUES (?,?) ON CONFLICT(tenant_id) DO UPDATE SET ia_config=excluded.ia_config').run(tid, JSON.stringify(_ia))
+    taxaPorDia = _cobrancaPctAjustarMp(db, tid, MP_TOKEN_ENV).taxaPorDia
+  } else {
+    db.prepare("UPDATE tenants SET taxa_pix_cliente=0, updated_at=datetime('now') WHERE id=?").run(tid)
+    if (!_cobrancaPct(db, tid)) {
+      const cfg = _pixPlatConfig(db, tid)
+      if (cfg.ligado && cfg.modo === 'percentual') db.prepare('UPDATE tenants SET pix_conta_plataforma=0 WHERE id=?').run(tid)
+      if (Object.prototype.hasOwnProperty.call(_ia, 'pix_ativo_antes_pct')) {
+        if (_ia.pix_ativo_antes_pct === null || _ia.pix_ativo_antes_pct === undefined) delete _ia.pix_ativo
+        else _ia.pix_ativo = _ia.pix_ativo_antes_pct
+        delete _ia.pix_ativo_antes_pct
+        db.prepare('INSERT INTO store_config (tenant_id,ia_config) VALUES (?,?) ON CONFLICT(tenant_id) DO UPDATE SET ia_config=excluded.ia_config').run(tid, JSON.stringify(_ia))
+      }
+    }
+  }
+  // Cardápios já abertos recebem a mudança na hora (aparece/some a taxa)
+  try {
+    const _rowPix = db.prepare('SELECT * FROM store_config WHERE tenant_id=?').get(tid)
+    if (typeof emitFn === 'function' && _rowPix) emitFn(tid, 'store_config', _rowPix, 'UPDATE')
+  } catch {}
+  return { taxaPorDia }
+}
 // Roda para todas as lojas com "taxa por dia" ligada (a cada 5 min)
 function _pixTaxaRodar(db, logFn, MP_TOKEN_ENV) {
   // Lojas por porcentagem: confere se a cobrança bate com a conta atual
   try {
-    for (const { id } of db.prepare('SELECT id FROM tenants WHERE COALESCE(cobranca_pct,0)=1').all()) {
+    for (const { id } of db.prepare('SELECT id FROM tenants WHERE COALESCE(cobranca_pct,0)=1 OR COALESCE(taxa_pix_cliente,0)=1').all()) {
       try {
         const r = _cobrancaPctAjustarMp(db, id, MP_TOKEN_ENV)
         if (r.mudou && typeof logFn === 'function') logFn('💳', `[PCT] tenant=${id}: ${r.manual ? 'Pix manual → taxa por dia de ' + COBRANCA_PCT + '% (acumula até ligar o Mercado Pago da loja)' : r.taxaPorDia ? 'Mercado Pago próprio → taxa por dia de ' + COBRANCA_PCT + '% ligada' : 'Pix geral → taxa por dia desligada (a taxa sai de cada Pix)'}`)
@@ -1070,7 +1194,8 @@ function _pixPlatPodeUsar(db, tenantId, cfg, valor) {
     if (soma.qtd_pendente >= 1 || _pixPlatReservado(tenantId) > 0) return false
     _pixTaxaSincronizarPix(db, tenantId, cfg.desde)
     const falta = _pixTaxaSaldo(db, tenantId)
-    if (falta < 0.01) return false
+    // Taxa de serviço: só cobra quando o acumulado chega a R$ 15
+    if (falta < _pixTaxaMinimo(cfg) - 0.001) return false
     return v > 0 && v <= falta + cfg.sobra + 0.001
   }
   if (cfg.min > 0 && v + 0.001 < cfg.min) return false
@@ -4011,15 +4136,18 @@ module.exports = async function handleRoutes(req, res, ctx) {
     const taxa = _chatDeliveryFee(tid, deliveryType, addr, draft)
     if (taxa === null) throw new Error('Delivery pausado pela loja')
     const subtotal = items.reduce((s,i)=>s+(parseFloat(i.price||0)*(parseInt(i.qty||1)||1)),0)
-    const total = subtotal + (parseFloat(taxa || 0) || 0)
+    let total = subtotal + (parseFloat(taxa || 0) || 0)
     const pag = draft.pag || 'dinheiro'
+    // Taxa de serviço do Pix (paga pelo cliente), se a loja tiver
+    const _feePix = ['pix', 'pix_manual'].includes(pag) ? _taxaPixCliente(db, tid) : 0
+    if (_feePix > 0) { items.push({ id: null, qty: 1, name: TAXA_PIX_CLIENTE_NOME, price: _feePix, obs: '', taxa_servico_pix: true }); total = _r2(total + _feePix) }
     const time = new Date().toLocaleTimeString('pt-BR', { hour:'2-digit', minute:'2-digit' })
     const reqId = `chat:${thread.id}:${Date.now()}`
     const insert = db.prepare(`INSERT INTO orders
       (tenant_id, client, phone, addr, items, total, taxa, pag, pag_momento, status, time, client_request_id, wa_track)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,0)`)
     const info = insert.run(tid, draft.client || thread.client || 'Cliente', _chatDigits(draft.phone || thread.phone), addr,
-      JSON.stringify(items.map(i => ({ id: i.id || null, qty: i.qty || 1, name: i.name, price: i.price || 0, obs: i.obs || '' }))),
+      JSON.stringify(items.map(i => ({ id: i.id || null, qty: i.qty || 1, name: i.name, price: i.price || 0, obs: i.obs || '', ...(i.taxa_servico_pix ? { taxa_servico_pix: true, cat_key: '_taxa_servico_pix' } : {}) }))),
       total, taxa || 0, pag, 'entrega', 'analise', time, reqId)
     const orderId = info.lastInsertRowid
     try {
@@ -7374,6 +7502,15 @@ module.exports = async function handleRoutes(req, res, ctx) {
     if (_mpCfg.source !== 'tenant' && !_mpCfg.via_plataforma) {
       const _pct = _cobrancaPct(db, tid)
       if (_pct) taxa = Math.round(_valorMp * _pct) / 100
+      // Taxa de serviço do Pix (paga pelo cliente): na carteira, os R$ 0,99
+      // do pedido ficam com a plataforma junto com a taxa do pagamento
+      else if (order_id && _taxaPixCliente(db, tid)) {
+        try {
+          const _itTx = db.prepare('SELECT items FROM orders WHERE id=? AND tenant_id=?').get(order_id, tid)?.items
+          const _fee = _taxaPixClienteDoPedido(_itTx)
+          if (_fee > 0) taxa = _r2(taxa + _fee)
+        } catch {}
+      }
     }
     // extRef único — usa tenant_id completo + order_id (ou timestamp se não tiver pedido)
     const extRef = `ef-${tid}-${order_id || Date.now()}`
@@ -7646,6 +7783,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
                     (gIa.taxa_pix !== undefined ? parseFloat(gIa.taxa_pix) : parseFloat(process.env.TAXA_PIX || '1.00')),
           pix_key_manual: '', pix_key_manual_tipo: '', pix_key_manual_banco: '',
           pag_online_ativo: pagOnlineAtivo, cartao_disponivel: cartaoDisponivel, cartao_online_ativo: cartaoOnlineAtivo,
+          taxa_servico_pix: _taxaPixCliente(db, tid),
         })
         return true
       }
@@ -7667,6 +7805,8 @@ module.exports = async function handleRoutes(req, res, ctx) {
         pag_online_ativo:     pagOnlineAtivo,
         cartao_disponivel:    cartaoDisponivel,
         cartao_online_ativo:  cartaoOnlineAtivo,
+        // Taxa de serviço do Pix paga pelo cliente (0 = loja sem a taxa)
+        taxa_servico_pix:     _taxaPixCliente(db, tid),
       })
     } catch (e) { log('❌', '/api/pix/config erro:', e.message); send(res, 500, { error: e.message }) }
     return true
@@ -7681,7 +7821,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
       const cfg = db.prepare('SELECT ia_config FROM store_config WHERE tenant_id=?').get(tid)
       const ia  = cfg?.ia_config ? JSON.parse(cfg.ia_config) : {}
       if (body.pix_ativo === false && _pixSoOnline(db, tid, _resolveMpForTenant(db, tid, MP_TOKEN).source === 'tenant')) {
-        send(res, 400, { error: 'No plano por porcentagem o Pix é sempre online.' }); return true
+        send(res, 400, { error: 'Nesta loja o Pix é sempre online.' }); return true
       }
       if (body.pix_ativo !== undefined)            ia.pix_ativo            = body.pix_ativo !== false
       if (body.pix_key_manual !== undefined)        ia.pix_key_manual       = body.pix_key_manual || ''
@@ -7974,6 +8114,14 @@ module.exports = async function handleRoutes(req, res, ctx) {
         cobranca_pct:      _cobrancaPct(db, tid),
         taxa_dia:          _cobrancaPctResumoDia(db, tid, mpProprio, log),
         cobranca_pix_manual: _cobrancaPctManual(db, tid, mpProprio),
+        // Taxa de serviço do Pix (paga pelo cliente): valor e quanto acumulou
+        taxa_servico_pix:  (() => {
+          const v = _taxaPixCliente(db, tid); if (!v) return null
+          const cfg = _pixPlatConfig(db, tid)
+          const conta = cfg.ligado && cfg.modo === 'percentual' && cfg.base === 'servico'
+          if (conta) { _pixTaxaSincronizarPix(db, tid, cfg.desde); _pixTaxaCobrarDias(db, tid, cfg, log) }
+          return { valor: v, limite: TAXA_PIX_CLIENTE_LIMITE, acumula: conta, saldo: conta ? _pixTaxaSaldo(db, tid) : 0 }
+        })(),
       })
     } catch (e) { log('❌', '/api/carteira erro:', e.message); send(res, 500, { error: e.message }) }
     return true
@@ -8539,6 +8687,47 @@ module.exports = async function handleRoutes(req, res, ctx) {
     return true
   }
 
+  // ── Taxa de serviço do Pix (cliente paga R$ 0,99 por pedido no Pix) ──
+  if (req.method === 'GET' && upath === '/api/admin/taxa-pix-cliente') {
+    const adm = validarSessaoAdmin(req)
+    if (!adm) { send(res, 401, { error: 'Não autorizado' }); return true }
+    const tid = String(params.get('tenant_id') || '')
+    if (!tid) { send(res, 400, { error: 'tenant_id obrigatório' }); return true }
+    try {
+      const mpProprio = _resolveMpForTenant(db, tid, MP_TOKEN).source === 'tenant'
+      const cfg = _pixPlatConfig(db, tid)
+      const contaDia = cfg.ligado && cfg.modo === 'percentual' && cfg.base === 'servico'
+      if (contaDia) { _pixTaxaSincronizarPix(db, tid, cfg.desde); _pixTaxaCobrarDias(db, tid, cfg, log) }
+      send(res, 200, { ok: true, ativo: _taxaPixCliente(db, tid) > 0, valor: TAXA_PIX_CLIENTE, limite: TAXA_PIX_CLIENTE_LIMITE,
+        mp_proprio: mpProprio, modo: contaDia ? (mpProprio ? 'proprio' : 'manual') : (_taxaPixCliente(db, tid) ? 'geral' : null),
+        saldo: contaDia ? _pixTaxaSaldo(db, tid) : 0 })
+    } catch (e) { send(res, 500, { error: e.message }) }
+    return true
+  }
+  if (req.method === 'POST' && upath === '/api/admin/taxa-pix-cliente') {
+    const adm = validarSessaoAdmin(req)
+    if (!adm) { send(res, 401, { error: 'Não autorizado' }); return true }
+    const body = await readBody(req)
+    const tid = String(body?.tenant_id || '')
+    const ligar = body?.ativo === true
+    if (!tid) { send(res, 400, { error: 'tenant_id obrigatório' }); return true }
+    try {
+      const t = db.prepare('SELECT id, nome, slug FROM tenants WHERE id=?').get(tid)
+      if (!t) { send(res, 404, { error: 'Loja não encontrada' }); return true }
+      const mpProprio = _resolveMpForTenant(db, tid, MP_TOKEN).source === 'tenant'
+      const { taxaPorDia } = _taxaPixClienteDefinir(db, tid, ligar, MP_TOKEN, emit, log)
+      marcarDirty()
+      _registrarAudit(adm, { acao: ligar ? 'taxa_pix_cliente_ligar' : 'taxa_pix_cliente_desligar', alvo_tipo: 'tenant', alvo_id: tid, alvo_nome: t.nome || t.slug || tid,
+        detalhes: { valor: TAXA_PIX_CLIENTE, limite: TAXA_PIX_CLIENTE_LIMITE, mp_proprio: mpProprio, conta_do_dia: taxaPorDia } }, req.headers)
+      log('💳', `[ADMIN] ${t.nome || tid}: taxa de serviço do Pix ${ligar ? `LIGADA (cliente paga R$${TAXA_PIX_CLIENTE.toFixed(2)} por pedido no Pix${taxaPorDia ? `, acumula e quita a partir de R$${TAXA_PIX_CLIENTE_LIMITE}` : mpProprio ? ', MP próprio mas conta geral não configurada' : ', Pix geral → sai de cada Pix na carteira'})` : 'desligada'}`)
+      const r = db.prepare('SELECT expires_at, COALESCE(cobranca_pct,0) AS cobranca_pct FROM tenants WHERE id=?').get(tid)
+      send(res, 200, { ok: true, tenant_id: tid, ativo: ligar, valor: TAXA_PIX_CLIENTE, limite: TAXA_PIX_CLIENTE_LIMITE, mp_proprio: mpProprio,
+        conta_do_dia: taxaPorDia, expires_at: r.expires_at, cobranca_pct: r.cobranca_pct,
+        aviso: ligar && mpProprio && !taxaPorDia ? 'A conta geral do Mercado Pago não está configurada, então a taxa de serviço desta loja (Mercado Pago próprio) ainda não é cobrada.' : undefined })
+    } catch (e) { log('❌', '/api/admin/taxa-pix-cliente erro:', e.message); send(res, 500, { error: e.message }) }
+    return true
+  }
+
   // ── Aviso da nova cobrança (7% do Pix online) no gestor ──
   // O admin marca "Mostrar aviso da nova cobrança" em Editar cliente. Quando o
   // dono abre o gestor, aparece a janela com "Concordo" e "Falar com o
@@ -8700,23 +8889,27 @@ module.exports = async function handleRoutes(req, res, ctx) {
       const ini = _pixTaxaJanela(de)[0], fim = _pixTaxaJanela(ate)[1]
       const diasMap = new Map()
       const addDia = (dia, k, v) => { if (!dia) return; const d = diasMap.get(dia) || { dia, vendas: 0, taxa: 0, repassado: 0 }; d[k] += v; diasMap.set(dia, d) }
-      const tenants = db.prepare("SELECT id, nome, slug, COALESCE(cobranca_pct,0) AS pct FROM tenants WHERE slug NOT IN ('_admin','_global') ORDER BY nome").all()
+      const tenants = db.prepare("SELECT id, nome, slug, COALESCE(cobranca_pct,0) AS pct, COALESCE(taxa_pix_cliente,0) AS tx FROM tenants WHERE slug NOT IN ('_admin','_global') ORDER BY nome").all()
       const lojas = []
       for (const t of tenants) {
         const cfg = _pixPlatConfig(db, t.id)
         const diario = cfg.ligado && cfg.modo === 'percentual'
-        if (!t.pct && !diario) continue
+        if (!t.pct && !t.tx && !diario) continue
         const mpProprio = _resolveMpForTenant(db, t.id, MP_TOKEN).source === 'tenant'
-        const l = { id: t.id, nome: t.nome || t.slug || t.id, slug: t.slug, cobranca_pct: t.pct === 1, vendas: 0, taxa: 0, repassado: 0, saldo: 0,
+        const l = { id: t.id, nome: t.nome || t.slug || t.id, slug: t.slug, cobranca_pct: t.pct === 1,
+          tipo: (diario ? cfg.base === 'servico' : t.tx === 1) ? 'servico' : 'pct', vendas: 0, taxa: 0, repassado: 0, saldo: 0,
           desde_dia: null, ultimo_repasse: null, hoje_vendas: 0, hoje_taxa: 0, dias_fechados: 0 }
         if (diario) {
           _pixTaxaSincronizarPix(db, t.id, cfg.desde)
           _pixTaxaCobrarDias(db, t.id, cfg, log)
           l.modo = mpProprio ? 'proprio' : (_cobrancaPctManual(db, t.id, mpProprio) ? 'manual' : 'proprio')
           l.desde_dia = cfg.desde ? _pixTaxaDiaBR(cfg.desde) : null
-          for (const r of db.prepare(`SELECT tipo, ref_dia, base, valor FROM pix_plat_taxa WHERE tenant_id=? AND tipo IN ('taxa','ajuste') AND ref_dia IS NOT NULL AND ref_dia >= ? AND ref_dia <= ?`).all(t.id, de, ate)) {
-            l.vendas += r.base || 0; l.taxa += r.valor || 0; if (r.tipo === 'taxa') l.dias_fechados++
-            addDia(r.ref_dia, 'vendas', r.base || 0); addDia(r.ref_dia, 'taxa', r.valor || 0)
+          for (const r of db.prepare(`SELECT tipo, ref_dia, base, pct, valor FROM pix_plat_taxa WHERE tenant_id=? AND tipo IN ('taxa','ajuste') AND ref_dia IS NOT NULL AND ref_dia >= ? AND ref_dia <= ?`).all(t.id, de, ate)) {
+            l.taxa += r.valor || 0; if (r.tipo === 'taxa') l.dias_fechados++
+            addDia(r.ref_dia, 'taxa', r.valor || 0)
+            // Taxa de serviço: a "base" é a soma das taxas (R$ 0,99 cada), não vendas
+            if (Number(r.pct) === 100) l.pedidos = (l.pedidos || 0) + Math.round((r.base || 0) / TAXA_PIX_CLIENTE)
+            else { l.vendas += r.base || 0; addDia(r.ref_dia, 'vendas', r.base || 0) }
           }
           for (const r of db.prepare(`SELECT date(created_at, '-3 hours') AS dia, -valor AS v FROM pix_plat_taxa WHERE tenant_id=? AND tipo='pix' AND created_at >= ? AND created_at < ?`).all(t.id, ini, fim)) {
             l.repassado += r.v || 0; addDia(r.dia, 'repassado', r.v || 0)
@@ -8726,6 +8919,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
           // Hoje ainda não foi fechado: prévia
           l.hoje_vendas = _pixTaxaBaseDia(db, t.id, hojeBR, cfg.base)
           l.hoje_taxa = _r2(l.hoje_vendas * (cfg.pct || COBRANCA_PCT) / 100)
+          if (cfg.base === 'servico') { l.hoje_pedidos = Math.round(l.hoje_vendas / TAXA_PIX_CLIENTE); l.hoje_vendas = 0 }
         } else if (!mpProprio && _resolveMpForTenant(db, t.id, MP_TOKEN).mp_token) {
           // Pix geral: a taxa de cada Pix já fica com a plataforma
           l.modo = 'geral'
@@ -11905,3 +12099,7 @@ module.exports.pixSoOnlineTenant = (db, tenantId, MP_TOKEN_ENV) => {
 module.exports.cobrancaPctManualTenant = (db, tenantId, MP_TOKEN_ENV) => {
   try { return _cobrancaPctManual(db, tenantId, _resolveMpForTenant(db, tenantId, MP_TOKEN_ENV).source === 'tenant') } catch { return false }
 }
+// Usado pelo server.js (criação de pedido do cardápio e do robô do WhatsApp):
+// põe/tira o item "Taxa de serviço (Pix)" conforme a forma de pagamento.
+module.exports.taxaPixClienteAplicar = (db, tenantId, payload) => _taxaPixClienteAplicar(db, tenantId, payload)
+module.exports.taxaPixCliente = (db, tenantId) => _taxaPixCliente(db, tenantId)

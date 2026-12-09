@@ -2903,7 +2903,7 @@ body.theme-light ::-webkit-scrollbar-thumb{background:#cbd5e1}
     </div>
     <div class="mrow2" style="margin-top:12px;display:none" id="cli-pct-row">
       <div class="mrow" style="margin:0;display:flex;align-items:center;gap:8px">
-        <input type="checkbox" id="cli-cobranca-pct" style="width:16px;height:16px;margin:0" onchange="_cliPctMudou()">
+        <input type="checkbox" id="cli-cobranca-pct" style="width:16px;height:16px;margin:0" onchange="if(this.checked){const t=document.getElementById('cli-taxa-pix-cliente');if(t)t.checked=false;}_cliPctMudou()">
         <label class="mlabel" for="cli-cobranca-pct" style="margin:0;cursor:pointer">Cobrança por porcentagem (sem mensalidade) <span style="color:var(--muted);font-weight:400">· 7% do Pix online</span></label>
       </div>
       <div id="cli-pct-desde-wrap" style="display:none;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 0 6px">
@@ -2918,6 +2918,12 @@ body.theme-light ::-webkit-scrollbar-thumb{background:#cbd5e1}
         <button type="button" class="btn bg2 bsm" id="cli-aviso-pct-wa" style="margin-left:auto" onclick="abrirAvisoPctWa(document.getElementById('cli-id').value)">Enviar no WhatsApp</button>
       </div>
       <span style="grid-column:1/-1;font-size:11.5px;color:var(--muted)">A loja não paga mensalidade: não recebe fatura, aviso de vencimento nem bloqueio. Paga 7% do valor de cada Pix online, descontado de cada Pix na carteira (Pix geral) ou cobrado por dia nos Pix dela (Mercado Pago próprio). Dinheiro e cartão na maquininha não têm taxa. Com conta própria do Mercado Pago, o Pix da loja é só online: a chave Pix manual some do cardápio e do WhatsApp (e volta se desligar). Loja que usa Pix manual e não tem conta própria continua no manual: os 7% dos Pix manuais confirmados são cobrados no dia seguinte pelo seu QR Code (Pix geral), nos próximos pedidos, até quitar; depois o cardápio volta para a chave manual.</span>
+      <div style="grid-column:1/-1;display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0 2px;padding-top:10px;border-top:1px solid var(--border)">
+        <input type="checkbox" id="cli-taxa-pix-cliente" style="width:16px;height:16px;margin:0;flex:none" onchange="if(this.checked){const p=document.getElementById('cli-cobranca-pct');if(p&&p.checked){p.checked=false;_cliPctMudou();}}">
+        <label class="mlabel" for="cli-taxa-pix-cliente" style="margin:0;cursor:pointer">Taxa de serviço no Pix <span style="color:var(--muted);font-weight:400;text-transform:none;letter-spacing:0">· o cliente paga R$ 0,99 a mais em cada pedido no Pix</span></label>
+        <span id="cli-taxa-pix-info" style="font-size:11.5px;color:var(--muted)"></span>
+      </div>
+      <span style="grid-column:1/-1;font-size:11.5px;color:var(--muted)">A loja continua com a mensalidade. No cardápio e no robô do WhatsApp, quem escolhe Pix vê a linha "Taxa de serviço (Pix) R$ 0,99" no total. Os R$ 0,99 ficam acumulados para você: quando chegam a R$ 15, o próximo Pix do cardápio de até R$ 15 a mais que o acumulado cai no seu Pix geral e quita (o que passar vira crédito para as próximas taxas). Loja no Pix geral: os R$ 0,99 já saem de cada Pix na carteira. Não liga junto com a cobrança por porcentagem.</span>
     </div>
     <div class="mrow2" style="margin-top:12px" id="cli-voz-row">
       <div class="mrow" style="margin:0;display:flex;align-items:center;gap:8px">
@@ -4565,7 +4571,7 @@ function renderClientes() {
       </td>
       <td><span class="badge ${planoBadge[c.plano]||'bg-gray'}">${planoLabel[c.plano]||c.plano}</span>${(window.SITEUI && SITEUI.emTeste.has(c.id)) ? ' <span class="badge bg-orange">Teste grátis</span>' : ''}${(c.valor_mensalidade !== null && c.valor_mensalidade !== undefined) ? `<div style="font-size:11px;color:var(--success);font-weight:700;margin-top:3px">R$ ${parseFloat(c.valor_mensalidade).toFixed(2)}/mês${c.valor_mensalidade_expira_em ? ` <span style="color:var(--warning,#b45309);font-weight:600">(até ${adminFormatDate(c.valor_mensalidade_expira_em)})</span>` : ''}</div>` : ''}</td>
       <td><span class="badge ${(c.segmento||'restaurante')==='acougue'?'bg-orange':'bg-blue'}">${(c.segmento||'restaurante')==='acougue'?'Açougue':'Restaurante'}</span></td>
-      <td style="font-size:12.5px;color:${Number(c.cobranca_pct) === 1 ? 'var(--text-2)' : (expOk?(expSoon?'var(--orange)':'var(--text-2)'):'var(--danger)')}">${Number(c.cobranca_pct) === 1 ? '<span class="badge bg-blue" title="Sem mensalidade: paga 7% do valor de cada Pix online">7% do Pix</span>' : `${c.expires_at ? adminFormatDate(c.expires_at) : '—'}${expSoon?' <span class="badge bg-orange" style="margin-left:4px">vence logo</span>':''}`}${_avisoPctBadge(c) ? '<div style="margin-top:4px">' + _avisoPctBadge(c) + '</div>' : ''}</td>
+      <td style="font-size:12.5px;color:${Number(c.cobranca_pct) === 1 ? 'var(--text-2)' : (expOk?(expSoon?'var(--orange)':'var(--text-2)'):'var(--danger)')}">${Number(c.cobranca_pct) === 1 ? '<span class="badge bg-blue" title="Sem mensalidade: paga 7% do valor de cada Pix online">7% do Pix</span>' : `${c.expires_at ? adminFormatDate(c.expires_at) : '—'}${expSoon?' <span class="badge bg-orange" style="margin-left:4px">vence logo</span>':''}`}${Number(c.taxa_pix_cliente) === 1 ? '<div style="margin-top:4px"><span class="badge bg-blue" title="O cliente paga R$ 0,99 em cada pedido no Pix">Taxa Pix 0,99</span></div>' : ''}${_avisoPctBadge(c) ? '<div style="margin-top:4px">' + _avisoPctBadge(c) + '</div>' : ''}</td>
       <td><span class="badge ${c.ativo?'bg-green':'bg-red'}">● ${c.ativo?'Ativo':'Inativo'}</span></td>
       <td>
         <div class="client-actions">
@@ -4599,6 +4605,9 @@ async function _abrirModalClienteAsync(id) {
   document.getElementById('cli-voz-ativo').checked = false;
   document.getElementById('cli-cobranca-pct').checked = false;
   document.getElementById('cli-cobranca-pct').dataset.orig = '0';
+  document.getElementById('cli-taxa-pix-cliente').checked = false;
+  document.getElementById('cli-taxa-pix-cliente').dataset.orig = '0';
+  document.getElementById('cli-taxa-pix-info').textContent = '';
   document.getElementById('cli-aviso-pct').checked = false;
   document.getElementById('cli-aviso-pct').dataset.orig = '0';
   document.getElementById('cli-aviso-pct-status').innerHTML = '';
@@ -4635,6 +4644,9 @@ async function _abrirModalClienteAsync(id) {
       document.getElementById('cli-voz-ativo').checked = !!c.voz_ativo;
       document.getElementById('cli-cobranca-pct').checked = Number(c.cobranca_pct) === 1;
       document.getElementById('cli-cobranca-pct').dataset.orig = Number(c.cobranca_pct) === 1 ? '1' : '0';
+      document.getElementById('cli-taxa-pix-cliente').checked = Number(c.taxa_pix_cliente) === 1;
+      document.getElementById('cli-taxa-pix-cliente').dataset.orig = Number(c.taxa_pix_cliente) === 1 ? '1' : '0';
+      if (Number(c.taxa_pix_cliente) === 1) _cliTaxaPixInfo(id);
       document.getElementById('cli-aviso-pct').checked = Number(c.aviso_pct) === 1;
       document.getElementById('cli-aviso-pct').dataset.orig = Number(c.aviso_pct) === 1 ? '1' : '0';
       document.getElementById('cli-aviso-pct-status').innerHTML = _avisoPctBadge(c, true);
@@ -4706,6 +4718,19 @@ async function _cliPctCarregarDesde(id) {
     }
   } catch (e) {}
   _cliPctMudou(true);
+}
+// Taxa de serviço do Pix: quanto já acumulou (Editar cliente)
+async function _cliTaxaPixInfo(id) {
+  const el = document.getElementById('cli-taxa-pix-info'); if (!el) return;
+  try {
+    const r = await fetch('/api/admin/taxa-pix-cliente?tenant_id=' + encodeURIComponent(id), { headers: adminAuthHeader() });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.ativo || document.getElementById('cli-id').value !== id) return;
+    const f = v => 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',');
+    el.textContent = d.modo === 'geral' ? 'Pix geral: sai de cada Pix na carteira'
+      : d.saldo > 0.009 ? `Acumulado: ${f(d.saldo)} · cobra a partir de ${f(d.limite)}`
+      : d.saldo < -0.009 ? `Crédito da loja: ${f(-d.saldo)}` : 'Nada acumulado ainda';
+  } catch (e) {}
 }
 function _cliPctMudou(soAplicar) {
   const on = document.getElementById('cli-cobranca-pct').checked;
@@ -4851,6 +4876,18 @@ async function salvarCliente() {
         if (i >= 0) _clientes[i] = { ..._clientes[i], cobranca_pct: pctEl.checked ? 1 : 0, expires_at: dp.expires_at || _clientes[i].expires_at };
         if (dp.aviso) toast('err', dp.aviso);
       } catch (e) { toast('err', 'Cliente salvo, mas a cobrança por porcentagem não: ' + e.message); return; }
+    }
+    // Taxa de serviço do Pix (cliente paga R$ 0,99; loja continua com mensalidade)
+    const txEl = document.getElementById('cli-taxa-pix-cliente');
+    if (!error && txEl && (txEl.checked ? '1' : '0') !== txEl.dataset.orig) {
+      try {
+        const rt = await fetch('/api/admin/taxa-pix-cliente', { method: 'POST', headers: adminAuthHeader(), body: JSON.stringify({ tenant_id: id, ativo: txEl.checked }) });
+        const dt = await rt.json().catch(() => ({}));
+        if (!rt.ok) { toast('err', 'Cliente salvo, mas a taxa de serviço do Pix não: ' + (dt.error || 'erro')); return; }
+        const i = _clientes.findIndex(c => c.id === id);
+        if (i >= 0) _clientes[i] = { ..._clientes[i], taxa_pix_cliente: txEl.checked ? 1 : 0, cobranca_pct: dt.cobranca_pct ?? _clientes[i].cobranca_pct, expires_at: dt.expires_at || _clientes[i].expires_at };
+        if (dt.aviso) toast('err', dt.aviso);
+      } catch (e) { toast('err', 'Cliente salvo, mas a taxa de serviço do Pix não: ' + e.message); return; }
     }
     const iaKeyVal = (document.getElementById('cli-ia-key')?.value || '').trim();
     if (!error && iaKeyVal && !iaKeyVal.startsWith('•')) {
@@ -6082,8 +6119,8 @@ function renderReceitaPctLojas() {
   let lojas = d.lojas.filter(l => !busca || (l.nome + ' ' + (l.slug || '')).toLowerCase().includes(busca));
   const chave = { falta: l => l.saldo, taxa: l => l.taxa, vendas: l => l.vendas };
   lojas.sort(ordem === 'nome' ? (a, b) => a.nome.localeCompare(b.nome, 'pt-BR') : (a, b) => chave[ordem](b) - chave[ordem](a) || a.nome.localeCompare(b.nome, 'pt-BR'));
-  document.getElementById('rct-lojas-resumo').textContent = `${d.lojas.length} loja${d.lojas.length === 1 ? '' : 's'} no plano por porcentagem` + (busca ? ` · ${lojas.length} encontrada${lojas.length === 1 ? '' : 's'}` : '');
-  if (!d.lojas.length) { el.innerHTML = '<div class="rct-vazio">Nenhuma loja no plano por porcentagem ainda.<br>Ligue em Clientes → Editar cliente → "Cobrança por porcentagem".</div>'; return; }
+  document.getElementById('rct-lojas-resumo').textContent = `${d.lojas.length} loja${d.lojas.length === 1 ? '' : 's'} com cobrança no Pix (7% ou taxa de serviço)` + (busca ? ` · ${lojas.length} encontrada${lojas.length === 1 ? '' : 's'}` : '');
+  if (!d.lojas.length) { el.innerHTML = '<div class="rct-vazio">Nenhuma loja com cobrança no Pix ainda.<br>Ligue em Clientes → Editar cliente → "Cobrança por porcentagem" ou "Taxa de serviço no Pix".</div>'; return; }
   if (!lojas.length) { el.innerHTML = '<div class="rct-vazio">Nenhuma loja com esse nome.</div>'; return; }
   const nomeModo = { proprio: 'Conta própria', manual: 'Pix manual', geral: 'Pix geral', pendente: 'Falta ativar' };
   const quando = v => { if (!v) return ''; const dt = new Date(String(v).replace(' ', 'T') + 'Z'); return isNaN(dt) ? '' : dt.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'America/Sao_Paulo' }) + ' às ' + dt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }); };
@@ -6099,13 +6136,15 @@ function renderReceitaPctLojas() {
       barra = l.taxa > 0 ? Math.min(100, l.repassado / l.taxa * 100) : (l.saldo > 0.009 ? 0 : 100);
     }
     const meta = [`<span class="rct-modo ${l.modo}">${nomeModo[l.modo] || l.modo}</span>`];
+    if (l.tipo === 'servico') meta.push('<span title="O cliente paga R$ 0,99 em cada pedido no Pix">Taxa de serviço 0,99</span>');
     if (l.desde_dia) meta.push(`<span>desde ${_rctDia(l.desde_dia)}</span>`);
     if (l.hoje_vendas > 0) meta.push(`<span>hoje ${fiscalMoney(l.hoje_vendas)} em Pix</span>`);
+    if (l.hoje_pedidos > 0) meta.push(`<span>hoje ${l.hoje_pedidos} pedido${l.hoje_pedidos === 1 ? '' : 's'} no Pix</span>`);
     const temExtrato = l.modo === 'proprio' || l.modo === 'manual';
     return `<div class="rct-row">
       <div style="min-width:0"><div class="rct-loja-nome" title="${escapeHtml(l.nome)}">${escapeHtml(l.nome)}</div><div class="rct-loja-meta">${meta.join('')}</div></div>
-      <div class="rct-num"><small>Vendas em Pix</small>${fiscalMoney(l.vendas)}</div>
-      <div class="rct-num"><small>Receita (7%)</small><b>${fiscalMoney(l.taxa)}</b></div>
+      ${l.tipo === 'servico' && !(l.vendas > 0) ? `<div class="rct-num"><small>Pedidos no Pix</small>${l.pedidos || 0}</div>` : `<div class="rct-num"><small>Vendas em Pix</small>${fiscalMoney(l.vendas)}</div>`}
+      <div class="rct-num"><small>${l.tipo === 'servico' ? 'Taxa de serviço' : 'Receita (7%)'}</small><b>${fiscalMoney(l.taxa)}</b></div>
       <div class="rct-num"><small>Recebido</small>${fiscalMoney(l.repassado)}</div>
       <div class="rct-sit"><div class="rct-sit-t" style="color:${cor}">${titulo}</div><div class="rct-barra" title="${Math.round(barra)}% da receita do período recebido"><i style="width:${barra}%"></i></div><div class="rct-sit-s">${sub}</div></div>
       <div>${temExtrato ? `<button type="button" class="rct-btn" onclick="abrirExtratoTaxa('${l.id}')">Extrato</button>` : ''}</div>
@@ -6116,7 +6155,7 @@ function renderReceitaPctLojas() {
   el.innerHTML = lojas.map(linha).join('') + `<div class="rct-row total">
       <div>Total${busca ? ' (filtradas)' : ''}</div>
       <div class="rct-num"><small>Vendas em Pix</small>${fiscalMoney(soma('vendas'))}</div>
-      <div class="rct-num"><small>Receita (7%)</small>${fiscalMoney(soma('taxa'))}</div>
+      <div class="rct-num"><small>Receita</small>${fiscalMoney(soma('taxa'))}</div>
       <div class="rct-num"><small>Recebido</small>${fiscalMoney(soma('repassado'))}</div>
       <div class="rct-sit"><div class="rct-sit-t" style="color:${falta > 0.009 ? 'var(--orange)' : 'var(--success)'}">${falta > 0.009 ? 'A receber ' + fiscalMoney(falta) : 'Tudo em dia'}</div></div>
       <div></div>

@@ -1382,6 +1382,10 @@ function _aplicarPixCfg(pixCfgR) {
                       || pixCfgR.mp_configurado === true;
   const pixBtn = document.querySelector('[data-pay="pix"]');
   if (pixBtn) pixBtn.style.display = podeMostrarPix ? '' : 'none';
+  // Taxa de serviço do Pix: aparece no resumo quando o cliente escolhe Pix
+  const _txAntes = _taxaServicoPix;
+  _taxaServicoPix = Math.max(0, parseFloat(pixCfgR.taxa_servico_pix) || 0);
+  if (_txAntes !== _taxaServicoPix) { try { if (document.getElementById('totals-wrap')) renderTotals(); const _ctf = document.getElementById('cart-total-float'); if (_ctf) _ctf.textContent = fmt(displayTotal()); } catch (e) {} }
 }
 
 // ── Rebusca /api/pix/config e reaplica ─────────────────────────────────

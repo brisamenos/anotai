@@ -116,6 +116,8 @@ function _addonIndisponivelHoje(dias) {
 let _pixPollTimer    = null;
 let _pixMpId         = null;
 let _pixAtivoGestor  = false;
+// Taxa de serviço do Pix (paga pelo cliente; 0 = a loja não cobra)
+let _taxaServicoPix  = 0;
 let _pixKeyManual    = '';
 let _pixKeyManualTipo  = 'aleatoria';
 let _pixKeyManualBanco = '';

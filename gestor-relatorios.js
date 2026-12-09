@@ -980,6 +980,7 @@ async function renderDesempenho() {
     entregues.forEach(o => {
       if (!Array.isArray(o.items)) return;
       o.items.forEach(i => {
+        if (i && i.taxa_servico_pix) return; // taxa de serviço do Pix não é produto
         const k = i.name;
         if (!itemMap[k]) itemMap[k] = { qty: 0, rev: 0 };
         itemMap[k].qty += (i.qty||1);
@@ -1681,6 +1682,7 @@ async function renderRelatorios() {
     const itemMap = {};
     mesValidos.forEach(o=>{
       (Array.isArray(o.items)?o.items:[]).forEach(i=>{
+        if(i&&i.taxa_servico_pix) return; // taxa de serviço do Pix não é produto
         const k=i.name||'?';
         if(!itemMap[k]) itemMap[k]={qty:0,fat:0,cat:i.cat||''};
         itemMap[k].qty+=(i.qty||1);

@@ -133,6 +133,8 @@ function _addonIndisponivelHoje(dias) {
 let _pixPollTimer    = null;
 let _pixMpId         = null;
 let _pixAtivoGestor  = false;
+// Taxa de serviço do Pix (paga pelo cliente; 0 = a loja não cobra)
+let _taxaServicoPix  = 0;
 let _pixKeyManual    = '';
 let _pixKeyManualTipo  = 'aleatoria';
 let _pixKeyManualBanco = '';
@@ -1729,6 +1731,12 @@ function getDescontosFidelidade() {
        + (typeof getFidDesconto === 'function' ? getFidDesconto() : 0);
 }
 
+// Taxa de serviço do Pix: o cliente paga um valor fixo a mais quando escolhe
+// Pix (só nas lojas que têm a taxa). Entra no pedido como um item.
+function getTaxaServicoPix() {
+  return (selectedPay === 'pix' && cart.length && _taxaServicoPix > 0) ? _taxaServicoPix : 0;
+}
+
 function grandTotal() {
   // Total "do pedido" = subtotal - desconto - parte do cashback que não foi pra taxa.
   // A taxa é salva separadamente no campo 'taxa' do pedido, nunca misturada aqui.
@@ -1741,7 +1749,7 @@ function grandTotal() {
   // reflete o que o restaurante efetivamente recebe pelos itens.
   const cbSobraProTotal = Math.max(0, cbDesc - taxa);
   const net = Math.max(0, sub - disc - getDescontosFidelidade() - cbSobraProTotal);
-  return net;
+  return Math.round((net + getTaxaServicoPix()) * 100) / 100;
 }
 
 // Total para exibição ao cliente (subtotal + taxa - desconto - cashback, nunca negativo)
@@ -1750,7 +1758,7 @@ function displayTotal() {
   const disc  = getDiscount();
   const taxa  = getTaxa();
   const cb    = getCashbackDesconto();
-  return Math.max(0, sub - disc - getDescontosFidelidade() + taxa - cb);
+  return Math.round((Math.max(0, sub - disc - getDescontosFidelidade() + taxa - cb) + getTaxaServicoPix()) * 100) / 100;
 }
 
 function updateCartFloat() {
@@ -2174,6 +2182,8 @@ function setPay(el) {
   document.querySelectorAll('.pay-opt').forEach(b => b.classList.remove('on'));
   el.classList.add('on');
   selectedPay = el.dataset.pay;
+  // Taxa de serviço do Pix entra/sai do total conforme a forma de pagamento
+  if (_taxaServicoPix > 0) { try { renderTotals(); const _ctf = document.getElementById('cart-total-float'); if (_ctf) _ctf.textContent = fmt(displayTotal()); } catch (e) {} }
   // Se selecionou crédito ou débito → pergunta se paga agora (online) ou na entrega
   if (selectedPay === 'credito' || selectedPay === 'debito') {
     openPagModal(selectedPay);
@@ -2261,6 +2271,7 @@ function renderTotals() {
     ${stDesc > 0 ? `<div class="total-row total-disc"><span>Cartão fidelidade</span><span>− R$ ${fmt(stDesc)}</span></div>` : ''}
     ${getFidDesconto() > 0 ? `<div class="total-row total-disc"><span>Pontos de fidelidade</span><span>− R$ ${fmt(getFidDesconto())}</span></div>` : ''}
     ${cbDesc > 0 ? `<div class="total-row total-disc"><span>Cashback usado</span><span>− R$ ${fmt(cbDesc)}</span></div>` : ''}
+    ${getTaxaServicoPix() > 0 ? `<div class="total-row"><span>Taxa de serviço (Pix)</span><span>R$ ${fmt(getTaxaServicoPix())}</span></div>` : ''}
     <div class="total-row big"><span>Total</span><span>R$ ${fmt(tot)}</span></div>`;
 }
 
@@ -5925,13 +5936,16 @@ async function _doSubmitOrder(addr, troco) {
     cat_key: i.cat_key || i.catKey || i.cat || '',
     obs: i.obs||''
   }));
+  // Taxa de serviço do Pix (paga pelo cliente): vai como item do pedido
+  const _taxaServicoPedido = getTaxaServicoPix();
+  if (_taxaServicoPedido > 0) items.push({ id: null, qty: 1, name: 'Taxa de serviço (Pix)', price: _taxaServicoPedido, cat: '', cat_key: '_taxa_servico_pix', obs: '', taxa_servico_pix: true });
   const time  = new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
   // Total bruto (o que o cliente efetivamente paga — já considera cashback e cupom)
   const _grossTotal = displayTotal();
   const _cbDesconto = getCashbackDesconto();
   const _fidDescontoPedido = (typeof getFidDesconto === 'function') ? getFidDesconto() : 0;
   const _descFidelidade = (typeof getDescontosFidelidade === 'function') ? getDescontosFidelidade() : 0;
-  const _totalSemCashback = Math.max(0, cartSubtotal() - getDiscount() - _descFidelidade);
+  const _totalSemCashback = Math.max(0, cartSubtotal() - getDiscount() - _descFidelidade) + _taxaServicoPedido;
   const _clientRequestId = _getOrderRequestId(_buildOrderRequestSignature({
     tenant_id: _tenantId,
     client: name,
@@ -12227,6 +12241,10 @@ function _aplicarPixCfg(pixCfgR) {
                       || pixCfgR.mp_configurado === true;
   const pixBtn = document.querySelector('[data-pay="pix"]');
   if (pixBtn) pixBtn.style.display = podeMostrarPix ? '' : 'none';
+  // Taxa de serviço do Pix: aparece no resumo quando o cliente escolhe Pix
+  const _txAntes = _taxaServicoPix;
+  _taxaServicoPix = Math.max(0, parseFloat(pixCfgR.taxa_servico_pix) || 0);
+  if (_txAntes !== _taxaServicoPix) { try { if (document.getElementById('totals-wrap')) renderTotals(); const _ctf = document.getElementById('cart-total-float'); if (_ctf) _ctf.textContent = fmt(displayTotal()); } catch (e) {} }
 }
 
 // ── Rebusca /api/pix/config e reaplica ─────────────────────────────────

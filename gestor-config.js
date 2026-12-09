@@ -457,6 +457,21 @@ async function carregarCarteira() {
             </div>
           </div>`;
         taxaInfo.style.display = '';
+      } else if (cart.taxa_servico_pix) {
+        // Taxa de serviço do Pix: paga pelo cliente, a loja só repassa
+        const tx = cart.taxa_servico_pix;
+        const _fR = v => 'R$ ' + (parseFloat(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const acum = Math.max(0, parseFloat(tx.saldo) || 0);
+        taxaInfo.innerHTML = `<div class="pf-card" style="display:flex;gap:14px;align-items:flex-start;border-left:4px solid var(--accent)">
+            <div style="flex:none;width:40px;height:40px;border-radius:12px;background:var(--accent-glow, rgba(37,99,235,.12));color:var(--accent);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px">${_fR(tx.valor).replace('R$ ', '')}</div>
+            <div style="min-width:0">
+              <div style="font-weight:800;font-size:14px">Taxa de serviço do Pix · paga pelo cliente</div>
+              <div style="font-size:12.5px;color:var(--muted);line-height:1.55;margin-top:3px">Cada pedido pago no Pix tem <b style="color:var(--text)">${_fR(tx.valor)} de taxa de serviço</b>, que o cliente paga junto com o pedido (aparece no total). ${tx.acumula
+                ? `Esse valor fica guardado e, quando chega a ${_fR(tx.limite)}, um próximo Pix do cardápio vai para a plataforma para acertar; o que passar fica de crédito. Não sai nada do valor dos seus produtos.${acum > 0.004 ? ` <span style="white-space:nowrap">Acumulado agora: <b style="color:var(--text)">${_fR(acum)}</b>.</span>` : ''}`
+                : 'A taxa de serviço já sai de cada Pix, junto com a taxa do pagamento. Não sai nada do valor dos seus produtos.'}</div>
+            </div>
+          </div>`;
+        taxaInfo.style.display = '';
       } else {
         taxaInfo.style.display = 'none';
         taxaInfo.innerHTML = '';
