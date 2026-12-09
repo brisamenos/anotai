@@ -6042,7 +6042,7 @@ async function abrirExtratoTaxa(tid) {
     const quando = v => { if (!v) return ''; const dt = new Date(String(v).replace(' ', 'T') + 'Z'); return isNaN(dt) ? '' : dt.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'America/Sao_Paulo' }) + ' ' + dt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }); };
     const topo = sd > 0.009 ? `<span style="color:var(--orange)">Falta cobrar <strong>${fiscalMoney(sd)}</strong></span>`
       : sd < -0.009 ? `<span style="color:var(--success)">Crédito da loja <strong>${fiscalMoney(-sd)}</strong></span>` : '<span style="color:var(--success)">Em dia</span>';
-    const linhas = (d.linhas || []).map(x => {
+    const linhas = (d.linhas || []).filter(x => !(x.tipo === 'taxa' && Math.abs(Number(x.valor || 0)) < 0.005)).map(x => {
       const _srv = Number(x.pct) === 100;
       const _qtd = Math.round(Number(x.base || 0) / (d.taxa_servico_valor || 0.99));
       const desc = x.tipo === 'taxa' ? (_srv ? `Taxa de serviço: ${_qtd} pedido${_qtd === 1 ? '' : 's'} no Pix em ${dia(x.ref_dia)}` : `Taxa de ${String(x.pct).replace('.', ',')}% sobre ${fiscalMoney(x.base)} vendidos em ${dia(x.ref_dia)}`)
@@ -6059,7 +6059,7 @@ async function abrirExtratoTaxa(tid) {
     const _btRec = document.getElementById('pxg-ext-recomecar'); if (_btRec) _btRec.style.display = d.ligado ? '' : 'none';
     document.getElementById('pxg-ext-corpo').innerHTML = `
       <div style="font-size:15px;margin-bottom:6px">${topo}</div>
-      <div style="font-size:11.5px;color:var(--muted);margin-bottom:12px">+ cobrança do dia · − Pix que caiu na sua conta. Saldo positivo é o que falta; negativo é crédito.</div>
+      <div style="font-size:11.5px;color:var(--muted);margin-bottom:12px">${d.taxa_servico ? '+ taxa de serviço do dia (entra às 4h do dia seguinte)' : '+ cobrança do dia'} · − Pix que caiu na sua conta. Saldo positivo é o que falta; negativo é crédito.</div>
       ${linhas ? `<div style="max-height:52vh;overflow:auto;border:1px solid var(--border);border-radius:10px;font-size:12.5px">${linhas}</div>`
         : '<div style="padding:16px;border:1px dashed var(--border);border-radius:10px;text-align:center">Nada lançado ainda. A primeira cobrança entra às 4h do dia seguinte ao que você ligou.</div>'}`;
   } catch (e) {
