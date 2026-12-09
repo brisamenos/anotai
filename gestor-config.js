@@ -469,6 +469,8 @@ async function carregarCarteira() {
               <div style="font-size:12.5px;color:var(--muted);line-height:1.55;margin-top:3px">Cada pedido pago no Pix tem <b style="color:var(--text)">${_fR(tx.valor)} de taxa de serviço</b>, que o cliente paga junto com o pedido (aparece no total). ${tx.acumula
                 ? `Esse valor fica guardado e, quando chega a ${_fR(tx.limite)}, um próximo Pix do cardápio vai para a plataforma para acertar; o que passar fica de crédito. Não sai nada do valor dos seus produtos.${acum > 0.004 ? ` <span style="white-space:nowrap">Acumulado agora: <b style="color:var(--text)">${_fR(acum)}</b>.</span>` : ''}`
                 : 'A taxa de serviço já sai de cada Pix, junto com a taxa do pagamento. Não sai nada do valor dos seus produtos.'}</div>
+              ${tx.acumula ? `<button type="button" onclick="const h=document.getElementById('crt-tx-hist');const ab=h.style.display==='none';h.style.display=ab?'':'none';this.textContent=ab?'Esconder histórico':'Ver histórico'" style="margin-top:10px;font-size:12.5px;font-weight:700;padding:6px 14px;border-radius:99px;border:1px solid var(--border2);background:var(--surface2);color:var(--text);cursor:pointer">Ver histórico</button>
+              <div id="crt-tx-hist" style="display:none;margin-top:10px">${_crtTaxaServicoHist(tx.historico || [])}</div>` : ''}
             </div>
           </div>`;
         taxaInfo.style.display = '';
@@ -677,6 +679,23 @@ let _crtPct = 0; // plano por porcentagem: % da taxa sobre o Pix online (0 = nã
 
 // Quadro do dia (plano por porcentagem), discreto: total de Pix online do
 // último dia fechado e quanto falta repassar. Sem taxa, sem histórico.
+// Histórico da taxa de serviço do Pix: o que juntou por dia e cada repasse
+function _crtTaxaServicoHist(lista) {
+  if (!lista.length) return '<div style="font-size:12.5px;color:var(--muted);padding:10px 0">Nada ainda. O primeiro dia entra às 4h do dia seguinte.</div>';
+  const _fR = v => 'R$ ' + (parseFloat(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const dia = v => { const p = String(v || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] : ''; };
+  const quando = v => { const d = new Date(String(v || '').replace(' ', 'T') + 'Z'); return isNaN(d) ? '' : d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'America/Sao_Paulo' }) + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }); };
+  return `<div style="border:1px solid var(--border);border-radius:10px;max-height:320px;overflow:auto">` + lista.map(h => {
+    const titulo = h.tipo === 'repasse' ? `Taxa de serviço repassada${h.pedido ? ' · pedido #' + String(h.pedido).padStart(3, '0') : ''}`
+      : h.tipo === 'acumulado' ? `Taxa de serviço · ${h.pedidos} pedido${h.pedidos === 1 ? '' : 's'} no Pix`
+      : 'Pedido cancelado · taxa devolvida';
+    const data = h.tipo === 'acumulado' ? dia(h.dia) : quando(h.quando);
+    const cor = h.tipo === 'repasse' || h.tipo === 'ajuste' ? 'var(--success)' : 'var(--text)';
+    return `<div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline;padding:9px 12px;border-bottom:1px solid var(--border)">
+      <div style="min-width:0"><div style="font-size:13px;font-weight:600">${titulo}</div><div style="font-size:11.5px;color:var(--muted)">${data}</div></div>
+      <div style="white-space:nowrap;font-weight:800;color:${cor}">${_fR(h.valor)}</div></div>`;
+  }).join('') + '</div>';
+}
 function _crtResumoDiaHtml(t) {
   if (!t || !t.dia) return '';
   const _fmtR = v => 'R$ ' + (parseFloat(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });

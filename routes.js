@@ -926,6 +926,17 @@ function _pixTaxaSincronizarPix(db, tenantId, desde) {
       WHERE tenant_id=? AND COALESCE(via_plataforma,0)=1 AND status='aprovado' AND created_at >= ?`).run(tenantId, d)
   } catch {}
 }
+// Desde quando o saldo está acima do mínimo (sem ter baixado dele depois)
+function _pixTaxaCobrandoDesde(db, tenantId, minimo) {
+  try {
+    let soma = 0, desde = null
+    for (const r of db.prepare('SELECT valor, created_at FROM pix_plat_taxa WHERE tenant_id=? ORDER BY created_at, id').all(tenantId)) {
+      soma += Number(r.valor) || 0
+      if (soma >= minimo - 0.001) { if (!desde) desde = r.created_at } else desde = null
+    }
+    return desde
+  } catch { return null }
+}
 // Saldo da loja: > 0 falta cobrar; < 0 é crédito (pagou a mais)
 function _pixTaxaSaldo(db, tenantId) {
   try { return _r2(db.prepare('SELECT COALESCE(SUM(valor),0) AS v FROM pix_plat_taxa WHERE tenant_id=?').get(tenantId)?.v) } catch { return 0 }
@@ -1230,6 +1241,18 @@ function _pixPlatPodeUsar(db, tenantId, cfg, valor) {
     const falta = _pixTaxaSaldo(db, tenantId)
     // Taxa de serviço: só cobra quando o acumulado chega a R$ 15
     if (falta < _pixTaxaMinimo(cfg) - 0.001) return false
+    if (cfg.base === 'servico') {
+      // Procura o Pix que quita TUDO e passa o mínimo possível:
+      //  - 1º dia depois de chegar a R$ 15: Pix entre o acumulado e +R$ 5
+      //  - até o 3º dia: entre o acumulado e +R$ 15 (limite de sobra)
+      //  - depois disso: qualquer Pix até o acumulado + R$ 15 (pode quitar
+      //    só uma parte, para não ficar esperando para sempre)
+      const desde = _pixTaxaCobrandoDesde(db, tenantId, _pixTaxaMinimo(cfg))
+      const horas = desde ? (Date.now() - new Date(String(desde).replace(' ', 'T') + 'Z').getTime()) / 3600e3 : 0
+      const folga = horas < 24 ? Math.min(5, cfg.sobra) : cfg.sobra
+      if (horas < 72 && v + 0.001 < falta) return false
+      return v > 0 && v <= falta + folga + 0.001
+    }
     return v > 0 && v <= falta + cfg.sobra + 0.001
   }
   if (cfg.min > 0 && v + 0.001 < cfg.min) return false
@@ -8154,7 +8177,20 @@ module.exports = async function handleRoutes(req, res, ctx) {
           const cfg = _pixPlatConfig(db, tid)
           const conta = cfg.ligado && cfg.modo === 'percentual' && cfg.base === 'servico'
           if (conta) { _pixTaxaSincronizarPix(db, tid, cfg.desde); _pixTaxaCobrarDias(db, tid, cfg, log) }
-          return { valor: v, limite: TAXA_PIX_CLIENTE_LIMITE, acumula: conta, saldo: conta ? _pixTaxaSaldo(db, tid) : 0 }
+          // Histórico: o que acumulou por dia e cada Pix que foi repassado
+          let historico = []
+          if (conta) {
+            try {
+              historico = db.prepare(`SELECT x.tipo, x.ref_dia, x.base, x.pct, x.valor, x.created_at, p.valor AS pix_valor,
+                  (SELECT o.order_num FROM orders o WHERE o.id = p.order_id) AS order_num
+                FROM pix_plat_taxa x LEFT JOIN pagamentos_pix p ON p.id = x.pagamento_id
+                WHERE x.tenant_id=? AND (x.tipo IN ('pix','ajuste') OR (x.tipo='taxa' AND x.pct=100 AND x.valor <> 0))
+                ORDER BY x.created_at DESC, x.id DESC LIMIT 60`).all(tid)
+                .map(h => ({ tipo: h.tipo === 'pix' ? 'repasse' : h.tipo === 'taxa' ? 'acumulado' : 'ajuste', dia: h.ref_dia || null, quando: h.created_at,
+                  valor: _r2(Math.abs(h.valor)), pedidos: h.tipo === 'taxa' ? Math.round((h.base || 0) / TAXA_PIX_CLIENTE) : null, pedido: h.order_num || null }))
+            } catch {}
+          }
+          return { valor: v, limite: TAXA_PIX_CLIENTE_LIMITE, acumula: conta, saldo: conta ? _pixTaxaSaldo(db, tid) : 0, historico }
         })(),
       })
     } catch (e) { log('❌', '/api/carteira erro:', e.message); send(res, 500, { error: e.message }) }
@@ -8850,7 +8886,8 @@ module.exports = async function handleRoutes(req, res, ctx) {
           (SELECT o.order_num FROM orders o WHERE o.id = p.order_id) AS order_num
         FROM pix_plat_taxa x LEFT JOIN pagamentos_pix p ON p.id = x.pagamento_id
         WHERE x.tenant_id=? ORDER BY x.created_at DESC, x.id DESC LIMIT 200`).all(tid)
-      send(res, 200, { ok: true, saldo: _pixTaxaSaldo(db, tid), pct: cfg.pct, base: cfg.base, sobra: cfg.sobra, ligado: cfg.ligado && cfg.modo === 'percentual', linhas })
+      send(res, 200, { ok: true, saldo: _pixTaxaSaldo(db, tid), pct: cfg.pct, base: cfg.base, sobra: cfg.sobra, ligado: cfg.ligado && cfg.modo === 'percentual', linhas,
+        taxa_servico: cfg.base === 'servico', taxa_servico_valor: TAXA_PIX_CLIENTE })
     } catch (e) { send(res, 500, { error: e.message }) }
     return true
   }
