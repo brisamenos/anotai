@@ -1339,6 +1339,26 @@ const MIGRATIONS = [
     `ALTER TABLE tenants ADD COLUMN pix_plat_horarios TEXT`,
     `ALTER TABLE tenants ADD COLUMN pix_plat_dias TEXT`
   ]},
+  { version:101, description:'Pix na conta da plataforma como taxa por dia (%): porcentagem, base (todas as vendas ou só Pix online), limite de sobra e a conta corrente da taxa de cada loja (cobrança do dia × Pix que abateram)', up:[
+    `ALTER TABLE tenants ADD COLUMN pix_plat_pct REAL`,
+    `ALTER TABLE tenants ADD COLUMN pix_plat_base TEXT`,
+    `ALTER TABLE tenants ADD COLUMN pix_plat_sobra REAL`,
+    `CREATE TABLE IF NOT EXISTS pix_plat_taxa (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tenant_id TEXT NOT NULL,
+      tipo TEXT NOT NULL,
+      ref_dia TEXT,
+      base REAL,
+      pct REAL,
+      valor REAL NOT NULL,
+      pagamento_id INTEGER,
+      obs TEXT,
+      created_at TEXT DEFAULT (datetime('now'))
+    )`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS ux_pix_plat_taxa_dia ON pix_plat_taxa(tenant_id, ref_dia) WHERE tipo='taxa'`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS ux_pix_plat_taxa_pix ON pix_plat_taxa(pagamento_id) WHERE tipo='pix'`,
+    `CREATE INDEX IF NOT EXISTS ix_pix_plat_taxa_tenant ON pix_plat_taxa(tenant_id, created_at)`
+  ]},
 ]
 
 function runMigrations() {
@@ -1797,7 +1817,7 @@ const TABELAS_BACKUP = ['tenants','sys_users','store_config','categories','menu_
   'entregadores','entregas','rotas_entrega','entregador_locations','entrega_mensagens','order_status_history',
   'chat_threads','chat_messages','order_chat_threads','order_chat_messages','order_chat_drafts',
   'indicadores','leads_indicacao','comissoes','indicador_tutorial_videos','indicador_tutorial_progress','admin_alerts','admin_audit_log','plano_assinaturas',
-  'fiscal_config','fiscal_nfce','contas_pagar','faturas','fornecedores','tv_videos','tv_telas',
+  'fiscal_config','fiscal_nfce','contas_pagar','faturas','fornecedores','tv_videos','tv_telas','pix_plat_taxa',
   'od_anunciantes','od_pontos','od_contratos','od_videos','od_exibicoes','od_faturas']
   // wa_messages, radio_messages excluídas — mídia/áudio pode estourar JSON.stringify
   // sessions (admin/indicador/entregador), print_jobs, ia_pausa, addons_esgotados —
