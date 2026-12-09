@@ -489,7 +489,7 @@
     // topo
     const tnr = document.querySelector('.topnav .tnr');
     if (tnr && !document.getElementById('est-topbtn')) {
-      const b = document.createElement('button'); b.type = 'button'; b.id = 'est-topbtn'; b.className = 'est-topbtn';
+      const b = document.createElement('button'); b.type = 'button'; b.id = 'est-topbtn'; b.className = 'est-topbtn tnr-mob-oculto'; // no celular sai da barra e fica no menu "Mais" do topo
       b.innerHTML = '<i class="est-dot" aria-hidden="true"></i><span class="est-top-txt">Estima</span>';
       b.addEventListener('click', () => { if (liberada()) open(''); else abrirPagina(); });
       tnr.insertBefore(b, tnr.firstChild);

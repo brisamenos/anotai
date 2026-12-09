@@ -859,7 +859,7 @@ async function renderDesempenho() {
 
     // Busca pedidos reais do período
     const { data: allOrders } = await sb.from('orders')
-      .select('id,status,total,items,mesa_num,pag,created_at,garcom_nome')
+      .select('id,status,total,taxa,items,mesa_num,pag,created_at,garcom_nome')
       .gte('created_at', since)
       .lt('created_at', ate)
       .order('created_at', { ascending: true });
@@ -870,7 +870,8 @@ async function renderDesempenho() {
 
     // ── KPIs ─────────────────────────────
     const totalPedidos   = entregues.length; // só pedidos concluídos contam
-    const faturamento    = entregues.reduce((s,o) => s + parseFloat(o.total||0), 0);
+    // Mesma regra de Relatórios, DRE e da Estima: faturamento inclui a taxa de entrega
+    const faturamento    = entregues.reduce((s,o) => s + parseFloat(o.total||0) + parseFloat(o.taxa||0), 0);
     const ticketMedio    = totalPedidos > 0 ? faturamento / totalPedidos : 0;
     const cancelados     = orders.filter(o => o.status === 'cancelado').length;
     const taxaCancelamento = totalPedidos > 0 ? (cancelados / totalPedidos * 100) : 0;
@@ -917,9 +918,9 @@ async function renderDesempenho() {
     };
 
     const metrics = [
-      { key:'faturamento', label:'Faturamento sem frete', val: 'R$ ' + faturamento.toFixed(2).replace('.',','), color:'var(--accent3)' },
+      { key:'faturamento', label:'Faturamento', val: 'R$ ' + faturamento.toFixed(2).replace('.',','), color:'var(--accent3)' },
       { key:'pedidos', label:'Total de pedidos', val: totalPedidos, color:'var(--accent)' },
-      { key:'ticket', label:'Ticket médio sem frete', val: 'R$ ' + ticketMedio.toFixed(2).replace('.',','), color:'var(--purple)' },
+      { key:'ticket', label:'Ticket médio', val: 'R$ ' + ticketMedio.toFixed(2).replace('.',','), color:'var(--purple)' },
       { key:'mesas', label:'Mesas atendidas', val: mesasSet.size, color:'var(--success)' },
       { key:'itens', label:'Itens vendidos', val: itensQtd, color:'var(--accent2,var(--accent))' },
       { key:'cancelamentos', label:'Cancelamentos', val: cancelados + (taxaCancelamento > 0 ? ` (${taxaCancelamento.toFixed(1)}%)` : ''), color: cancelados > 0 ? 'var(--danger)' : 'var(--muted)' },

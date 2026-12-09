@@ -2836,3 +2836,19 @@ body.cp-theme-rendered #page-cardapio-publico .cp-tema-card:not(.cp-theme-card){
   .gz-cols-mobile > *{min-width:0}
   #img-grid{grid-template-columns:repeat(2,1fr) !important}
 }
+
+/* Barra do topo no celular: ficam só Caixa, Chat clientes, Chat WhatsApp e
+   o botão "Mais"; os outros ícones abrem pelo menu "Mais", com nome. */
+.tnr-mais{display:none}
+.tnr-mais-menu{display:none}
+@media(max-width:760px){
+  .tnr .tnr-mob-oculto{display:none!important}
+  .tnr .tnr-mais{display:flex!important}
+  .tnr-mais-menu.on{display:flex;flex-direction:column;position:fixed;top:56px;right:8px;z-index:7000;min-width:230px;max-width:calc(100vw - 16px);padding:6px;background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:0 14px 40px rgba(2,8,23,.28)}
+  .tnr-mais-item{display:flex;align-items:center;gap:12px;width:100%;min-height:46px;padding:0 12px;border:0;border-radius:10px;background:none;color:var(--text);font:inherit;font-size:14px;font-weight:600;text-align:left;cursor:pointer}
+  .tnr-mais-item:hover,.tnr-mais-item:focus-visible{background:var(--surface2);outline:none}
+  .tnr-mais-item svg{flex:none;width:18px;height:18px;color:var(--muted)}
+  .tnr-mais-item span{flex:1}
+  #tnr-mais-badge{top:2px;right:2px}
+  .tnr-mais-cont{min-width:20px;height:20px;padding:0 6px;border-radius:99px;background:var(--danger,#ef4444);color:#fff;font-size:11px;display:flex;align-items:center;justify-content:center}
+}
