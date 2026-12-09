@@ -723,7 +723,14 @@ function _renderPixHistorico(pagamentos) {
   if (!el) return;
   if (!pagamentos.length) { el.innerHTML = '<div style="color:var(--muted);font-size:13px;text-align:center;padding:20px">Nenhum pagamento PIX ainda.</div>'; return; }
   const badge = { aprovado:'background:rgba(34,197,94,.15);color:var(--success)', pendente:'background:rgba(249,115,22,.15);color:var(--orange)', rejeitado:'background:rgba(239,68,68,.15);color:var(--danger)', cancelado:'background:rgba(239,68,68,.15);color:var(--danger)' };
-  el.innerHTML = pagamentos.map(p => `
+  el.innerHTML = pagamentos.map(p => Number(p.repasse_taxa_servico) === 1 ? `
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--border);flex-wrap:wrap;gap:8px">
+      <div>
+        <div style="font-weight:600;font-size:13px">${_fmtR(p.valor)} <span style="font-weight:500;color:var(--muted);font-size:12.5px">repassado como taxa de serviço</span></div>
+        <div style="font-size:12.5px;color:var(--muted);margin-top:2px">${p.payer_name||'—'} · Pedido #${_orderNum(p.order_id||0)} · ${new Date(p.created_at).toLocaleDateString('pt-BR')}</div>
+      </div>
+      <span style="font-size:11px;font-weight:700;padding:3px 10px;border-radius:99px;background:rgba(37,99,235,.14);color:var(--accent)">taxa de serviço</span>
+    </div>` : `
     <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--border);flex-wrap:wrap;gap:8px">
       <div>
         <div style="font-weight:600;font-size:13px">${_fmtR(p.valor)} <span style="font-weight:500;color:var(--muted);font-size:12.5px">líquido ${_fmtR(p.valor_liquido)}${_crtPct > 0 && parseFloat(p.taxa || 0) > 0 ? ` · taxa ${String(Math.round(parseFloat(p.taxa) / parseFloat(p.valor || 1) * 100) || _crtPct).replace('.', ',')}% (${_fmtR(p.taxa)})` : ''}</span></div>

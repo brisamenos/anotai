@@ -8122,7 +8122,12 @@ module.exports = async function handleRoutes(req, res, ctx) {
       const pixRecebido  = db.prepare("SELECT COALESCE(SUM(valor_liquido),0) as v FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%'" + _semTaxaAdm).get(tid)?.v || 0
       const pixTaxas     = db.prepare("SELECT COALESCE(SUM(taxa),0) as v FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%'" + _semTaxaAdm).get(tid)?.v || 0
       const pixCount     = db.prepare("SELECT COUNT(*) as c FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%'" + _semTaxaAdm).get(tid)?.c || 0
-      const ultimosPix   = db.prepare("SELECT * FROM pagamentos_pix WHERE tenant_id=? AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%'" + _semTaxaAdm + " ORDER BY created_at DESC LIMIT 10").all(tid)
+      // Loja com taxa de serviço do Pix: o Pix que foi para a plataforma (repasse
+      // da taxa) aparece no histórico, marcado como "taxa de serviço". Ele
+      // continua fora do saldo e dos saques.
+      const _comTaxaServico = !!_semTaxaAdm && _taxaPixCliente(db, tid) > 0
+      const ultimosPix   = db.prepare("SELECT *, COALESCE(via_plataforma,0) AS repasse_taxa_servico FROM pagamentos_pix WHERE tenant_id=? AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%'"
+        + (_comTaxaServico ? " AND (COALESCE(via_plataforma,0)=0 OR status='aprovado')" : _semTaxaAdm) + " ORDER BY created_at DESC LIMIT 10").all(tid)
       const pixPendentes = db.prepare("SELECT COUNT(*) as c, COALESCE(SUM(valor),0) as v FROM pagamentos_pix WHERE tenant_id=? AND status='pendente' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%'" + _semTaxaAdm).get(tid)
 
       // Cartão online aprovados (taxa = 7% já descontada na hora do pagamento)
