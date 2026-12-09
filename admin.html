@@ -2138,7 +2138,7 @@ body.theme-light ::-webkit-scrollbar-thumb{background:#cbd5e1}
         <div style="font-size:12px;color:var(--muted);line-height:1.6;margin-top:-6px">
           Pix geral: o pagamento cai na conta do Mercado Pago da plataforma e vira saldo na carteira da loja, que depois pede o saque.
           Conta própria: a loja cadastrou o Mercado Pago dela e recebe direto, sem passar pela carteira.
-          Na sua conta, ligado por você: a loja tem conta própria, mas você ligou "Receber na minha conta"; os Pix dela que se encaixarem na faixa de valor caem na conta da plataforma, um de cada vez, sem taxa e sem virar saldo a repassar. Pode ser "uma vez" (1 ou 2 Pix, depois desliga sozinha) ou "todo dia" (1 ou 2 por dia, a partir dos horários e nos dias que você escolher).
+          Na sua conta, ligado por você: a loja tem conta própria, mas você ligou "Receber na minha conta"; os Pix dela que se encaixarem na faixa de valor caem na conta da plataforma, um de cada vez, sem taxa e sem virar saldo a repassar. Pode ser "uma vez" (1 ou 2 Pix, depois desliga sozinha) ou "todo dia" (os 1 ou 2 primeiros Pix de cada dia, nos dias que você escolher).
           Os valores desta tela contam só pagamentos aprovados.
         </div>
       </div>
@@ -5464,7 +5464,8 @@ function renderPixGeral() {
 
 // ── Receber na minha conta: Pix da loja com MP próprio cai na conta da plataforma ──
 // Programação: "Uma vez" (1 ou 2 Pix, desliga sozinho depois do último) ou
-// "Todo dia" (1 ou 2 por dia, com horário "a partir de" e dias da semana).
+// "Todo dia" (1 ou 2 por dia, nos dias da semana escolhidos; sem horário: o
+// 2º vai logo depois que o 1º for pago).
 const _PXG_DIAS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 function _pxgDiasTxt(d) {
   const s = String(d || '0123456');
@@ -5472,10 +5473,6 @@ function _pxgDiasTxt(d) {
   if (s === '12345') return 'de segunda a sexta';
   if (s === '123456') return 'de segunda a sábado';
   return s.split('').map(x => _PXG_DIAS[+x]).join(', ');
-}
-function _pxgHorasTxt(h) {
-  const l = (h || []).map(x => String(x));
-  return l.length === 2 ? `a partir de ${l[0]} e de ${l[1]}` : `a partir de ${l[0] || '00:00'}`;
 }
 function _pxgChavePlataforma(l) {
   // Só faz sentido para loja com Mercado Pago próprio (ou que já está ligada)
@@ -5497,9 +5494,9 @@ function _pxgChavePlataforma(l) {
     const pend = m.qtd_pendente ? linha(`Pix de <strong>${fiscalMoney(m.pendente)}</strong> gerado, aguardando o cliente pagar`, 'var(--orange)') : '';
     if (m.modo === 'diario') {
       const q = m.qtd_programada || 1;
-      meta = linha(`<strong>Todo dia:</strong> ${q === 2 ? '2 recebimentos' : '1 recebimento'} por dia, ${_pxgHorasTxt(m.horarios)}, ${_pxgDiasTxt(m.dias)}`)
+      meta = linha(`<strong>Todo dia:</strong> ${q === 2 ? '2 recebimentos' : '1 recebimento'} por dia, ${_pxgDiasTxt(m.dias)}`)
         + (m.hoje_dia_ativo
-            ? linha(`Hoje: ${m.hoje_qtd || 0} de ${q} ${q > 1 ? 'recebidos' : 'recebido'}${(m.hoje_qtd || 0) ? ` (${fiscalMoney(m.hoje_valor || 0)})` : ''}${(m.hoje_qtd || 0) < q && (m.liberados_agora || 0) <= (m.hoje_qtd || 0) ? ' · próximo ' + _pxgHorasTxt([(m.horarios || [])[m.hoje_qtd || 0]]) : ''}`, (m.hoje_qtd || 0) >= q ? 'var(--success)' : 'var(--text-2)')
+            ? linha(`Hoje: ${m.hoje_qtd || 0} de ${q} ${q > 1 ? 'recebidos' : 'recebido'}${(m.hoje_qtd || 0) ? ` (${fiscalMoney(m.hoje_valor || 0)})` : ''}${(m.hoje_qtd || 0) >= q ? ' · renova à meia-noite' : ''}`, (m.hoje_qtd || 0) >= q ? 'var(--success)' : 'var(--text-2)')
             : linha('Hoje não está na programação.', 'var(--muted)'))
         + pend;
     } else {
@@ -5525,11 +5522,9 @@ function abrirPixNaMinhaConta(tid, ligar) {
   const ini = {
     modo: atual?.modo === 'diario' ? 'diario' : 'unico',
     qtd: atual?.qtd_programada === 2 ? 2 : 1,
-    horarios: (atual?.horarios && atual.horarios.length ? atual.horarios : ['11:00', '18:00']),
     dias: atual?.dias || '0123456',
     min: atual ? brl(atual.min) : '20,00', max: atual ? brl(atual.max) : '50,00'
   };
-  while (ini.horarios.length < 2) ini.horarios.push(ini.horarios.length ? '18:00' : '11:00');
   const campo = (id, rotulo, valor, dica) => `<label style="display:block;flex:1;min-width:120px">
       <span style="display:block;font-size:12px;font-weight:600;margin-bottom:4px">${rotulo}</span>
       <input class="minput" id="${id}" inputmode="decimal" placeholder="0,00" value="${valor}" style="width:100%">
@@ -5561,12 +5556,6 @@ function abrirPixNaMinhaConta(tid, ligar) {
          ${opc('qtd', '2', '2 Pix', '', ini.qtd === 2)}
        </div>
        <div id="pxg-prog" style="display:${ini.modo === 'diario' ? 'block' : 'none'}">
-         <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">
-           <label style="display:block;flex:1;min-width:120px"><span style="display:block;font-size:12px;font-weight:600;margin-bottom:4px">1º recebimento a partir de</span>
-             <input class="minput" type="time" id="pxg-h1" value="${escapeHtml(ini.horarios[0])}" style="width:100%"></label>
-           <label id="pxg-h2-box" style="display:${ini.qtd === 2 ? 'block' : 'none'};flex:1;min-width:120px"><span style="display:block;font-size:12px;font-weight:600;margin-bottom:4px">2º recebimento a partir de</span>
-             <input class="minput" type="time" id="pxg-h2" value="${escapeHtml(ini.horarios[1])}" style="width:100%"></label>
-         </div>
          ${titulo('Dias')}
          <div class="pxg-dias">${_PXG_DIAS.map((d, i) => `<button type="button" class="pxg-dia${ini.dias.includes(String(i)) ? ' on' : ''}" data-dia="${i}" aria-pressed="${ini.dias.includes(String(i)) ? 'true' : 'false'}" onclick="this.classList.toggle('on');this.setAttribute('aria-pressed',this.classList.contains('on'))">${d}</button>`).join('')}</div>
        </div>
@@ -5596,16 +5585,14 @@ function _pxgLerProg() {
   const m = document.getElementById('m-pxg-plat'); if (!m) return null;
   const sel = g => m.querySelector(`.pxg-opc.on[data-grupo="${g}"]`)?.dataset.valor;
   const modo = sel('modo') === 'diario' ? 'diario' : 'unico', qtd = sel('qtd') === '2' ? 2 : 1;
-  const horarios = [document.getElementById('pxg-h1')?.value || '', document.getElementById('pxg-h2')?.value || ''].slice(0, qtd);
   const dias = [...m.querySelectorAll('.pxg-dia.on')].map(b => b.dataset.dia).join('');
-  return { modo, qtd, horarios, dias };
+  return { modo, qtd, dias };
 }
 function _pxgEscolher(btn) {
   const g = btn.dataset.grupo, m = document.getElementById('m-pxg-plat');
   m.querySelectorAll(`.pxg-opc[data-grupo="${g}"]`).forEach(b => { b.classList.toggle('on', b === btn); b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'); });
   const pr = _pxgLerProg();
   document.getElementById('pxg-prog').style.display = pr.modo === 'diario' ? 'block' : 'none';
-  document.getElementById('pxg-h2-box').style.display = pr.qtd === 2 ? 'block' : 'none';
   _pxgResumo();
 }
 // Frase de confirmação: o que vai acontecer, em português simples
@@ -5619,9 +5606,10 @@ function _pxgResumo() {
   }
   const dias = _pxgDiasTxt(pr.dias || '');
   if (!pr.dias) { el.innerHTML = '<span style="color:var(--orange)">Escolha pelo menos um dia.</span>'; return; }
+  const quando = `<strong>${dias.charAt(0).toUpperCase() + dias.slice(1)}</strong>`;
   el.innerHTML = pr.qtd === 2
-    ? `<strong>${dias.charAt(0).toUpperCase() + dias.slice(1)}</strong>: o 1º Pix na faixa a partir de <strong>${pr.horarios[0] || '--:--'}</strong> e o 2º a partir de <strong>${pr.horarios[1] || '--:--'}</strong> caem na sua conta. Se o 1º ainda não tiver acontecido quando der o horário do 2º, os dois ainda podem entrar no mesmo dia. Fica ligado até você desligar.`
-    : `<strong>${dias.charAt(0).toUpperCase() + dias.slice(1)}</strong>: o 1º Pix na faixa a partir de <strong>${pr.horarios[0] || '--:--'}</strong> cai na sua conta. Fica ligado até você desligar.`;
+    ? `${quando}: os <strong>2 primeiros Pix</strong> do dia na faixa caem na sua conta, um depois do outro. Assim que o 1º for pago, o próximo Pix na faixa já vai para o 2º. À meia-noite renova. Fica ligado até você desligar.`
+    : `${quando}: o <strong>1º Pix</strong> do dia na faixa cai na sua conta. À meia-noite renova. Fica ligado até você desligar.`;
 }
 async function confirmarPixNaMinhaConta(tid, ligar) {
   const btn = document.getElementById('pxg-plat-btn');
@@ -5633,11 +5621,7 @@ async function confirmarPixNaMinhaConta(tid, ligar) {
     if ([corpo.min, corpo.max].some(v => isNaN(v) || v < 0)) { toast('err', 'Confira os valores do Pix'); return; }
     if (corpo.max > 0 && corpo.min > corpo.max) { toast('err', 'O valor "a partir de" não pode ser maior que o "até"'); return; }
     Object.assign(corpo, _pxgLerProg());
-    if (corpo.modo === 'diario') {
-      if (!corpo.dias) { toast('err', 'Escolha pelo menos um dia da semana'); return; }
-      if (corpo.horarios.some(h => !/^\d{2}:\d{2}$/.test(h))) { toast('err', 'Confira os horários'); return; }
-      if (corpo.qtd === 2 && corpo.horarios[1] <= corpo.horarios[0]) { toast('err', 'O horário do 2º recebimento precisa ser depois do 1º'); return; }
-    }
+    if (corpo.modo === 'diario' && !corpo.dias) { toast('err', 'Escolha pelo menos um dia da semana'); return; }
   }
   if (btn) { btn.disabled = true; btn.textContent = ligar ? 'Salvando...' : 'Desligando...'; }
   try {
