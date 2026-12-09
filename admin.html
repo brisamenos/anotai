@@ -2915,6 +2915,7 @@ body.theme-light ::-webkit-scrollbar-thumb{background:#cbd5e1}
         <input type="checkbox" id="cli-aviso-pct" style="width:16px;height:16px;margin:0;flex:none">
         <label class="mlabel" for="cli-aviso-pct" style="margin:0;cursor:pointer;flex:1;min-width:220px">Mostrar aviso da nova cobrança no gestor <span style="color:var(--muted);font-weight:400;text-transform:none;letter-spacing:0">· o dono escolhe "Concordo" ou "Falar com o administrador"</span></label>
         <span id="cli-aviso-pct-status" style="font-size:11.5px"></span>
+        <button type="button" class="btn bg2 bsm" id="cli-aviso-pct-wa" style="margin-left:auto" onclick="abrirAvisoPctWa(document.getElementById('cli-id').value)">Enviar no WhatsApp</button>
       </div>
       <span style="grid-column:1/-1;font-size:11.5px;color:var(--muted)">A loja não paga mensalidade: não recebe fatura, aviso de vencimento nem bloqueio. Paga 7% do valor de cada Pix online, descontado de cada Pix na carteira (Pix geral) ou cobrado por dia nos Pix dela (Mercado Pago próprio). Dinheiro e cartão na maquininha não têm taxa. Com conta própria do Mercado Pago, o Pix da loja é só online: a chave Pix manual some do cardápio e do WhatsApp (e volta se desligar). Loja que usa Pix manual e não tem conta própria continua no manual: os 7% dos Pix manuais confirmados são cobrados no dia seguinte pelo seu QR Code (Pix geral), nos próximos pedidos, até quitar; depois o cardápio volta para a chave manual.</span>
     </div>
@@ -5579,7 +5580,13 @@ function renderFaturamento() {
     </tr>`;
   }).join('');
 }
-async function cobrarClienteRapido(id, nome, btn) {
+// Loja escolhida para a nova cobrança (porcentagem ligada ou aviso marcado)
+function _lojaNovaCobranca(c) {
+  return !!c && (Number(c.cobranca_pct) === 1 || Number(c.aviso_pct) === 1 || ['enviado', 'falar', 'dispensou', 'concordou_pendente'].includes(c.aviso_pct_status));
+}
+async function cobrarClienteRapido(id, nome, btn, forcarMensalidade) {
+  const _c = _clientes.find(x => String(x.id) === String(id));
+  if (!forcarMensalidade && _lojaNovaCobranca(_c)) { abrirAvisoPctWa(id, btn); return; }
   if (!confirm(`Disparar cobrança via WhatsApp para ${nome}?`)) return;
   if (btn) { btn.disabled = true; btn.textContent = '⏳ Enviando...'; }
   try {
@@ -5596,6 +5603,50 @@ async function cobrarClienteRapido(id, nome, btn) {
   } catch(e) {
     toast('err', 'Erro: ' + e.message);
     if (btn) { btn.disabled = false; btn.textContent = 'Cobrar'; }
+  }
+}
+// Janela: mensagem da nova cobrança (7% do Pix) para enviar no WhatsApp do dono
+async function abrirAvisoPctWa(id, btnCobrar) {
+  const c = _clientes.find(x => String(x.id) === String(id)) || { id, nome: id };
+  const nome = escapeHtml(c.nome || id);
+  const m = _pxgModal('m-aviso-pct-wa', '560px', `<h2 style="margin-bottom:4px">Nova cobrança: ${nome}</h2>
+    <div style="font-size:12.5px;color:var(--muted);margin-bottom:14px">Mensagem para o dono da loja sobre o fim da mensalidade e os 7% do Pix. Sai pelo WhatsApp de suporte das cobranças. Você pode editar antes de enviar.</div>
+    <div id="apw-corpo" style="font-size:13px;color:var(--text-2);padding:16px 0">Carregando...</div>`);
+  try {
+    const r = await fetch('/api/admin/aviso-pct-wa?tenant_id=' + encodeURIComponent(id), { headers: adminAuthHeader() });
+    if (r.status === 401) { toast('err', 'Sessão expirada'); setTimeout(doLogout, 1500); return; }
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'Não foi possível montar a mensagem');
+    const tel = d.telefone ? '+' + String(d.telefone).replace(/^(\d{2})(\d{2})(\d{4,5})(\d{4})$/, '$1 ($2) $3-$4') : '';
+    document.getElementById('apw-corpo').innerHTML = `
+      <label class="mlabel" for="apw-msg" style="display:block;margin-bottom:6px">Mensagem</label>
+      <textarea id="apw-msg" class="minput" rows="16" style="width:100%;font-size:13px;line-height:1.5;resize:vertical">${escapeHtml(d.mensagem)}</textarea>
+      <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:8px 0 16px">
+        <span>${d.telefone ? 'Vai para ' + escapeHtml(tel) : '<span style="color:var(--danger)">A loja não tem telefone de cobrança nem WhatsApp cadastrado</span>'}</span>
+        <span>${d.ja_concordou ? 'A loja já concordou com a nova cobrança' : 'O aviso com "Concordo" também aparece no painel da loja'}</span>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">
+        ${btnCobrar ? `<button type="button" class="btn bg2 bsm" id="apw-mensal">Cobrar mensalidade normal</button>` : ''}
+        <button type="button" class="btn bg2 bsm" onclick="document.getElementById('m-aviso-pct-wa').remove()">Cancelar</button>
+        <button type="button" class="btn bp bsm" id="apw-enviar" ${d.telefone ? '' : 'disabled'}>Enviar no WhatsApp</button>
+      </div>`;
+    const bm = document.getElementById('apw-mensal');
+    if (bm) bm.onclick = () => { m.remove(); cobrarClienteRapido(id, c.nome || id, btnCobrar, true); };
+    document.getElementById('apw-enviar').onclick = async (ev) => {
+      const b = ev.currentTarget; b.disabled = true; b.textContent = 'Enviando...';
+      try {
+        const rr = await fetch('/api/admin/aviso-pct-wa', { method: 'POST', headers: adminAuthHeader(), body: JSON.stringify({ tenant_id: id, mensagem: document.getElementById('apw-msg').value }) });
+        const dd = await rr.json().catch(() => ({}));
+        if (!rr.ok) throw new Error(dd.error || 'Falha ao enviar');
+        toast('ok', `Mensagem enviada para ${c.nome || 'a loja'}`);
+        const i = _clientes.findIndex(x => String(x.id) === String(id));
+        if (i >= 0 && dd.aviso_ligado) { _clientes[i].aviso_pct = 1; if (_clientes[i].aviso_pct_status !== 'falar') _clientes[i].aviso_pct_status = 'enviado'; }
+        m.remove();
+        try { renderClientes(); renderDash(); } catch (_) {}
+      } catch (e) { toast('err', e.message); b.disabled = false; b.textContent = 'Enviar no WhatsApp'; }
+    };
+  } catch (e) {
+    const el = document.getElementById('apw-corpo'); if (el) el.innerHTML = `<span style="color:var(--danger)">${escapeHtml(e.message)}</span>`;
   }
 }
 async function cobrancaEmMassa() {

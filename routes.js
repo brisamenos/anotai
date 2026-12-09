@@ -8628,6 +8628,60 @@ module.exports = async function handleRoutes(req, res, ctx) {
     return true
   }
 
+  // ── Admin: mensagem da nova cobrança (7% do Pix) no WhatsApp do dono ──
+  // GET monta a mensagem (para o admin revisar/editar); POST envia pelo mesmo
+  // WhatsApp de suporte das cobranças e liga o aviso no gestor (Concordo).
+  if (upath === '/api/admin/aviso-pct-wa' && (req.method === 'GET' || req.method === 'POST')) {
+    const adm = validarSessaoAdmin(req)
+    if (!adm) { send(res, 401, { error: 'Não autorizado' }); return true }
+    try {
+      const body = req.method === 'POST' ? await readBody(req) : null
+      const tid = String((body ? body.tenant_id : params.get('tenant_id')) || '')
+      const t = tid ? db.prepare('SELECT * FROM tenants WHERE id=?').get(tid) : null
+      if (!t) { send(res, 404, { error: 'Loja não encontrada' }); return true }
+      const telefone = _telefoneCobrancaTenant(db, t)
+      const mpProprio = _resolveMpForTenant(db, tid, MP_TOKEN).source === 'tenant'
+      const manual = !mpProprio && _iaEhManual(_iaConfigLoja(db, tid))
+      const jaConcordou = t.aviso_pct_status === 'concordou'
+      const pctTxt = String(COBRANCA_PCT).replace('.', ',') + '%'
+      const exemplo = (20 * COBRANCA_PCT / 100).toFixed(2).replace('.', ',')
+      const padrao = [
+        `Olá, *${t.nome}*! Tudo bem? 😊`,
+        ``,
+        `Tenho uma novidade boa pra sua loja: *você não vai mais pagar mensalidade* do ${_brandNome(t.segmento)}. 🎉`,
+        ``,
+        `A partir de agora funciona assim:`,
+        `✅ Sem mensalidade, sem boleto e sem vencimento`,
+        manual ? `💸 Você paga só *${pctTxt} sobre o Pix* (manual ou online) dos pedidos do cardápio`
+               : `💸 Você paga só *${pctTxt} sobre o Pix online* dos pedidos do cardápio`,
+        `💵 Dinheiro e cartão na maquininha: *nada*, fica tudo com você`,
+        `📊 Mês fraco, você paga menos. Só paga quando vende`,
+        ``,
+        `Exemplo: vendeu R$ 20,00 no Pix, são R$ ${exemplo}. O repasse é automático e você acompanha tudo em *Carteira e saques*, no painel.`,
+        ``,
+        `O Pix está ficando mais vigiado, com novas regras contra golpes, e a tributação está mudando. Ter cada pagamento registrado direto no sistema deixa sua loja organizada e pronta pra prestar contas.`,
+        ``,
+        jaConcordou ? `Qualquer dúvida, é só me chamar aqui. 🤝`
+                    : `Quando abrir o painel, vai aparecer um aviso com tudo explicadinho: é só clicar em *Concordo*. Qualquer dúvida, é só me chamar aqui. 🤝`
+      ].join('\n')
+      if (req.method === 'GET') { send(res, 200, { ok: true, mensagem: padrao, telefone, manual, ja_concordou: jaConcordou }); return true }
+      if (!telefone) { send(res, 400, { error: 'A loja não tem telefone de cobrança nem WhatsApp cadastrado.' }); return true }
+      const msg = String(body?.mensagem || '').trim().slice(0, 3000) || padrao
+      const r = await _svBot.sendText(telefone, msg)
+      if (!r?.ok) { send(res, 502, { error: r?.error || r?.data?.message || 'O WhatsApp recusou o envio' }); return true }
+      // Liga o aviso no gestor para o dono confirmar (se ainda não concordou)
+      if (!jaConcordou) {
+        try { db.prepare(`UPDATE tenants SET aviso_pct=1, aviso_pct_status=CASE WHEN aviso_pct_status='falar' THEN 'falar' ELSE 'enviado' END WHERE id=?`).run(tid) } catch {}
+      }
+      try { db.prepare(`INSERT INTO cobranca_pct_aceites (tenant_id, acao, nome, texto) VALUES (?, 'wa_enviado', ?, ?)`).run(tid, 'Admin', msg.slice(0, 2000)) } catch {}
+      marcarDirty()
+      log('📲', `[AVISO PCT] mensagem da nova cobrança enviada no WhatsApp → ${t.nome} (${telefone})`)
+      try { _registrarAudit(adm, { acao: 'aviso_pct_whatsapp', alvo_tipo: 'tenant', alvo_id: tid, alvo_nome: t.nome || t.slug || tid, detalhes: { telefone } }, req.headers) } catch {}
+      send(res, 200, { ok: true, telefone, aviso_ligado: !jaConcordou })
+    } catch (e) { log('❌', '/api/admin/aviso-pct-wa erro:', e.message); send(res, 500, { error: e.message }) }
+    return true
+  }
+
   // ── Admin: receita da porcentagem (7% do Pix) por loja e por dia ──
   // Período em dias de Brasília (de/ate = AAAA-MM-DD; padrão: mês atual).
   //  - Conta própria / Pix manual (taxa por dia): taxa lançada por dia fechado,
