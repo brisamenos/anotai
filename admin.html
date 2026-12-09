@@ -2755,6 +2755,11 @@ body.theme-light ::-webkit-scrollbar-thumb{background:#cbd5e1}
         <input type="checkbox" id="cli-cobranca-pct" style="width:16px;height:16px;margin:0" onchange="_cliPctMudou()">
         <label class="mlabel" for="cli-cobranca-pct" style="margin:0;cursor:pointer">Cobrança por porcentagem (sem mensalidade) <span style="color:var(--muted);font-weight:400">· 7% do Pix online</span></label>
       </div>
+      <div id="cli-pct-desde-wrap" style="display:none;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 0 6px">
+        <label class="mlabel" for="cli-pct-desde" style="margin:0">Começar a cobrar a partir de</label>
+        <select class="minput" id="cli-pct-desde" style="width:auto;min-width:170px;padding:6px 10px"></select>
+        <span id="cli-pct-desde-info" style="font-size:11.5px;color:var(--muted)"></span>
+      </div>
       <span style="font-size:11.5px;color:var(--muted)">A loja não paga mensalidade: não recebe fatura, aviso de vencimento nem bloqueio. Paga 7% do valor de cada Pix online, descontado de cada Pix na carteira (Pix geral) ou cobrado por dia nos Pix dela (Mercado Pago próprio). Dinheiro e cartão na maquininha não têm taxa. Enquanto estiver ligada, o Pix da loja é só online: a chave Pix manual some do cardápio e do WhatsApp (e volta se desligar).</span>
     </div>
     <div class="mrow2" style="margin-top:12px" id="cli-voz-row">
@@ -4479,12 +4484,45 @@ async function _abrirModalClienteAsync(id) {
   cliIaTesteStatus();
   cliEstimaCarregar(id);
   _cliPctMudou(true);
+  _cliPctCarregarDesde(id);
   abrirModal('m-cliente');
 }
 function editarCliente(id) { abrirModalCliente(id); }
 // Cobrança por porcentagem: sem mensalidade → sem vencimento nem preço de mensalidade
+// "Começar a cobrar a partir de" (taxa por dia, loja com Mercado Pago próprio):
+// hoje, ontem ou anteontem. Ex.: ligou de madrugada e quer cobrar as vendas
+// da noite anterior → escolhe "Ontem"; a cobrança sai no fechamento das 4h.
+function _cliPctOpcoesDesde(atual) {
+  const sel = document.getElementById('cli-pct-desde'); if (!sel) return;
+  const hoje = _hojeBRISO(), nomes = ['Hoje', 'Ontem', 'Anteontem'];
+  const dia = n => { const d = new Date(hoje + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - n); return d.toISOString().slice(0, 10); };
+  const fmt = iso => iso.slice(8, 10) + '/' + iso.slice(5, 7);
+  const ops = nomes.map((n, i) => ({ v: dia(i), t: n + ' (' + fmt(dia(i)) + ')' }));
+  if (atual && !ops.some(o => o.v === atual)) ops.push({ v: atual, t: 'Desde ' + fmt(atual) });
+  sel.innerHTML = ops.map(o => `<option value="${o.v}">${o.t}</option>`).join('');
+  sel.value = atual || ops[0].v;
+  sel.dataset.orig = atual || '';
+}
+async function _cliPctCarregarDesde(id) {
+  const wrap = document.getElementById('cli-pct-desde-wrap'), info = document.getElementById('cli-pct-desde-info');
+  _cliPctOpcoesDesde(null); if (info) info.textContent = '';
+  if (wrap) wrap.dataset.mpProprio = '';
+  if (!id) { _cliPctMudou(true); return; }
+  try {
+    const r = await fetch('/api/admin/cobranca-pct?tenant_id=' + encodeURIComponent(id), { headers: adminAuthHeader() });
+    const d = await r.json().catch(() => ({}));
+    if (r.ok) {
+      if (wrap) wrap.dataset.mpProprio = d.mp_proprio ? '1' : '0';
+      _cliPctOpcoesDesde(d.desde_dia || null);
+      if (info) info.textContent = d.mp_proprio ? 'O dia é fechado às 4h do dia seguinte.' : 'Loja no Pix geral: a taxa sai de cada Pix, a partir de agora.';
+    }
+  } catch (e) {}
+  _cliPctMudou(true);
+}
 function _cliPctMudou(soAplicar) {
   const on = document.getElementById('cli-cobranca-pct').checked;
+  const _dw = document.getElementById('cli-pct-desde-wrap');
+  if (_dw) _dw.style.display = on && _dw.dataset.mpProprio !== '0' ? 'flex' : 'none';
   const exp = document.getElementById('cli-expira'), val = document.getElementById('cli-valor-personalizado');
   if (on) {
     if (exp.value && exp.value < '2099-01-01') exp.dataset.antes = exp.value;
@@ -4606,9 +4644,12 @@ async function salvarCliente() {
     if (!error) { const errEst = await cliEstimaSalvar(id); if (errEst) { toast('err', 'Cliente salvo, mas a Estima não: ' + errEst); return; } }
     // Cobrança por porcentagem (7% do Pix online, sem mensalidade)
     const pctEl = document.getElementById('cli-cobranca-pct');
-    if (!error && pctEl && (pctEl.checked ? '1' : '0') !== pctEl.dataset.orig) {
+    const desdeEl = document.getElementById('cli-pct-desde');
+    const desdeMudou = !!(pctEl?.checked && desdeEl && document.getElementById('cli-pct-desde-wrap')?.style.display !== 'none'
+      && desdeEl.value && desdeEl.value !== (desdeEl.dataset.orig || (pctEl.dataset.orig === '1' ? '' : _hojeBRISO())));
+    if (!error && pctEl && ((pctEl.checked ? '1' : '0') !== pctEl.dataset.orig || desdeMudou)) {
       try {
-        const rp = await fetch('/api/admin/cobranca-pct', { method: 'POST', headers: adminAuthHeader(), body: JSON.stringify({ tenant_id: id, ativo: pctEl.checked, expires_at: pctEl.checked ? null : expira }) });
+        const rp = await fetch('/api/admin/cobranca-pct', { method: 'POST', headers: adminAuthHeader(), body: JSON.stringify({ tenant_id: id, ativo: pctEl.checked, expires_at: pctEl.checked ? null : expira, desde_dia: pctEl.checked && desdeEl?.value ? desdeEl.value : null }) });
         const dp = await rp.json().catch(() => ({}));
         if (!rp.ok) { toast('err', 'Cliente salvo, mas a cobrança por porcentagem não: ' + (dp.error || 'erro')); return; }
         const i = _clientes.findIndex(c => c.id === id);
