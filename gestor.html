@@ -557,7 +557,7 @@ function temaToggleRapido() {
 <div class="page" id="page-pedidos-mesa">
   <div class="gz-page-head">
     <div><div class="gz-page-title">Pedidos Mesa</div><div class="gz-page-sub">Pedidos separados por mesa</div></div>
-    <div style="display:flex;gap:8px;align-items:center">
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
       <label style="display:flex;align-items:center;gap:7px;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:6px 12px;cursor:pointer;flex-shrink:0">
         <div class="toggle" id="mesa-auto-accept" onclick="toggleMesaAutoAccept(this)"></div>
         <span style="font-size:12px;font-weight:500">Aceitar automaticamente</span>
@@ -2675,7 +2675,7 @@ Use no seu próximo pedido.</textarea>
   <div class="ph"><div><div class="pt">Meu desempenho</div><div class="ps">Faturamento, pedidos e itens mais vendidos por período</div></div>
     <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap">
       <span style="font-size:11.5px;color:var(--muted);font-weight:600;margin-right:4px">Período:</span>
-      <div style="display:flex;gap:4px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:3px">
+      <div style="display:flex;gap:4px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:3px;flex-wrap:wrap">
         <button class="btn bg desemp-prd-btn" id="dpb-diario"  onclick="setDesempPrd('diario')" style="padding:5px 12px;border-radius:7px;font-size:11.5px;border:none">Diário</button>
         <button class="btn bg desemp-prd-btn" id="dpb-semanal" onclick="setDesempPrd('semanal')" style="padding:5px 12px;border-radius:7px;font-size:11.5px;border:none">Semanal</button>
         <button class="btn bg desemp-prd-btn" id="dpb-mensal"  onclick="setDesempPrd('mensal')" style="padding:5px 12px;border-radius:7px;font-size:11.5px;border:none">Mensal</button>
@@ -2704,7 +2704,7 @@ Use no seu próximo pedido.</textarea>
     </div>
   </div>
   <div class="desemp-grid" id="desemp-grid"></div>
-  <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+  <div class="gz-cols-mobile" style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
     <div class="card"><div class="card-title"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" style="display:inline-block;vertical-align:middle;flex-shrink:0" xmlns="http://www.w3.org/2000/svg"><path d="M2 12V7M6 12V3M10 12V8M14 12V5" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg> Pedidos por dia da semana</div>
       <div class="bar-chart-wrap" id="desemp-bar"></div>
     </div>
@@ -2722,7 +2722,7 @@ Use no seu próximo pedido.</textarea>
       <div class="gz-page-sub">Vendas, produtos, clientes e financeiro em um só lugar</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-      <div style="display:flex;gap:4px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:3px;align-items:center">
+      <div style="display:flex;gap:4px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:3px;align-items:center;flex-wrap:wrap">
         <button class="rel-periodo-btn" id="rpb-diario"  onclick="setRelPeriodo('diario')"  style="padding:4px 12px;border-radius:7px;font-size:11.5px;font-weight:600;border:none;cursor:pointer;background:none;color:var(--muted);transition:all .15s">Hoje</button>
         <button class="rel-periodo-btn" id="rpb-ontem"   onclick="setRelPeriodo('ontem')"   style="padding:4px 12px;border-radius:7px;font-size:11.5px;font-weight:600;border:none;cursor:pointer;background:none;color:var(--muted);transition:all .15s">Ontem</button>
         <button class="rel-periodo-btn" id="rpb-semanal" onclick="setRelPeriodo('semanal')" style="padding:4px 12px;border-radius:7px;font-size:11.5px;font-weight:600;border:none;cursor:pointer;background:none;color:var(--muted);transition:all .15s">Semana</button>
@@ -2999,7 +2999,7 @@ Use no seu próximo pedido.</textarea>
 
   <!-- ═══ TAB SATISFAÇÃO ═══ -->
   <div class="ts" id="t-rel-satisfacao">
-    <div style="display:grid;grid-template-columns:280px 1fr;gap:14px">
+    <div class="gz-cols-mobile" style="display:grid;grid-template-columns:280px 1fr;gap:14px">
       <div class="card" style="padding:18px">
         <div class="card-title">Resumo de avaliações</div>
         <div id="rel-sat-resumo" style="margin-top:12px"></div>
@@ -3056,7 +3056,7 @@ Use no seu próximo pedido.</textarea>
     <div class="sc" style="--ca:var(--accent3)"><div class="si2"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" style="display:inline-block;vertical-align:middle;flex-shrink:0" xmlns="http://www.w3.org/2000/svg"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.5 10c.5 1 1.5 1.5 2.5 1.5s2-.5 2.5-1.5" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="5.5" cy="7" r=".6" fill="currentColor"/><circle cx="10.5" cy="7" r=".6" fill="currentColor"/></svg></div><div class="sl">Satisfeitos</div><div class="sv">94%</div></div>
     <div class="sc" style="--ca:var(--danger)"><div class="si2"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" style="display:inline-block;vertical-align:middle;flex-shrink:0" xmlns="http://www.w3.org/2000/svg"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.5 11c.5-1 1.5-1.5 2.5-1.5s2 .5 2.5 1.5" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="5.5" cy="7" r=".6" fill="currentColor"/><circle cx="10.5" cy="7" r=".6" fill="currentColor"/></svg></div><div class="sl">Insatisfeitos</div><div class="sv">6%</div></div>
   </div>
-  <div style="display:grid;grid-template-columns:280px 1fr;gap:16px">
+  <div class="gz-cols-mobile" style="display:grid;grid-template-columns:280px 1fr;gap:16px">
     <div class="card"><div class="card-title">Distribuição de notas</div><div id="sat-bars"></div></div>
     <div class="card"><div class="card-title"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" style="display:inline-block;vertical-align:middle;flex-shrink:0" xmlns="http://www.w3.org/2000/svg"><path d="M2 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H5l-3 2V4z" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg> Últimas avaliações</div><div id="sat-reviews"></div></div>
   </div>
@@ -3075,7 +3075,7 @@ Use no seu próximo pedido.</textarea>
   </div>
 
   <!-- Card principal do plano -->
-  <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px" id="plano-grid">
+  <div class="gz-cols-mobile" style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px" id="plano-grid">
 
     <!-- Plano atual -->
     <div class="card" style="padding:24px;position:relative;overflow:hidden" id="plano-card-principal">
@@ -3656,7 +3656,7 @@ Use no seu próximo pedido.</textarea>
     </div>
   </div>
 
-  <div style="display:grid;grid-template-columns:1fr 300px;gap:16px">
+  <div class="gz-cols-mobile" style="display:grid;grid-template-columns:1fr 300px;gap:16px">
 
     <!-- ══ COLUNA ESQUERDA: CONFIG ══ -->
     <div style="display:flex;flex-direction:column;gap:16px">
@@ -4089,7 +4089,7 @@ Use no seu próximo pedido.</textarea>
     <div class="sc" style="--ca:var(--accent3)"><div class="sl">Ambiente</div><div class="sv" id="fiscal-stat-ambiente" style="font-size:18px">Homolog.</div></div>
   </div>
 
-  <div style="display:grid;grid-template-columns:minmax(300px,420px) 1fr;gap:14px;align-items:start">
+  <div class="gz-cols-mobile" style="display:grid;grid-template-columns:minmax(300px,420px) 1fr;gap:14px;align-items:start">
     <div class="card" style="padding:18px">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px">
         <div class="card-title" style="margin:0">Configuração fiscal</div>

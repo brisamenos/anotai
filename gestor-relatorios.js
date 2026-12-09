@@ -917,9 +917,9 @@ async function renderDesempenho() {
     };
 
     const metrics = [
-      { key:'faturamento', label:'Faturamento', val: 'R$ ' + faturamento.toFixed(2).replace('.',','), color:'var(--accent3)' },
+      { key:'faturamento', label:'Faturamento sem frete', val: 'R$ ' + faturamento.toFixed(2).replace('.',','), color:'var(--accent3)' },
       { key:'pedidos', label:'Total de pedidos', val: totalPedidos, color:'var(--accent)' },
-      { key:'ticket', label:'Ticket médio', val: 'R$ ' + ticketMedio.toFixed(2).replace('.',','), color:'var(--purple)' },
+      { key:'ticket', label:'Ticket médio sem frete', val: 'R$ ' + ticketMedio.toFixed(2).replace('.',','), color:'var(--purple)' },
       { key:'mesas', label:'Mesas atendidas', val: mesasSet.size, color:'var(--success)' },
       { key:'itens', label:'Itens vendidos', val: itensQtd, color:'var(--accent2,var(--accent))' },
       { key:'cancelamentos', label:'Cancelamentos', val: cancelados + (taxaCancelamento > 0 ? ` (${taxaCancelamento.toFixed(1)}%)` : ''), color: cancelados > 0 ? 'var(--danger)' : 'var(--muted)' },

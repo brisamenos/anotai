@@ -2827,3 +2827,12 @@ body.cp-theme-rendered #page-cardapio-publico .cp-tema-card:not(.cp-theme-card){
   border-color:var(--accent);background:var(--accent-dim);color:var(--accent);
 }
 
+
+/* Celular: blocos lado a lado (conteúdo + painel lateral) passam a ficar um
+   embaixo do outro, em vez de cortar ou espremer a coluna da direita
+   (Satisfação, Desempenho, Fiscal, DRE, Meu plano, Impressão). */
+@media(max-width:760px){
+  .gz-cols-mobile{grid-template-columns:1fr !important}
+  .gz-cols-mobile > *{min-width:0}
+  #img-grid{grid-template-columns:repeat(2,1fr) !important}
+}

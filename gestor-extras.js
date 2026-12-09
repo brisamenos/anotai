@@ -1,3 +1,14 @@
+// Data/hora gravada pelo servidor (UTC). O SQLite grava sem fuso
+// ("2026-08-09 18:07:00"); lido direto, o navegador acharia que já é
+// horário de Brasília e mostraria 3 h a mais. Aceita também ISO com "Z".
+function _dtServidor(s) {
+  if (!s) return null;
+  const str = String(s).trim();
+  if (/(Z|[+-]\d{2}:?\d{2})$/.test(str)) { const d = new Date(str); return isNaN(d) ? null : d; }
+  const m = str.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/);
+  if (m) return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0)));
+  const d = new Date(str); return isNaN(d) ? null : d;
+}
 // ═══════════════════════════════════════════════════════════
 // GESTOR-EXTRAS: Histórico, Fornecedores, Contas a Pagar,
 //                DRE Simplificado, Exportação de Relatórios
@@ -96,7 +107,7 @@ async function _histBuscar() {
         // horário LOCAL do dispositivo, mostrando a hora errada (não batia
         // com Brasília). Acrescenta "Z" pra deixar explícito que é UTC, e
         // força a exibição no fuso de Brasília independente do dispositivo.
-        const dt = o.created_at ? new Date(o.created_at.replace(' ', 'T') + 'Z').toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',timeZone:'America/Sao_Paulo'}) : '';
+        const dt = _dtServidor(o.created_at) ? _dtServidor(o.created_at).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',timeZone:'America/Sao_Paulo'}) : '';
         const num = o.order_num || o.id;
         return `<tr>
           <td style="font-weight:750;color:var(--accent);white-space:nowrap">#${num}</td>
@@ -205,7 +216,7 @@ function histDetalhe(id) {
   const num = o.order_num || o.id;
   // Mesmo motivo do fix na listagem: "Z" garante interpretação como UTC,
   // e timeZone força exibição em Brasília independente do dispositivo.
-  const dt = o.created_at ? new Date(o.created_at.replace(' ', 'T') + 'Z').toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}) : '';
+  const dt = _dtServidor(o.created_at) ? _dtServidor(o.created_at).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}) : '';
   const subtotal = items.reduce((s,i) => s + (parseFloat(i.price||0) * (i.qty||1)), 0);
   const esc = typeof _printHtmlEscape === 'function' ? _printHtmlEscape : (s => String(s ?? ''));
 
@@ -566,12 +577,19 @@ async function renderDRE() {
   }
 
   try {
-    const deISO = de + 'T00:00:00';
-    const ateISO = ate + 'T23:59:59.999Z';
+    // Período em horário de Brasília (UTC-3): do início do dia "de" até o fim
+    // do dia "até". O banco grava em UTC no formato "AAAA-MM-DD HH:MM:SS";
+    // antes o filtro usava "AAAA-MM-DDT00:00:00", que na comparação de texto
+    // deixava de fora o primeiro dia inteiro e a noite do último dia.
+    const [dy, dm, dd] = de.split('-').map(Number), [ay, am, ad] = ate.split('-').map(Number);
+    const iniUTC = new Date(Date.UTC(dy, dm - 1, dd, 3, 0, 0));
+    const fimUTC = new Date(Date.UTC(ay, am - 1, ad + 1, 3, 0, 0));
+    const _sqlUTC = d => d.toISOString().replace('T', ' ').replace(/\.\d{3}Z$/, '');
+    const deISO = iniUTC.toISOString(), ateISO = new Date(fimUTC.getTime() - 1).toISOString();
 
     const [{ data: ordersRaw }, { data: movsRaw }, { data: contasRaw }] = await Promise.all([
-      sb.from('orders').select('id,status,total,taxa,created_at')
-        .gte('created_at', deISO).lte('created_at', ateISO),
+      sb.from('orders').select('id,status,total,taxa,items,created_at')
+        .gte('created_at', _sqlUTC(iniUTC)).lt('created_at', _sqlUTC(fimUTC)),
       sb.from('movimentos').select('*').order('id', { ascending: false }).limit(1000),
       sb.from('contas_pagar').select('*').gte('vencimento', de).lte('vencimento', ate)
     ]);
@@ -606,6 +624,63 @@ async function renderDRE() {
     const lucro = receita - despesasTotal;
     const margem = receita > 0 ? (lucro / receita * 100).toFixed(1) : '0';
 
+    // Custo dos produtos vendidos pela ficha técnica do Estoque: o que saiu de
+    // ingrediente/produto nos pedidos do período × custo atual de cada um.
+    // Só informativo — não entra no lucro acima, porque a compra desses
+    // ingredientes já costuma estar lançada em Saídas do caixa ou Contas pagas.
+    let cmv = 0, pedidosComFicha = 0, vendasComFicha = 0;
+    try {
+      const ids = new Set(validos.map(o => Number(o.id)));
+      if (ids.size) {
+        const folga = 3 * 864e5; // a baixa pode ser gravada um pouco depois do pedido
+        const [{ data: movEst }, { data: estRows }] = await Promise.all([
+          sb.from('estoque_movimentos').select('order_id,item_id,estoque_id,tipo,qty')
+            .in('tipo', ['saida', 'estorno'])
+            .gte('created_at', _sqlUTC(new Date(iniUTC.getTime() - folga)))
+            .lt('created_at', _sqlUTC(new Date(fimUTC.getTime() + folga))),
+          sb.from('estoque').select('id,cost')
+        ]);
+        const custo = new Map((estRows || []).map(e => [Number(e.id), parseFloat(e.cost) || 0]));
+        const comFicha = new Map(); // pedido -> produtos que têm ficha técnica
+        for (const m of (movEst || [])) {
+          const oid = Number(m.order_id);
+          if (!ids.has(oid)) continue;
+          const v = (parseFloat(m.qty) || 0) * (custo.get(Number(m.estoque_id)) || 0);
+          if (m.tipo === 'saida') {
+            cmv += v;
+            if (!comFicha.has(oid)) comFicha.set(oid, new Set());
+            if (m.item_id != null) comFicha.get(oid).add(Number(m.item_id));
+          } else cmv -= v;
+        }
+        cmv = Math.max(0, cmv);
+        pedidosComFicha = comFicha.size;
+        // Vendas só desses produtos (a margem é sobre eles, não sobre tudo)
+        const idPorNome = new Map((typeof items !== 'undefined' && Array.isArray(items) ? items : []).map(i => [String(i.name || '').trim().toLowerCase(), Number(i.id)]));
+        for (const o of validos) {
+          const prods = comFicha.get(Number(o.id));
+          if (!prods || !prods.size) continue;
+          let its = o.items;
+          if (typeof its === 'string') { try { its = JSON.parse(its); } catch { its = []; } }
+          for (const it of (Array.isArray(its) ? its : [])) {
+            if (!it || it.cancelado || it.status === 'cancelado' || it.item_status === 'cancelado') continue;
+            const pid = Number(it.item_id ?? it.id) || idPorNome.get(String(it.name || '').trim().toLowerCase());
+            if (prods.has(pid)) vendasComFicha += (parseFloat(it.price) || 0) * (parseFloat(it.qty) || 1);
+          }
+        }
+      }
+    } catch (e) { console.warn('[DRE] custo pela ficha técnica:', e?.message); }
+    const margemBruta = vendasComFicha - cmv;
+    const margemBrutaPct = vendasComFicha > 0 ? (margemBruta / vendasComFicha * 100).toFixed(1) : '0';
+    const blocoCusto = pedidosComFicha > 0 ? `
+          <div style="margin-top:14px;padding-top:12px;border-top:1px dashed var(--border)">
+            <div class="card-title" style="font-size:12.5px;margin-bottom:6px">Margem dos produtos com ficha técnica</div>
+            <div style="display:flex;justify-content:space-between;gap:10px;padding:6px 0"><span style="font-weight:600">Vendas desses produtos</span><span>${_money(vendasComFicha)}</span></div>
+            <div style="display:flex;justify-content:space-between;gap:10px;padding:6px 0"><span style="font-weight:600;color:var(--danger)">( − ) Custo dos ingredientes</span><span style="color:var(--danger)">- ${_money(cmv)}</span></div>
+            <div style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-top:1px solid var(--border)"><span style="font-weight:700">= Margem bruta</span><span style="font-weight:700">${_money(margemBruta)} <span style="color:var(--muted);font-weight:600">(${margemBrutaPct}%)</span></span></div>
+            <div style="font-size:11px;color:var(--muted);line-height:1.45;margin-top:4px">Só os produtos ligados ao estoque pela ficha técnica, com o custo atual de cada ingrediente (aparecem em ${pedidosComFicha} de ${validos.length} ${validos.length === 1 ? 'pedido' : 'pedidos'}). É um número à parte e não muda o lucro líquido.</div>
+          </div>` : `
+          <div style="margin-top:14px;padding-top:12px;border-top:1px dashed var(--border);font-size:11.5px;color:var(--muted);line-height:1.45">Quer saber o custo dos produtos vendidos e a margem de cada venda? Ligue seus produtos aos ingredientes em <b>Controle de estoque › Ficha técnica</b> e informe o custo de cada ingrediente.</div>`;
+
     // Categorizar contas pagas
     const catMap = {};
     (contasRaw||[]).filter(c => c.status === 'pago').forEach(c => {
@@ -626,13 +701,14 @@ async function renderDRE() {
         <div class="sc" style="--ca:var(--accent3)"><div class="sl">Contas pendentes</div><div class="sv">${_money(contasPend)}</div><div class="str">A vencer no período</div></div>
       </div>
 
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+      <div class="gz-cols-mobile" style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
         <div class="card" style="padding:18px">
           <div class="card-title" style="margin-bottom:14px">Demonstrativo</div>
           <div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border)"><span style="font-weight:600;color:var(--success)">( + ) Receita bruta</span><span style="font-weight:700;color:var(--success)">${_money(receita)}</span></div>
           <div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border)"><span style="font-weight:600;color:var(--danger)">( − ) Saídas do caixa</span><span style="color:var(--danger)">- ${_money(saidasMov)}</span></div>
           <div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border)"><span style="font-weight:600;color:var(--danger)">( − ) Contas pagas</span><span style="color:var(--danger)">- ${_money(contasPagas)}</span></div>
           <div style="display:flex;justify-content:space-between;padding:12px 0;border-top:2px solid var(--border);margin-top:4px"><span style="font-weight:800;font-size:14px">= Lucro líquido</span><span style="font-weight:800;font-size:14px;color:${lucro>=0?'var(--accent)':'var(--danger)'}">${_money(lucro)}</span></div>
+          ${blocoCusto}
         </div>
 
         <div class="card" style="padding:18px">
@@ -679,7 +755,7 @@ async function relExportarCompleto() {
     csv += '#;Cliente;Telefone;Endereço;Itens;Total;Taxa;Pagamento;Status;Mesa;Garçom;Data\n';
     (data.orders||[]).forEach(o => {
       const itens = Array.isArray(o.items) ? o.items.map(i => `${i.qty}x ${i.name}`).join(' | ') : '';
-      const dt = o.created_at ? new Date(o.created_at).toLocaleString('pt-BR') : '';
+      const dt = _dtServidor(o.created_at) ? _dtServidor(o.created_at).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '';
       csv += `${o.order_num||o.id};${(o.client||'').replace(/;/g,' ')};${o.phone||''};${(o.addr||'').replace(/;/g,' ')};${itens.replace(/;/g,' ')};${parseFloat(o.total||0).toFixed(2)};${parseFloat(o.taxa||0).toFixed(2)};${o.pag||''};${o.status};${o.mesa_num||''};${o.garcom_nome||''};${dt}\n`;
     });
 
