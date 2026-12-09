@@ -8117,6 +8117,28 @@ module.exports = async function handleRoutes(req, res, ctx) {
   }
 
   // ── Saldo da carteira ────────────────────────────────
+  // Taxa de serviço do Pix: os pedidos de um dia que tiveram os R$ 0,99
+  // (gestor confere quem pagou). Cancelados aparecem marcados, sem contar.
+  if (req.method === 'GET' && upath === '/api/carteira/taxa-servico-pedidos') {
+    const tid = req.headers['x-tenant-id']
+    if (!tid) { send(res, 400, { error: 'x-tenant-id obrigatório' }); return true }
+    if (!requireFinanceAccess(tid)) return true
+    const dia = String(params.get('dia') || '')
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) { send(res, 400, { error: 'dia inválido' }); return true }
+    try {
+      const [ini, fim] = _pixTaxaJanela(dia)
+      const pedidos = db.prepare(`SELECT o.id, o.order_num, o.client, o.pag, o.status, o.created_at, COALESCE(o.total,0) + COALESCE(o.taxa,0) AS total,
+          ${_SQL_TAXA_PIX_CLIENTE} AS taxa_servico
+        FROM orders o WHERE o.tenant_id=? AND o.items LIKE '%taxa_servico_pix%' AND o.created_at >= ? AND o.created_at < ?
+          AND o.status IN ('producao','pronto','saiu','entregue','finalizado','cancelado')
+        ORDER BY o.created_at`).all(tid, ini, fim)
+        .map(o => ({ pedido: o.order_num || o.id, cliente: o.client || 'Cliente', pag: o.pag === 'pix_manual' ? 'Pix manual' : 'Pix online',
+          hora: o.created_at, total: _r2(o.total), taxa_servico: _r2(o.taxa_servico), cancelado: o.status === 'cancelado' }))
+      send(res, 200, { ok: true, dia, pedidos, total: _r2(pedidos.filter(p => !p.cancelado).reduce((a, p) => a + p.taxa_servico, 0)) })
+    } catch (e) { send(res, 500, { error: e.message }) }
+    return true
+  }
+
   if (req.method === 'GET' && upath === '/api/carteira') {
     const tid = req.headers['x-tenant-id']
     if (!tid) { send(res, 400, { error: 'x-tenant-id obrigatório' }); return true }
@@ -8194,13 +8216,38 @@ module.exports = async function handleRoutes(req, res, ctx) {
           let historico = []
           if (conta) {
             try {
-              historico = db.prepare(`SELECT x.tipo, x.ref_dia, x.base, x.pct, x.valor, x.created_at, p.valor AS pix_valor,
-                  (SELECT o.order_num FROM orders o WHERE o.id = p.order_id) AS order_num
+              // Quanto estava pendente antes de cada lançamento (para o repasse
+              // mostrar "havia R$ X pendente" e quanto sobrou de crédito)
+              const antes = new Map(); let corrente = 0
+              for (const r of db.prepare('SELECT id, valor FROM pix_plat_taxa WHERE tenant_id=? ORDER BY created_at, id').all(tid)) { antes.set(r.id, _r2(corrente)); corrente += Number(r.valor) || 0 }
+              historico = db.prepare(`SELECT x.id, x.tipo, x.ref_dia, x.base, x.pct, x.valor, x.created_at, p.valor AS pix_valor, p.payer_name,
+                  (SELECT o.order_num FROM orders o WHERE o.id = p.order_id) AS order_num,
+                  (SELECT o.client FROM orders o WHERE o.id = p.order_id) AS cliente
                 FROM pix_plat_taxa x LEFT JOIN pagamentos_pix p ON p.id = x.pagamento_id
                 WHERE x.tenant_id=? AND ((x.tipo='pix' AND COALESCE(p.via_taxa_servico,0)=1) OR (x.tipo='ajuste' AND x.pct=100) OR (x.tipo='taxa' AND x.pct=100 AND x.valor <> 0))
                 ORDER BY x.created_at DESC, x.id DESC LIMIT 60`).all(tid)
-                .map(h => ({ tipo: h.tipo === 'pix' ? 'repasse' : h.tipo === 'taxa' ? 'acumulado' : 'ajuste', dia: h.ref_dia || null, quando: h.created_at,
-                  valor: _r2(Math.abs(h.valor)), pedidos: h.tipo === 'taxa' ? Math.round((h.base || 0) / TAXA_PIX_CLIENTE) : null, pedido: h.order_num || null }))
+                .map(h => {
+                  const out = { tipo: h.tipo === 'pix' ? 'repasse' : h.tipo === 'taxa' ? 'acumulado' : 'ajuste', dia: h.ref_dia || null, quando: h.created_at,
+                    valor: _r2(Math.abs(h.valor)), pedidos: h.tipo === 'taxa' ? Math.round((h.base || 0) / TAXA_PIX_CLIENTE) : null, pedido: h.order_num || null }
+                  if (h.tipo === 'pix') {
+                    const pend = antes.get(h.id) || 0
+                    out.cliente = h.cliente || h.payer_name || null
+                    out.pendente_antes = Math.max(0, pend)
+                    out.credito_depois = Math.max(0, _r2(Math.abs(h.valor) - Math.max(0, pend)))
+                    out.falta_depois = Math.max(0, _r2(pend - Math.abs(h.valor)))
+                  }
+                  return out
+                })
+              // Dias que ainda não fecharam (entram às 4h do dia seguinte)
+              const hojeBR = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10)
+              const ultDia = db.prepare(`SELECT MAX(ref_dia) AS d FROM pix_plat_taxa WHERE tenant_id=? AND tipo='taxa'`).get(tid)?.d
+              const abertos = []
+              for (let d = ultDia ? new Date(Date.UTC(+ultDia.slice(0, 4), +ultDia.slice(5, 7) - 1, +ultDia.slice(8, 10) + 1)).toISOString().slice(0, 10) : hojeBR;
+                d <= hojeBR; d = new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10) + 1)).toISOString().slice(0, 10)) {
+                const b = _pixTaxaBaseDia(db, tid, d, 'servico')
+                if (b > 0.004) abertos.unshift({ tipo: 'aberto', dia: d, valor: b, pedidos: Math.round(b / TAXA_PIX_CLIENTE) })
+              }
+              historico = abertos.concat(historico)
             } catch {}
           }
           return { valor: v, limite: TAXA_PIX_CLIENTE_LIMITE, acumula: conta, saldo: conta ? _pixTaxaSaldo(db, tid) : 0, historico }

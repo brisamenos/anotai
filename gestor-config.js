@@ -679,22 +679,63 @@ let _crtPct = 0; // plano por porcentagem: % da taxa sobre o Pix online (0 = nã
 
 // Quadro do dia (plano por porcentagem), discreto: total de Pix online do
 // último dia fechado e quanto falta repassar. Sem taxa, sem histórico.
-// Histórico da taxa de serviço do Pix: o que juntou por dia e cada repasse
+// Histórico da taxa de serviço do Pix: o que juntou por dia (toque para ver
+// os pedidos e os clientes que pagaram), cada repasse e as taxas devolvidas
 function _crtTaxaServicoHist(lista) {
-  if (!lista.length) return '<div style="font-size:12.5px;color:var(--muted);padding:10px 0">Nada ainda. O primeiro dia entra às 4h do dia seguinte.</div>';
+  if (!lista.length) return '<div style="font-size:12.5px;color:var(--muted);padding:10px 0">Nada ainda. Os pedidos no Pix com a taxa aparecem aqui.</div>';
   const _fR = v => 'R$ ' + (parseFloat(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const dia = v => { const p = String(v || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] : ''; };
   const quando = v => { const d = new Date(String(v || '').replace(' ', 'T') + 'Z'); return isNaN(d) ? '' : d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'America/Sao_Paulo' }) + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }); };
-  return `<div style="border:1px solid var(--border);border-radius:10px;max-height:320px;overflow:auto">` + lista.map(h => {
-    const titulo = h.tipo === 'repasse' ? `Taxa de serviço repassada${h.pedido ? ' · pedido #' + String(h.pedido).padStart(3, '0') : ''}`
-      : h.tipo === 'acumulado' ? `Taxa de serviço · ${h.pedidos} pedido${h.pedidos === 1 ? '' : 's'} no Pix`
-      : 'Pedido cancelado · taxa devolvida';
-    const data = h.tipo === 'acumulado' ? dia(h.dia) : quando(h.quando);
-    const cor = h.tipo === 'repasse' || h.tipo === 'ajuste' ? 'var(--success)' : 'var(--text)';
-    return `<div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline;padding:9px 12px;border-bottom:1px solid var(--border)">
-      <div style="min-width:0"><div style="font-size:13px;font-weight:600">${titulo}</div><div style="font-size:11.5px;color:var(--muted)">${data}</div></div>
-      <div style="white-space:nowrap;font-weight:800;color:${cor}">${_fR(h.valor)}</div></div>`;
+  const num = n => '#' + String(n).padStart(3, '0');
+  return `<div style="border:1px solid var(--border);border-radius:10px;max-height:420px;overflow:auto">` + lista.map((h, k) => {
+    const comPedidos = (h.tipo === 'acumulado' || h.tipo === 'aberto') && h.pedidos > 0;
+    let titulo, sub, cor = 'var(--text)';
+    if (h.tipo === 'repasse') {
+      titulo = 'Taxa de serviço repassada' + (h.pedido ? ' · pedido ' + num(h.pedido) : '');
+      cor = 'var(--success)';
+      const partes = [quando(h.quando)];
+      if (h.cliente) partes.push('pago por ' + _escHtmlCrt(h.cliente));
+      sub = partes.join(' · ') + `<div style="margin-top:3px;color:var(--text-2)">Havia <b>${_fR(h.pendente_antes)}</b> de taxa pendente: esse Pix foi para a plataforma para quitar.${h.credito_depois > 0.004 ? ` Sobrou <b>${_fR(h.credito_depois)}</b> de crédito para as próximas taxas.` : ''}${h.falta_depois > 0.004 ? ` Ficou faltando <b>${_fR(h.falta_depois)}</b>.` : ''}</div>`;
+    } else if (h.tipo === 'ajuste') {
+      titulo = 'Pedido cancelado · taxa devolvida'; sub = quando(h.quando); cor = 'var(--success)';
+    } else {
+      titulo = `Taxa de serviço · ${h.pedidos} pedido${h.pedidos === 1 ? '' : 's'} no Pix`;
+      sub = dia(h.dia) + (h.tipo === 'aberto' ? ' · ainda não fechou (entra às 4h)' : '');
+    }
+    return `<div style="padding:9px 12px;border-bottom:1px solid var(--border)">
+      <div ${comPedidos ? `role="button" tabindex="0" onclick="_crtTaxaServicoPedidos('${h.dia}', ${k}, this)" onkeydown="if(event.key==='Enter')this.click()" style="cursor:pointer"` : ''}>
+        <div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline">
+          <div style="min-width:0;font-size:13px;font-weight:600">${titulo}</div>
+          <div style="white-space:nowrap;font-weight:800;color:${cor}">${_fR(h.valor)}</div>
+        </div>
+        <div style="font-size:11.5px;color:var(--muted)">${sub}${comPedidos ? ' · <span style="color:var(--accent);font-weight:700">ver pedidos</span>' : ''}</div>
+      </div>
+      <div id="crt-tx-ped-${k}" style="display:none;margin-top:8px"></div>
+    </div>`;
   }).join('') + '</div>';
+}
+function _escHtmlCrt(t) { return String(t || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]); }
+// Abre/fecha a lista de pedidos (cliente, número, valor e os R$ 0,99) de um dia
+async function _crtTaxaServicoPedidos(diaIso, k, el) {
+  const box = document.getElementById('crt-tx-ped-' + k); if (!box) return;
+  if (box.style.display !== 'none') { box.style.display = 'none'; return; }
+  box.style.display = ''; box.innerHTML = '<div style="font-size:12px;color:var(--muted)">Carregando…</div>';
+  try {
+    const tid = _sessao?.tenant_id;
+    const h = { 'x-tenant-id': tid };
+    const r = await fetch('/api/carteira/taxa-servico-pedidos?dia=' + encodeURIComponent(diaIso), { headers: typeof financeMergeHeaders === 'function' ? financeMergeHeaders(h) : h });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.message || d.error || 'Não foi possível carregar');
+    const _fR = v => 'R$ ' + (parseFloat(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const hora = v => { const x = new Date(String(v || '').replace(' ', 'T') + 'Z'); return isNaN(x) ? '' : x.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }); };
+    if (!d.pedidos.length) { box.innerHTML = '<div style="font-size:12px;color:var(--muted)">Nenhum pedido.</div>'; return; }
+    box.innerHTML = `<div style="background:var(--surface2);border-radius:8px;padding:4px 10px">` + d.pedidos.map(p => `
+      <div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline;padding:6px 0;border-bottom:1px dashed var(--border);${p.cancelado ? 'opacity:.55' : ''}">
+        <div style="min-width:0;font-size:12.5px"><b>#${String(p.pedido).padStart(3, '0')}</b> · ${_escHtmlCrt(p.cliente)}
+          <div style="font-size:11px;color:var(--muted)">${hora(p.hora)} · ${p.pag} · pedido ${_fR(p.total)}${p.cancelado ? ' · <b>cancelado (não conta)</b>' : ''}</div></div>
+        <div style="white-space:nowrap;font-size:12.5px;font-weight:700;${p.cancelado ? 'text-decoration:line-through' : ''}">${_fR(p.taxa_servico)}</div>
+      </div>`).join('') + `<div style="display:flex;justify-content:space-between;padding:7px 0;font-size:12.5px;font-weight:800"><span>Total da taxa no dia</span><span>${_fR(d.total)}</span></div></div>`;
+  } catch (e) { box.innerHTML = `<div style="font-size:12px;color:var(--danger)">${_escHtmlCrt(e.message)}</div>`; }
 }
 function _crtResumoDiaHtml(t) {
   if (!t || !t.dia) return '';
