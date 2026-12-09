@@ -654,6 +654,20 @@ function _pixSoOnline(db, tenantId, mpProprio) {
 function _iaConfigLoja(db, tenantId) {
   try { const r = db.prepare('SELECT ia_config FROM store_config WHERE tenant_id=?').get(tenantId); return r?.ia_config ? JSON.parse(r.ia_config) : {} } catch { return {} }
 }
+// Loja manual com valor a repassar: enquanto falta, o cardápio cobra pelo
+// QR Code da conta da plataforma (Pix geral); o Pix cai inteiro na conta
+// da plataforma e abate o que falta. Quitou: volta para a chave manual.
+function _cobrancaPctManualCobrando(db, tenantId, MP_TOKEN_ENV) {
+  try {
+    if (_resolveMpForTenant(db, tenantId, MP_TOKEN_ENV).source === 'tenant') return false
+    if (!_cobrancaPctManual(db, tenantId, false)) return false
+    const cfg = _pixPlatConfig(db, tenantId)
+    if (!(cfg.ligado && cfg.modo === 'percentual')) return false
+    if (!_resolveMpForTenant(db, '_global', MP_TOKEN_ENV).mp_token) return false
+    _pixTaxaSincronizarPix(db, tenantId, cfg.desde)
+    return _pixTaxaSaldo(db, tenantId) > 0.009
+  } catch { return false }
+}
 // Loja por porcentagem que usa Pix manual (sem conta própria do Mercado Pago)
 function _cobrancaPctManual(db, tenantId, mpProprio) {
   if (mpProprio || !_cobrancaPct(db, tenantId)) return false
@@ -857,10 +871,25 @@ function _pixTaxaCobrarDias(db, tenantId, cfg, logFn) {
 function _pixTaxaAjustarCancelados(db, tenantId, cfg, logFn) {
   try {
     const desde = new Date(Date.now() - 3 * 3600e3 - 15 * 864e5).toISOString().slice(0, 10)
-    const dias = db.prepare(`SELECT ref_dia, base, pct FROM pix_plat_taxa WHERE tenant_id=? AND tipo='taxa' AND ref_dia >= ?`).all(tenantId, desde)
+    const dias = db.prepare(`SELECT ref_dia, base, pct, created_at FROM pix_plat_taxa WHERE tenant_id=? AND tipo='taxa' AND ref_dia >= ?`).all(tenantId, desde)
     for (const t of dias) {
       const baseAgora = _pixTaxaBaseDia(db, tenantId, t.ref_dia, cfg.base)
-      const difBase = _r2(Math.min(0, baseAgora - (t.base || 0)))
+      // Só devolve pedido que existe, está cancelado e foi cancelado DEPOIS
+      // que o dia foi cobrado (cancelado antes já ficou fora da conta).
+      // Pedido apagado do histórico não reduz a taxa.
+      const [ini, fim] = _pixTaxaJanela(t.ref_dia)
+      const cobradoEm = t.created_at || '1970-01-01 00:00:00'
+      const canceladoDepois = `o.status = 'cancelado' AND COALESCE((SELECT MAX(h.created_at) FROM order_status_history h
+        WHERE h.order_id = o.id AND h.new_status = 'cancelado'), o.updated_at, '') > ?`
+      let cancelados = 0
+      try {
+        cancelados = (db.prepare(`SELECT COALESCE(SUM(p.valor),0) AS v FROM pagamentos_pix p WHERE p.tenant_id=? AND p.status='aprovado'
+            AND COALESCE(p.taxa,0) = 0 AND p.created_at >= ? AND p.created_at < ?
+            AND EXISTS (SELECT 1 FROM orders o WHERE o.id = p.order_id AND ${canceladoDepois})`).get(tenantId, ini, fim, cobradoEm)?.v || 0)
+          + (_cobrancaPct(db, tenantId) ? (db.prepare(`SELECT COALESCE(SUM(COALESCE(o.total,0) + COALESCE(o.taxa,0)),0) AS v FROM orders o
+            WHERE o.tenant_id=? AND o.pag='pix_manual' AND o.created_at >= ? AND o.created_at < ? AND ${canceladoDepois}`).get(tenantId, ini, fim, cobradoEm)?.v || 0) : 0)
+      } catch (e) { if (typeof logFn === 'function') logFn('⚠️', `[TAXA] cancelados tenant=${tenantId}: ${e.message}`) }
+      const difBase = -_r2(Math.min(Math.max(0, (t.base || 0) - baseAgora), cancelados))
       const alvo = _r2(difBase * (t.pct || cfg.pct) / 100)
       const aj = db.prepare(`SELECT id, valor FROM pix_plat_taxa WHERE tenant_id=? AND tipo='ajuste' AND ref_dia=? AND obs LIKE 'Cancelad%'`).get(tenantId, t.ref_dia)
       if (aj) {
@@ -7258,7 +7287,8 @@ module.exports = async function handleRoutes(req, res, ctx) {
       const _cfgPixRow = db.prepare('SELECT ia_config FROM store_config WHERE tenant_id=?').get(tid)
       const _iaPixCfg  = _cfgPixRow?.ia_config ? JSON.parse(_cfgPixRow.ia_config) : {}
       const _pixModoDefinido = Object.prototype.hasOwnProperty.call(_iaPixCfg, 'pix_ativo')
-      if (_pixModoDefinido && _iaPixCfg.pix_ativo === false && !_pixSoOnline(db, tid, _resolveMpForTenant(db, tid, MP_TOKEN).source === 'tenant')) {
+      if (_pixModoDefinido && _iaPixCfg.pix_ativo === false && !_pixSoOnline(db, tid, _resolveMpForTenant(db, tid, MP_TOKEN).source === 'tenant')
+          && !_cobrancaPctManualCobrando(db, tid, MP_TOKEN)) {
         log('🚫', `PIX online bloqueado tenant=${tid}: modo manual ativo (pix_ativo=false)`)
         send(res, 403, { error: 'PIX online está desativado para esta loja (modo manual ativo). Use a chave PIX manual.' })
         return true
@@ -7290,6 +7320,13 @@ module.exports = async function handleRoutes(req, res, ctx) {
     // Se o admin ligou "Receber na minha conta" para esta loja, usa a conta
     // da plataforma (ver _resolveMpPixForTenant).
     const _mpCfg = _resolveMpPixForTenant(db, tid, MP_TOKEN, _mpValor(valor))
+    // Loja por porcentagem no Pix manual: o QR Code só sai se este Pix for
+    // para a conta da plataforma (pagando o que falta). Senão, o cardápio
+    // usa a chave manual da loja (nunca vira Pix geral com taxa na carteira).
+    if (!_mpCfg.via_plataforma && _cobrancaPctManual(db, tid, _mpCfg.source === 'tenant')) {
+      send(res, 409, { error: 'Pague pela chave Pix da loja.', usar_pix_manual: true })
+      return true
+    }
     let mpToken = _mpCfg.mp_token
     let taxa = TAXA_PIX
     // Taxa PIX é da plataforma — sempre lida do global (admin define)
@@ -7599,11 +7636,15 @@ module.exports = async function handleRoutes(req, res, ctx) {
         })
         return true
       }
+      // Loja manual com valor a repassar: QR Code pela conta da plataforma
+      // (a chave manual continua aqui como reserva, se o Pix não puder ir)
+      const _cobrandoManual = _cobrancaPctManualCobrando(db, tid, MP_TOKEN)
       send(res, 200, {
-        pix_ativo:            pixAtivo,
-        pix_ativo_gestor:     pixAtivo,
+        pix_ativo:            pixAtivo || _cobrandoManual,
+        pix_ativo_gestor:     pixAtivo || _cobrandoManual,
         pix_ativo_definido:   pixAtivoDefinido,
         mp_configurado:       mpConfigurado,
+        pix_cobrando_repasse: _cobrandoManual,
         // Quando tenant tem conta própria, taxa da plataforma não se aplica
         taxa_pix:             _mpResolv.source === 'tenant' ? 0 :
                               (gIa.taxa_pix !== undefined ? parseFloat(gIa.taxa_pix) : parseFloat(process.env.TAXA_PIX || '1.00')),
