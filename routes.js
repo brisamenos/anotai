@@ -11835,3 +11835,8 @@ module.exports = async function handleRoutes(req, res, ctx) {
 module.exports.pixSoOnlineTenant = (db, tenantId, MP_TOKEN_ENV) => {
   try { return _pixSoOnline(db, tenantId, _resolveMpForTenant(db, tenantId, MP_TOKEN_ENV).source === 'tenant') } catch { return false }
 }
+// Usado pelo server.js (aviso de pagamento confirmado do repasse): loja por
+// porcentagem que usa Pix manual (sem conta própria do Mercado Pago).
+module.exports.cobrancaPctManualTenant = (db, tenantId, MP_TOKEN_ENV) => {
+  try { return _cobrancaPctManual(db, tenantId, _resolveMpForTenant(db, tenantId, MP_TOKEN_ENV).source === 'tenant') } catch { return false }
+}

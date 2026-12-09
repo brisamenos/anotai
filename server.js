@@ -1376,6 +1376,10 @@ const MIGRATIONS = [
   { version:104, description:'taxa por dia: Pix que abatem a taxa contam só depois que a taxa foi ligada (ou recomeçada), mesmo cobrando dias anteriores', up:[
     `ALTER TABLE tenants ADD COLUMN pix_plat_pix_desde TEXT`
   ]},
+  { version:105, description:'aviso de pagamento confirmado no WhatsApp da loja quando o Pix (repasse) cai na conta da plataforma, para loja com Pix manual', up:[
+    `ALTER TABLE pagamentos_pix ADD COLUMN wa_repasse_ok INTEGER DEFAULT 0`,
+    `UPDATE pagamentos_pix SET wa_repasse_ok=2 WHERE COALESCE(via_plataforma,0)=1`
+  ]},
 ]
 
 function runMigrations() {
@@ -2639,6 +2643,39 @@ function finalizarPedidosSaiuAntigos() {
     }
   } catch(e) { log('⚠️','[CLEANUP saiu] erro:', e.message) }
 }
+
+// Loja com Pix manual que está pagando os 7% pelo QR Code da plataforma: o
+// comprovante sai no nome da plataforma, não da loja. Para o cliente não
+// precisar mandar comprovante, a loja avisa no WhatsApp que o pagamento foi
+// confirmado. Só para loja manual (conta própria não precisa) e só para
+// cliente que conversa com a loja pelo WhatsApp (regra anti-ban do sistema).
+function avisarRepasseConfirmado() {
+  try {
+    const rows = db.prepare(`SELECT id, tenant_id, order_id, valor FROM pagamentos_pix
+      WHERE status='aprovado' AND COALESCE(via_plataforma,0)=1 AND COALESCE(wa_repasse_ok,0)=0
+      AND created_at >= datetime('now','-1 day') LIMIT 20`).all()
+    for (const p of rows) {
+      const marcar = v => db.prepare('UPDATE pagamentos_pix SET wa_repasse_ok=? WHERE id=?').run(v, p.id)
+      const manual = typeof handleRoutes.cobrancaPctManualTenant === 'function' && handleRoutes.cobrancaPctManualTenant(db, p.tenant_id, MP_TOKEN)
+      const ord = p.order_id ? db.prepare('SELECT * FROM orders WHERE id=? AND tenant_id=?').get(p.order_id, p.tenant_id) : null
+      if (!manual || !ord || !ord.phone) { marcar(2); continue }
+      if (parseInt(ord.wa_track || 0) !== 1) { marcar(2); log('🔕', `[anti-ban] Pagamento confirmado (repasse) não enviado: pedido #${ord.id} sem conversa no WhatsApp`); continue }
+      marcar(1) // marca antes de enviar: nunca manda duas vezes
+      const cfg = db.prepare('SELECT evo_instance, store_name FROM store_config WHERE tenant_id=?').get(p.tenant_id)
+      const loja = cfg?.store_name || db.prepare('SELECT nome FROM tenants WHERE id=?').get(p.tenant_id)?.nome || ''
+      const nome = String(ord.client || '').trim().split(' ')[0]
+      const num = numeroPedidoServidor(p.tenant_id, ord)
+      const valor = (parseFloat(p.valor) || 0).toFixed(2).replace('.', ',')
+      const msg = `✅ *Pagamento confirmado!*\n\n${nome ? 'Olá, *' + nome + '*! ' : ''}Recebemos o seu Pix de *R$ ${valor}*${num ? ' do pedido *#' + num + '*' : ''}.\n\nNão precisa enviar comprovante. Seu pedido já está sendo preparado. 😊${loja ? '\n\n_' + loja + '_' : ''}`
+      const inst = _waInstanceFor(p.tenant_id, cfg)
+      sendWA(ord.phone, msg, inst, _autoDelayMs()).then(r => {
+        if (r?.ok) log('📤', `[REPASSE] Pagamento confirmado enviado → ${ord.phone} pedido #${num || ord.id}`)
+        else log('⚠️', `[REPASSE] Pagamento confirmado não enviado → ${ord.phone}`)
+      }).catch(e => log('⚠️', '[REPASSE] aviso falhou:', e.message))
+    }
+  } catch (e) { if (!/no such column/.test(e.message)) log('⚠️', '[REPASSE] aviso:', e.message) }
+}
+setInterval(avisarRepasseConfirmado, 20 * 1000)
 
 setTimeout(finalizarPedidosSaiuAntigos, 15 * 1000)
 setInterval(finalizarPedidosSaiuAntigos, 5 * 60 * 1000)
