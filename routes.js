@@ -1044,7 +1044,40 @@ function _cobrancaPctResumoDia(db, tenantId, mpProprio, logFn) {
 // cliente e pelo "Concordo" do aviso no gestor): sem vencimento, faturas de
 // mensalidade pendentes canceladas, taxa conforme a conta (_cobrancaPctAjustarMp),
 // "começar a cobrar a partir de" (desdeDia, opcional) e Pix só online.
+// Vencimento da mensalidade de antes da porcentagem (para voltar a ele):
+//  1) o que foi guardado ao ligar (desde a versão 107 do banco);
+//  2) loja ligada antes disso: o vencimento da fatura cancelada quando passou
+//     para a porcentagem (a fatura guarda o vencimento real do plano);
+//  3) senão, o último pagamento da mensalidade (até onde ele renovou).
+function _expiresAntesPct(db, tid) {
+  try {
+    const t = db.prepare('SELECT expires_antes_pct AS s FROM tenants WHERE id=?').get(tid)
+    if (t?.s && String(t.s) < '2099') return { data: String(t.s).slice(0, 10), origem: 'salvo' }
+  } catch {}
+  try {
+    const f = db.prepare(`SELECT vence_em FROM faturas WHERE tenant_id=? AND status='cancelado' AND obs LIKE '%porcentagem%'
+      AND vence_em IS NOT NULL AND vence_em < '2099' ORDER BY id DESC LIMIT 1`).get(tid)
+    if (f?.vence_em) return { data: String(f.vence_em).slice(0, 10), origem: 'fatura' }
+  } catch {}
+  let melhor = null
+  try {
+    const p = db.prepare(`SELECT MAX(expires_at) AS v FROM plano_pagamentos_avulsos WHERE tenant_id=? AND expires_at IS NOT NULL AND expires_at < '2099'`).get(tid)
+    if (p?.v) melhor = String(p.v).slice(0, 10)
+  } catch {}
+  try {
+    const pg = db.prepare(`SELECT vence_em, meses FROM faturas WHERE tenant_id=? AND status='pago' AND vence_em IS NOT NULL AND vence_em < '2099'
+      ORDER BY COALESCE(pago_em, created_at) DESC LIMIT 1`).get(tid)
+    const base = pg ? _parseDateOnlyLocal(pg.vence_em) : null
+    if (base && !Number.isNaN(base.getTime())) {
+      const d = _dateOnlyISO(_addCalendarMonths(base, parseInt(pg.meses) || 1))
+      if (!melhor || d > melhor) melhor = d
+    }
+  } catch {}
+  return melhor ? { data: melhor, origem: 'pagamento' } : null
+}
 function _cobrancaPctLigar(db, tid, MP_TOKEN_ENV, _desdeDia, emitFn, logFn) {
+  // Guarda o vencimento da mensalidade de agora, para voltar a ele se desligar
+  try { db.prepare("UPDATE tenants SET expires_antes_pct=expires_at WHERE id=? AND expires_at IS NOT NULL AND expires_at < '2099'").run(tid) } catch {}
   const _cfgRow = db.prepare('SELECT ia_config FROM store_config WHERE tenant_id=?').get(tid)
   let _ia = {}; try { _ia = _cfgRow?.ia_config ? JSON.parse(_cfgRow.ia_config) : {} } catch { _ia = {} }
   db.prepare("UPDATE tenants SET cobranca_pct=1, taxa_pix_cliente=0, expires_at='2099-12-31', ativo=1, updated_at=datetime('now') WHERE id=?").run(tid)
@@ -1092,8 +1125,9 @@ function _taxaPixClienteDefinir(db, tid, ligar, MP_TOKEN_ENV, emitFn, logFn) {
     db.prepare("UPDATE tenants SET taxa_pix_cliente=1, cobranca_pct=0, updated_at=datetime('now') WHERE id=?").run(tid)
     // Saiu da porcentagem: a mensalidade volta (vencimento em 30 dias)
     if (eraPct) {
-      const exp = new Date(Date.now() - 3 * 3600e3 + 30 * 864e5).toISOString().slice(0, 10)
+      const exp = _expiresAntesPct(db, tid)?.data || new Date(Date.now() - 3 * 3600e3 + 30 * 864e5).toISOString().slice(0, 10)
       db.prepare("UPDATE tenants SET expires_at=? WHERE id=? AND expires_at >= '2099-01-01'").run(exp, tid)
+      try { db.prepare('UPDATE tenants SET expires_antes_pct=NULL WHERE id=?').run(tid) } catch {}
     }
     if (!Object.prototype.hasOwnProperty.call(_ia, 'pix_ativo_antes_pct')) {
       _ia.pix_ativo_antes_pct = Object.prototype.hasOwnProperty.call(_ia, 'pix_ativo') ? _ia.pix_ativo : null
@@ -8625,7 +8659,8 @@ module.exports = async function handleRoutes(req, res, ctx) {
       const cfg = _pixPlatConfig(db, tid)
       const percentual = cfg.ligado && cfg.modo === 'percentual'
       send(res, 200, { ok: true, ativo: _cobrancaPct(db, tid) > 0, mp_proprio: _resolveMpForTenant(db, tid, MP_TOKEN).source === 'tenant',
-        taxa_por_dia: percentual, desde_dia: percentual && cfg.desde ? _pixTaxaDiaBR(cfg.desde) : null })
+        taxa_por_dia: percentual, desde_dia: percentual && cfg.desde ? _pixTaxaDiaBR(cfg.desde) : null,
+        expires_antes: _expiresAntesPct(db, tid) })
     } catch (e) { send(res, 500, { error: e.message }) }
     return true
   }
@@ -8655,9 +8690,12 @@ module.exports = async function handleRoutes(req, res, ctx) {
       if (ligar) {
         taxaPorDia = _cobrancaPctLigar(db, tid, MP_TOKEN, _desdeDia, emit, log).taxaPorDia
       } else {
+        // Volta ao vencimento de antes da porcentagem (o admin pode ter
+        // escolhido outra data no campo "Expira em")
         const exp = /^\d{4}-\d{2}-\d{2}$/.test(String(body?.expires_at || '')) && String(body.expires_at) < '2099-01-01'
-          ? String(body.expires_at) : new Date(Date.now() - 3 * 3600e3 + 30 * 864e5).toISOString().slice(0, 10)
+          ? String(body.expires_at) : (_expiresAntesPct(db, tid)?.data || new Date(Date.now() - 3 * 3600e3 + 30 * 864e5).toISOString().slice(0, 10))
         db.prepare("UPDATE tenants SET cobranca_pct=0, expires_at=?, updated_at=datetime('now') WHERE id=?").run(exp, tid)
+        try { db.prepare('UPDATE tenants SET expires_antes_pct=NULL WHERE id=?').run(tid) } catch {}
         const cfg = _pixPlatConfig(db, tid)
         if (cfg.ligado && cfg.modo === 'percentual') db.prepare('UPDATE tenants SET pix_conta_plataforma=0 WHERE id=?').run(tid)
         if (Object.prototype.hasOwnProperty.call(_ia, 'pix_ativo_antes_pct')) {

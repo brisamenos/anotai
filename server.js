@@ -1383,6 +1383,9 @@ const MIGRATIONS = [
   { version:106, description:'taxa de serviço do Pix (R$ 0,99 pago pelo cliente em cada pedido no Pix): acumula por loja e, a partir de R$ 15, o próximo Pix vai para a conta da plataforma', up:[
     `ALTER TABLE tenants ADD COLUMN taxa_pix_cliente INTEGER DEFAULT 0`
   ]},
+  { version:107, description:'cobrança por porcentagem: guarda o vencimento da mensalidade de antes de ligar, para voltar a ele ao desligar', up:[
+    `ALTER TABLE tenants ADD COLUMN expires_antes_pct TEXT`
+  ]},
 ]
 
 function runMigrations() {

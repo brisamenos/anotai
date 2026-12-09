@@ -2878,7 +2878,8 @@ body.theme-light ::-webkit-scrollbar-thumb{background:#cbd5e1}
       </div>
       <div class="mrow" style="margin:0">
         <label class="mlabel">Expira em</label>
-        <input class="minput" id="cli-expira" type="date">
+        <input class="minput" id="cli-expira" type="date" oninput="_cliExpAntesDica()">
+        <span id="cli-expira-antes" style="display:none;font-size:11.5px;color:var(--muted);margin-top:4px"></span>
       </div>
     </div>
     <div class="mrow2" style="margin-top:12px">
@@ -4608,6 +4609,8 @@ async function _abrirModalClienteAsync(id) {
   document.getElementById('cli-taxa-pix-cliente').checked = false;
   document.getElementById('cli-taxa-pix-cliente').dataset.orig = '0';
   document.getElementById('cli-taxa-pix-info').textContent = '';
+  { const _ex = document.getElementById('cli-expira'); _ex.dataset.antes = ''; _ex.dataset.antesOrigem = ''; _ex.disabled = false; }
+  document.getElementById('cli-expira-antes').style.display = 'none';
   document.getElementById('cli-aviso-pct').checked = false;
   document.getElementById('cli-aviso-pct').dataset.orig = '0';
   document.getElementById('cli-aviso-pct-status').innerHTML = '';
@@ -4715,6 +4718,11 @@ async function _cliPctCarregarDesde(id) {
       if (wrap) wrap.dataset.mpProprio = d.mp_proprio ? '1' : '0';
       _cliPctOpcoesDesde(d.desde_dia || null);
       if (info) info.textContent = d.mp_proprio ? 'O dia é fechado às 4h do dia seguinte.' : 'Loja no Pix geral: a taxa sai de cada Pix, a partir de agora.';
+      // Vencimento da mensalidade de antes da porcentagem (volta para ele ao desligar)
+      const _ex = document.getElementById('cli-expira');
+      if (_ex && d.expires_antes && d.expires_antes.data && document.getElementById('cli-id').value === id) {
+        _ex.dataset.antes = d.expires_antes.data; _ex.dataset.antesOrigem = d.expires_antes.origem || '';
+      }
     }
   } catch (e) {}
   _cliPctMudou(true);
@@ -4732,6 +4740,20 @@ async function _cliTaxaPixInfo(id) {
       : d.saldo < -0.009 ? `Crédito da loja: ${f(-d.saldo)}` : 'Nada acumulado ainda';
   } catch (e) {}
 }
+// Dica embaixo de "Expira em": o vencimento que a loja tinha antes da
+// porcentagem, com um botão para usar essa data (serve também para as lojas
+// que já voltaram para a mensalidade com a data errada)
+function _cliExpAntesDica() {
+  const exp = document.getElementById('cli-expira'), el = document.getElementById('cli-expira-antes');
+  if (!exp || !el) return;
+  const antes = exp.dataset.antes || '', origem = exp.dataset.antesOrigem || '';
+  const pctOn = document.getElementById('cli-cobranca-pct')?.checked;
+  const mostrar = !pctOn && antes && antes !== exp.value && (origem === 'salvo' || origem === 'fatura');
+  if (!mostrar) { el.style.display = 'none'; return; }
+  const br = antes.split('-').reverse().join('/');
+  el.innerHTML = `Antes da porcentagem vencia em <b style="color:var(--text)">${br}</b> · <a href="#" style="color:var(--accent);font-weight:700" onclick="event.preventDefault();const e=document.getElementById('cli-expira');e.value='${antes}';_cliExpAntesDica()">usar essa data</a>`;
+  el.style.display = 'block';
+}
 function _cliPctMudou(soAplicar) {
   const on = document.getElementById('cli-cobranca-pct').checked;
   const _dw = document.getElementById('cli-pct-desde-wrap');
@@ -4743,6 +4765,7 @@ function _cliPctMudou(soAplicar) {
   } else if (!soAplicar && exp.value >= '2099-01-01') {
     exp.value = exp.dataset.antes || adminDateISO(adminAddMonths(new Date(), 1));
   }
+  setTimeout(_cliExpAntesDica, 0);
   exp.disabled = on; if (val) val.disabled = on;
   exp.title = on ? 'Sem mensalidade: a loja paga 7% do Pix online' : '';
 }
