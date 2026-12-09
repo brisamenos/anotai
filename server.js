@@ -1386,6 +1386,9 @@ const MIGRATIONS = [
   { version:107, description:'cobrança por porcentagem: guarda o vencimento da mensalidade de antes de ligar, para voltar a ele ao desligar', up:[
     `ALTER TABLE tenants ADD COLUMN expires_antes_pct TEXT`
   ]},
+  { version:108, description:'marca o Pix que foi para a conta da plataforma para quitar a taxa de serviço (só esse aparece no histórico da loja)', up:[
+    `ALTER TABLE pagamentos_pix ADD COLUMN via_taxa_servico INTEGER DEFAULT 0`
+  ]},
 ]
 
 function runMigrations() {

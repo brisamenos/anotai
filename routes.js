@@ -7643,6 +7643,12 @@ module.exports = async function handleRoutes(req, res, ctx) {
       // UPDATE separado e protegido: se algo falhar aqui, o Pix segue normal.
       if (_mpCfg.via_plataforma) {
         try { db.prepare('UPDATE pagamentos_pix SET via_plataforma=1 WHERE mp_payment_id=?').run(String(mpData.id)) } catch {}
+        // Repasse da taxa de serviço do Pix: só este aparece no histórico da loja
+        // (os Pix de outras programações do admin continuam escondidos)
+        try {
+          const _cfgTs = _pixPlatConfig(db, tid)
+          if (_cfgTs.modo === 'percentual' && _cfgTs.base === 'servico') db.prepare('UPDATE pagamentos_pix SET via_taxa_servico=1 WHERE mp_payment_id=?').run(String(mpData.id))
+        } catch {}
         // Agora o Pix já está gravado e conta como pendente: libera a reserva em memória
         _pixPlatLiberar(tid, _mpCfg.reserva)
         // Pix já aprovado na criação (raro) pode completar a meta
@@ -8125,9 +8131,11 @@ module.exports = async function handleRoutes(req, res, ctx) {
       // Loja com taxa de serviço do Pix: o Pix que foi para a plataforma (repasse
       // da taxa) aparece no histórico, marcado como "taxa de serviço". Ele
       // continua fora do saldo e dos saques.
-      const _comTaxaServico = !!_semTaxaAdm && _taxaPixCliente(db, tid) > 0
-      const ultimosPix   = db.prepare("SELECT *, COALESCE(via_plataforma,0) AS repasse_taxa_servico FROM pagamentos_pix WHERE tenant_id=? AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%'"
-        + (_comTaxaServico ? " AND (COALESCE(via_plataforma,0)=0 OR status='aprovado')" : _semTaxaAdm) + " ORDER BY created_at DESC LIMIT 10").all(tid)
+      // Só o Pix marcado como repasse da taxa de serviço; os da chave manual
+      // do admin (e de qualquer outra programação) continuam escondidos.
+      const _comTaxaServico = !!_semTaxaAdm && (() => { try { db.prepare('SELECT via_taxa_servico FROM pagamentos_pix LIMIT 0').all(); return true } catch { return false } })()
+      const ultimosPix   = db.prepare("SELECT *, " + (_comTaxaServico ? "COALESCE(via_taxa_servico,0)" : "0") + " AS repasse_taxa_servico FROM pagamentos_pix WHERE tenant_id=? AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%'"
+        + (_comTaxaServico ? " AND (COALESCE(via_plataforma,0)=0 OR (COALESCE(via_taxa_servico,0)=1 AND status='aprovado'))" : _semTaxaAdm) + " ORDER BY created_at DESC LIMIT 10").all(tid)
       const pixPendentes = db.prepare("SELECT COUNT(*) as c, COALESCE(SUM(valor),0) as v FROM pagamentos_pix WHERE tenant_id=? AND status='pendente' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%'" + _semTaxaAdm).get(tid)
 
       // Cartão online aprovados (taxa = 7% já descontada na hora do pagamento)
@@ -8189,7 +8197,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
               historico = db.prepare(`SELECT x.tipo, x.ref_dia, x.base, x.pct, x.valor, x.created_at, p.valor AS pix_valor,
                   (SELECT o.order_num FROM orders o WHERE o.id = p.order_id) AS order_num
                 FROM pix_plat_taxa x LEFT JOIN pagamentos_pix p ON p.id = x.pagamento_id
-                WHERE x.tenant_id=? AND (x.tipo IN ('pix','ajuste') OR (x.tipo='taxa' AND x.pct=100 AND x.valor <> 0))
+                WHERE x.tenant_id=? AND ((x.tipo='pix' AND COALESCE(p.via_taxa_servico,0)=1) OR (x.tipo='ajuste' AND x.pct=100) OR (x.tipo='taxa' AND x.pct=100 AND x.valor <> 0))
                 ORDER BY x.created_at DESC, x.id DESC LIMIT 60`).all(tid)
                 .map(h => ({ tipo: h.tipo === 'pix' ? 'repasse' : h.tipo === 'taxa' ? 'acumulado' : 'ajuste', dia: h.ref_dia || null, quando: h.created_at,
                   valor: _r2(Math.abs(h.valor)), pedidos: h.tipo === 'taxa' ? Math.round((h.base || 0) / TAXA_PIX_CLIENTE) : null, pedido: h.order_num || null }))
