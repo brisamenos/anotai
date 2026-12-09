@@ -1373,6 +1373,9 @@ const MIGRATIONS = [
       ativado INTEGER DEFAULT 0, created_at TEXT DEFAULT (datetime('now')))`,
     `CREATE INDEX IF NOT EXISTS ix_cobranca_pct_aceites_tenant ON cobranca_pct_aceites(tenant_id, created_at)`
   ]},
+  { version:104, description:'taxa por dia: Pix que abatem a taxa contam só depois que a taxa foi ligada (ou recomeçada), mesmo cobrando dias anteriores', up:[
+    `ALTER TABLE tenants ADD COLUMN pix_plat_pix_desde TEXT`
+  ]},
 ]
 
 function runMigrations() {

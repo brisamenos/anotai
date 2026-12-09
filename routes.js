@@ -668,6 +668,7 @@ function _cobrancaPctAjustarMp(db, tenantId, MP_TOKEN_ENV) {
     db.prepare(`UPDATE tenants SET pix_conta_plataforma=1, pix_plat_meta=0, pix_plat_min=NULL, pix_plat_max=NULL,
       pix_plat_desde=datetime('now'), pix_plat_concluido_em=NULL,
       pix_plat_modo='percentual', pix_plat_qtd=1, pix_plat_horarios=NULL, pix_plat_dias=NULL,
+      pix_plat_pix_desde=datetime('now'),
       pix_plat_pct=?, pix_plat_base='pix', pix_plat_sobra=COALESCE(pix_plat_sobra, 15) WHERE id=?`).run(COBRANCA_PCT, tenantId)
     out.taxaPorDia = true; out.mudou = true
   } else if (percentualLigado) {
@@ -779,9 +780,14 @@ function _pixTaxaBaseDia(db, tenantId, dia, base) {
 // Lança como abatimento os Pix que caíram na conta da plataforma (idempotente)
 function _pixTaxaSincronizarPix(db, tenantId, desde) {
   try {
+    // Só abatem a taxa os Pix que foram para a plataforma DEPOIS que a taxa
+    // por dia foi ligada (ou recomeçada). Assim, cobrar "a partir de ontem"
+    // não conta Pix de outra programação antiga como pagamento da taxa.
+    let d = desde || '1970-01-01 00:00:00'
+    try { const pd = db.prepare('SELECT pix_plat_pix_desde AS v FROM tenants WHERE id=?').get(tenantId)?.v; if (pd && pd > d) d = pd } catch {}
     db.prepare(`INSERT OR IGNORE INTO pix_plat_taxa (tenant_id, tipo, ref_dia, valor, pagamento_id, created_at)
       SELECT tenant_id, 'pix', NULL, -valor, id, COALESCE(paid_at, created_at) FROM pagamentos_pix
-      WHERE tenant_id=? AND COALESCE(via_plataforma,0)=1 AND status='aprovado' AND created_at >= ?`).run(tenantId, desde || '1970-01-01 00:00:00')
+      WHERE tenant_id=? AND COALESCE(via_plataforma,0)=1 AND status='aprovado' AND created_at >= ?`).run(tenantId, d)
   } catch {}
 }
 // Saldo da loja: > 0 falta cobrar; < 0 é crédito (pagou a mais)
@@ -867,6 +873,7 @@ function _cobrancaPctLigar(db, tid, MP_TOKEN_ENV, _desdeDia, emitFn, logFn) {
   // avançar a data desfaz as cobranças dos dias que ficaram de fora.
   if (taxaPorDia && _desdeDia) {
     db.prepare("DELETE FROM pix_plat_taxa WHERE tenant_id=? AND tipo='taxa' AND ref_dia < ?").run(tid, _desdeDia)
+    try { db.prepare('UPDATE tenants SET pix_plat_pix_desde=COALESCE(pix_plat_pix_desde, pix_plat_desde) WHERE id=?').run(tid) } catch {}
     db.prepare('UPDATE tenants SET pix_plat_desde=? WHERE id=?').run(_pixTaxaJanela(_desdeDia)[0], tid)
     const _cfgD = _pixPlatConfig(db, tid)
     _pixTaxaSincronizarPix(db, tid, _cfgD.desde)
@@ -8492,6 +8499,32 @@ module.exports = async function handleRoutes(req, res, ctx) {
     return true
   }
 
+  // Recomeçar a conta da taxa por dia: apaga o que foi lançado (cobranças e
+  // Pix contados), passa a contar só os Pix desviados de agora em diante e
+  // cobra de novo os dias fechados desde o "começar a cobrar a partir de".
+  if (req.method === 'POST' && upath === '/api/admin/pix-geral/taxa-recomecar') {
+    const adm = validarSessaoAdmin(req)
+    if (!adm) { send(res, 401, { error: 'Não autorizado' }); return true }
+    const body = await readBody(req)
+    const tid = String(body?.tenant_id || '')
+    if (!tid) { send(res, 400, { error: 'tenant_id obrigatório' }); return true }
+    try {
+      const t = db.prepare('SELECT id, nome, slug FROM tenants WHERE id=?').get(tid)
+      if (!t) { send(res, 404, { error: 'Loja não encontrada' }); return true }
+      const cfg = _pixPlatConfig(db, tid)
+      if (!(cfg.ligado && cfg.modo === 'percentual')) { send(res, 400, { error: 'A taxa por dia não está ligada nessa loja.' }); return true }
+      const apagadas = db.prepare('DELETE FROM pix_plat_taxa WHERE tenant_id=?').run(tid).changes
+      db.prepare("UPDATE tenants SET pix_plat_pix_desde=datetime('now') WHERE id=?").run(tid)
+      _pixTaxaCobrarDias(db, tid, _pixPlatConfig(db, tid), log)
+      marcarDirty()
+      const saldo = _pixTaxaSaldo(db, tid)
+      log('💳', `[ADMIN] ${t.nome || tid}: conta da taxa recomeçada (${apagadas} lançamento(s) apagado(s); falta ${saldo.toFixed(2)})`)
+      try { _registrarAudit(adm, { acao: 'pix_taxa_recomecar', alvo_tipo: 'tenant', alvo_id: tid, alvo_nome: t.nome || t.slug || tid, detalhes: { apagadas, saldo } }, req.headers) } catch {}
+      send(res, 200, { ok: true, saldo, apagadas })
+    } catch (e) { send(res, 500, { error: e.message }) }
+    return true
+  }
+
   if (req.method === 'POST' && upath === '/api/admin/pix-geral/plataforma') {
     const adm = validarSessaoAdmin(req)
     if (!adm) { send(res, 401, { error: 'Não autorizado' }); return true }
@@ -8533,6 +8566,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
         const _manterDesde = modo === 'percentual' && _antes.ligado && _antes.modo === 'percentual' && _antes.desde
         db.prepare(`UPDATE tenants SET pix_conta_plataforma=1, pix_plat_meta=?, pix_plat_min=?, pix_plat_max=?,
           pix_plat_desde=${_manterDesde ? 'pix_plat_desde' : "datetime('now')"}, pix_plat_concluido_em=NULL WHERE id=?`).run(meta, modo === 'percentual' ? null : (vMin || null), modo === 'percentual' ? null : (vMax || null), tid)
+        if (modo === 'percentual' && !_manterDesde) { try { db.prepare("UPDATE tenants SET pix_plat_pix_desde=datetime('now') WHERE id=?").run(tid) } catch {} }
         if (modo === 'percentual') {
           try { db.prepare('UPDATE tenants SET pix_plat_pct=?, pix_plat_base=?, pix_plat_sobra=? WHERE id=?').run(pct, baseTaxa, sobra, tid) }
           catch (e) { send(res, 500, { error: 'O banco ainda não foi atualizado para a taxa por dia. Reinicie o sistema e tente de novo.' }); return true }
