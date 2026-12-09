@@ -951,6 +951,20 @@ function _pixTaxaSincronizarPix(db, tenantId, desde) {
       WHERE tenant_id=? AND COALESCE(via_plataforma,0)=1 AND status='aprovado' AND created_at >= ?`).run(tenantId, d)
   } catch {}
 }
+// O que já foi gerado e ainda não entrou na conta do dia (os dias depois do
+// último fechamento, até agora). Só para mostrar na tela — a cobrança em si
+// continua fechando às 4h.
+function _pixTaxaAberto(db, tenantId, cfg) {
+  try {
+    const hojeBR = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10)
+    const prox = d => { const [y, m, dd] = d.split('-').map(Number); return new Date(Date.UTC(y, m - 1, dd + 1)).toISOString().slice(0, 10) }
+    const ult = db.prepare(`SELECT MAX(ref_dia) AS d FROM pix_plat_taxa WHERE tenant_id=? AND tipo='taxa'`).get(tenantId)?.d
+    let d = ult ? prox(ult) : _pixTaxaDiaBR(cfg.desde || _pixTaxaJanela(hojeBR)[0])
+    let total = 0, n = 0
+    for (; d <= hojeBR && n < 10; d = prox(d), n++) total += _pixTaxaBaseDia(db, tenantId, d, cfg.base) * (cfg.pct || COBRANCA_PCT) / 100
+    return _r2(total)
+  } catch { return 0 }
+}
 // Desde quando o saldo está acima do mínimo (sem ter baixado dele depois)
 function _pixTaxaCobrandoDesde(db, tenantId, minimo) {
   try {
@@ -8860,7 +8874,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
       const _lim = _taxaPixClienteLimite(db, tid)
       send(res, 200, { ok: true, ativo: _taxaPixCliente(db, tid) > 0, valor: TAXA_PIX_CLIENTE, limite: _lim.limite, ticket_medio: _lim.ticket, pedidos_30d: _lim.pedidos,
         mp_proprio: mpProprio, modo: contaDia ? (mpProprio ? 'proprio' : 'manual') : (_taxaPixCliente(db, tid) ? 'geral' : null),
-        saldo: contaDia ? _pixTaxaSaldo(db, tid) : 0 })
+        saldo: contaDia ? _pixTaxaSaldo(db, tid) : 0, aberto: contaDia ? _pixTaxaAberto(db, tid, cfg) : 0 })
     } catch (e) { send(res, 500, { error: e.message }) }
     return true
   }
@@ -9104,8 +9118,9 @@ module.exports = async function handleRoutes(req, res, ctx) {
       if (ate > hojeBR) ate = hojeBR
       if (de > ate) de = ate
       const ini = _pixTaxaJanela(de)[0], fim = _pixTaxaJanela(ate)[1]
-      const diasMap = new Map()
-      const addDia = (dia, k, v) => { if (!dia) return; const d = diasMap.get(dia) || { dia, vendas: 0, taxa: 0, repassado: 0 }; d[k] += v; diasMap.set(dia, d) }
+      const diasMaps = { servico: new Map(), pct: new Map() }
+      let _tipoAtual = 'pct'
+      const addDia = (dia, k, v) => { if (!dia) return; const mp = diasMaps[_tipoAtual]; const d = mp.get(dia) || { dia, vendas: 0, taxa: 0, repassado: 0, pedidos: 0 }; d[k] += v; mp.set(dia, d) }
       const tenants = db.prepare("SELECT id, nome, slug, COALESCE(cobranca_pct,0) AS pct, COALESCE(taxa_pix_cliente,0) AS tx FROM tenants WHERE slug NOT IN ('_admin','_global') ORDER BY nome").all()
       const lojas = []
       for (const t of tenants) {
@@ -9115,7 +9130,8 @@ module.exports = async function handleRoutes(req, res, ctx) {
         const mpProprio = _resolveMpForTenant(db, t.id, MP_TOKEN).source === 'tenant'
         const l = { id: t.id, nome: t.nome || t.slug || t.id, slug: t.slug, cobranca_pct: t.pct === 1,
           tipo: (diario ? cfg.base === 'servico' : t.tx === 1) ? 'servico' : 'pct', vendas: 0, taxa: 0, repassado: 0, saldo: 0,
-          desde_dia: null, ultimo_repasse: null, hoje_vendas: 0, hoje_taxa: 0, dias_fechados: 0 }
+          desde_dia: null, ultimo_repasse: null, hoje_vendas: 0, hoje_taxa: 0, dias_fechados: 0, pedidos: 0, aberto: 0 }
+        _tipoAtual = l.tipo
         if (diario) {
           _pixTaxaSincronizarPix(db, t.id, cfg.desde)
           _pixTaxaCobrarDias(db, t.id, cfg, log)
@@ -9125,13 +9141,14 @@ module.exports = async function handleRoutes(req, res, ctx) {
             l.taxa += r.valor || 0; if (r.tipo === 'taxa') l.dias_fechados++
             addDia(r.ref_dia, 'taxa', r.valor || 0)
             // Taxa de serviço: a "base" é a soma das taxas (R$ 0,99 cada), não vendas
-            if (Number(r.pct) === 100) l.pedidos = (l.pedidos || 0) + Math.round((r.base || 0) / TAXA_PIX_CLIENTE)
+            if (Number(r.pct) === 100) { const q = Math.round((r.base || 0) / TAXA_PIX_CLIENTE); l.pedidos = (l.pedidos || 0) + q; addDia(r.ref_dia, 'pedidos', q) }
             else { l.vendas += r.base || 0; addDia(r.ref_dia, 'vendas', r.base || 0) }
           }
           for (const r of db.prepare(`SELECT date(created_at, '-3 hours') AS dia, -valor AS v FROM pix_plat_taxa WHERE tenant_id=? AND tipo='pix' AND created_at >= ? AND created_at < ?`).all(t.id, ini, fim)) {
             l.repassado += r.v || 0; addDia(r.dia, 'repassado', r.v || 0)
           }
           l.saldo = _pixTaxaSaldo(db, t.id)
+          l.aberto = _pixTaxaAberto(db, t.id, cfg)
           l.ultimo_repasse = db.prepare(`SELECT MAX(created_at) AS m FROM pix_plat_taxa WHERE tenant_id=? AND tipo='pix'`).get(t.id)?.m || null
           // Hoje ainda não foi fechado: prévia
           l.hoje_vendas = _pixTaxaBaseDia(db, t.id, hojeBR, cfg.base)
@@ -9153,6 +9170,9 @@ module.exports = async function handleRoutes(req, res, ctx) {
           l.modo = 'pendente' // ligada, mas sem Mercado Pago para cobrar
         }
         for (const k of ['vendas', 'taxa', 'repassado', 'saldo']) l[k] = _r2(l[k])
+        // Falta receber AGORA: o que está pendente + o que ainda não fechou
+        l.falta_agora = l.modo === 'geral' ? 0 : Math.max(0, _r2(l.saldo + l.aberto))
+        l.credito = l.modo === 'geral' ? 0 : Math.max(0, _r2(-(l.saldo + l.aberto)))
         lojas.push(l)
       }
       const soma = k => _r2(lojas.reduce((a, l) => a + (l[k] || 0), 0))
@@ -9163,15 +9183,21 @@ module.exports = async function handleRoutes(req, res, ctx) {
         hoje_vendas: soma('hoje_vendas'), hoje_taxa: soma('hoje_taxa'),
         devendo: lojas.filter(l => l.saldo > 0.009).length
       }
-      // Todos os dias do período (dias sem movimento = 0) para o gráfico
-      const dias = []
-      for (let d = de; d <= ate; ) {
-        const x = diasMap.get(d) || { dia: d, vendas: 0, taxa: 0, repassado: 0 }
-        dias.push({ dia: d, vendas: _r2(x.vendas), taxa: _r2(x.taxa), repassado: _r2(x.repassado) })
-        const [y, m, dd] = d.split('-').map(Number); d = new Date(Date.UTC(y, m - 1, dd + 1)).toISOString().slice(0, 10)
-        if (dias.length > 400) break
+      // Todos os dias do período (dias sem movimento = 0) para o gráfico,
+      // separado por tipo de cobrança (taxa de serviço e porcentagem)
+      const serie = mp => {
+        const out = []
+        for (let d = de; d <= ate; ) {
+          const x = mp.get(d) || { dia: d, vendas: 0, taxa: 0, repassado: 0, pedidos: 0 }
+          out.push({ dia: d, vendas: _r2(x.vendas), taxa: _r2(x.taxa), repassado: _r2(x.repassado), pedidos: x.pedidos || 0 })
+          const [y, m, dd] = d.split('-').map(Number); d = new Date(Date.UTC(y, m - 1, dd + 1)).toISOString().slice(0, 10)
+          if (out.length > 400) break
+        }
+        return out
       }
-      send(res, 200, { ok: true, de, ate, hoje: hojeBR, pct: COBRANCA_PCT, totais, dias, lojas })
+      const dias_tipo = { servico: serie(diasMaps.servico), pct: serie(diasMaps.pct) }
+      const dias = dias_tipo.pct.map((x, i) => { const y = dias_tipo.servico[i]; return { dia: x.dia, vendas: _r2(x.vendas + y.vendas), taxa: _r2(x.taxa + y.taxa), repassado: _r2(x.repassado + y.repassado), pedidos: y.pedidos } })
+      send(res, 200, { ok: true, de, ate, hoje: hojeBR, pct: COBRANCA_PCT, valor_taxa: TAXA_PIX_CLIENTE, totais, dias, dias_tipo, lojas })
     } catch (e) { log('❌', '/api/admin/receita-pct erro:', e.message); send(res, 500, { error: e.message }) }
     return true
   }

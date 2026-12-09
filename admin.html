@@ -664,7 +664,26 @@ td{padding:12px 16px;color:#dce6f7}
 .indicator-check input{margin-top:2px;accent-color:var(--accent)}
 
 /* ── Receita da porcentagem ── */
-.rct-periodo{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:-6px 0 18px}
+.rct-abas{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:5px;border-radius:14px;background:var(--s2);border:1px solid var(--border);margin:-6px 0 16px;max-width:620px}
+.rct-aba{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:10px 14px;border:0;border-radius:10px;background:transparent;color:var(--text-2);font:inherit;cursor:pointer;text-align:left}
+.rct-aba:hover{color:var(--text)}
+.rct-aba.on{background:var(--s1);color:var(--text);box-shadow:0 1px 0 var(--border-hover),0 4px 14px rgba(0,0,0,.12)}
+.rct-aba:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.rct-aba-t{font-weight:800;font-size:14px}
+.rct-aba-s{font-size:11.5px;color:var(--muted)}
+.rct-agora{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--border);border-radius:14px;background:var(--s1);margin-bottom:22px}
+.rct-agora-item{padding:16px 20px;min-width:0}
+.rct-agora-item + .rct-agora-item{border-left:1px solid var(--border)}
+.rct-agora-l{font-size:12.5px;font-weight:600;color:var(--text-2)}
+.rct-agora-v{font-family:'Space Grotesk',sans-serif;font-size:28px;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums}
+.rct-agora-s{font-size:12px;color:var(--muted);margin-top:2px;line-height:1.45}
+.rct-per-l{font-size:12.5px;font-weight:700;color:var(--text-2);margin-right:2px}
+.rct-resumo{display:flex;gap:34px;align-items:flex-end;flex-wrap:wrap;margin-bottom:14px}
+.rct-resumo-l{font-size:12.5px;font-weight:600;color:var(--text-2)}
+.rct-resumo-v{font-family:'Space Grotesk',sans-serif;font-size:24px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:2px}
+.rct-resumo-s{font-size:12px;color:var(--muted);margin-top:1px}
+.rct-resumo .rct-legenda{margin-left:auto}
+.rct-periodo{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 12px}
 .rct-chip{height:34px;padding:0 14px;border-radius:99px;border:1px solid var(--border);background:var(--s1);color:var(--text-2);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer}
 .rct-chip:hover{border-color:var(--border-hover);color:var(--text)}
 .rct-chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
@@ -714,6 +733,11 @@ td{padding:12px 16px;color:#dce6f7}
 .rct-vazio{padding:28px 12px;text-align:center;color:var(--muted);font-size:13px;line-height:1.6}
 @media (max-width:900px){
   .rct-datas{margin-left:0}
+  .rct-agora{grid-template-columns:1fr}
+  .rct-agora-item + .rct-agora-item{border-left:0;border-top:1px solid var(--border)}
+  .rct-agora-v{font-size:24px}
+  .rct-resumo{gap:18px}
+  .rct-resumo .rct-legenda{margin-left:0;width:100%}
   .rct-thead{display:none}
   .rct-row{grid-template-columns:1fr 1fr;gap:10px 14px;padding:14px 4px}
   .rct-row > :first-child,.rct-row .rct-sit{grid-column:1/-1}
@@ -1015,7 +1039,7 @@ body.theme-light ::-webkit-scrollbar-thumb{background:#cbd5e1}
         <span class="sb-icon"></span> Pix online geral
       </button>
       <button class="sb-item" id="nav-receita" onclick="navTo('receita')">
-        <span class="sb-icon"><svg class="ui-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 13.5h11"/><path d="M4 11V8M7 11V5M10 11V7M13 11V3"/></svg></span> Receita 7%
+        <span class="sb-icon"><svg class="ui-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 13.5h11"/><path d="M4 11V8M7 11V5M10 11V7M13 11V3"/></svg></span> Receitas
       </button>
       <button class="sb-item" id="nav-faturamento" onclick="navTo('faturamento')">
         <span class="sb-icon"></span> Faturamento
@@ -2216,42 +2240,41 @@ body.theme-light ::-webkit-scrollbar-thumb{background:#cbd5e1}
       <div id="sec-receita" style="display:none" class="sec-page">
         <div class="sec-head">
           <div>
-            <div class="sec-head-title">Receita do Pix</div>
-            <div class="sec-head-sub">Taxa de serviço (R$ 0,99) e porcentagem (7%): quanto as lojas geraram, já repassaram e ainda devem para você</div>
+            <div class="sec-head-title">Receitas</div>
+            <div class="sec-head-sub">O que as lojas te renderam, o que já caiu na sua conta e o que ainda falta</div>
           </div>
           <button class="btn bg2 bsm" onclick="carregarReceitaPct()">Atualizar</button>
         </div>
 
-        <div id="tsv-bloco" style="display:none;margin-bottom:22px">
-          <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:10px">
-            <div style="font-weight:800;font-size:15px">Taxa de serviço do Pix (R$ 0,99) <span style="font-weight:500;font-size:12.5px;color:var(--muted)">· desde o início, todas as lojas</span></div>
-            <div id="tsv-lojas" style="font-size:12.5px;color:var(--muted)"></div>
+        <div class="rct-abas" role="tablist" aria-label="Tipo de cobrança">
+          <button type="button" role="tab" class="rct-aba" data-t="servico" onclick="rctAba('servico')">
+            <span class="rct-aba-t">Taxa de serviço</span><span class="rct-aba-s" id="rct-aba-servico">R$ 0,99 por pedido no Pix</span>
+          </button>
+          <button type="button" role="tab" class="rct-aba" data-t="pct" onclick="rctAba('pct')">
+            <span class="rct-aba-t">Porcentagem</span><span class="rct-aba-s" id="rct-aba-pct">7% do Pix, sem mensalidade</span>
+          </button>
+        </div>
+
+        <div class="rct-agora">
+          <div class="rct-agora-item">
+            <div class="rct-agora-l">Falta receber</div>
+            <div class="rct-agora-v" id="rct-falta" style="color:var(--orange)">R$ —</div>
+            <div class="rct-agora-s" id="rct-falta-sub">—</div>
           </div>
-          <div class="rct-stats">
-            <div class="stat-card" style="--ca:var(--accent)">
-              <div class="stat-card-label">Pedidos com a taxa</div>
-              <div class="stat-card-val rct-val" id="tsv-pedidos" style="color:var(--accent)">—</div>
-              <div class="stat-card-sub" id="tsv-pedidos-sub">—</div>
-            </div>
-            <div class="stat-card" style="--ca:var(--purple)">
-              <div class="stat-card-label">Total contabilizado</div>
-              <div class="stat-card-val rct-val" id="tsv-total" style="color:var(--purple)">R$ —</div>
-              <div class="stat-card-sub">soma de todos os R$ 0,99</div>
-            </div>
-            <div class="stat-card" style="--ca:var(--success)">
-              <div class="stat-card-label">Já recebido</div>
-              <div class="stat-card-val rct-val" id="tsv-rec" style="color:var(--success)">R$ —</div>
-              <div class="stat-card-sub">caiu no seu Pix geral</div>
-            </div>
-            <div class="stat-card" style="--ca:var(--orange)">
-              <div class="stat-card-label">Falta receber</div>
-              <div class="stat-card-val rct-val" id="tsv-falta" style="color:var(--orange)">R$ —</div>
-              <div class="stat-card-sub" id="tsv-falta-sub">—</div>
-            </div>
+          <div class="rct-agora-item">
+            <div class="rct-agora-l">Hoje até agora</div>
+            <div class="rct-agora-v" id="rct-hoje">R$ —</div>
+            <div class="rct-agora-s" id="rct-hoje-sub">—</div>
+          </div>
+          <div class="rct-agora-item" id="rct-sempre-box">
+            <div class="rct-agora-l">Desde o começo</div>
+            <div class="rct-agora-v" id="rct-sempre">R$ —</div>
+            <div class="rct-agora-s" id="rct-sempre-sub">—</div>
           </div>
         </div>
 
         <div class="rct-periodo" role="group" aria-label="Período">
+          <span class="rct-per-l">Ver o período</span>
           <button type="button" class="rct-chip" data-p="mes" onclick="rctPeriodo('mes')">Este mês</button>
           <button type="button" class="rct-chip" data-p="mes_ant" onclick="rctPeriodo('mes_ant')">Mês passado</button>
           <button type="button" class="rct-chip" data-p="7" onclick="rctPeriodo('7')">7 dias</button>
@@ -2263,64 +2286,36 @@ body.theme-light ::-webkit-scrollbar-thumb{background:#cbd5e1}
           </span>
         </div>
 
-        <div class="rct-stats">
-          <div class="stat-card" style="--ca:var(--purple)">
-            <div class="stat-card-label">Receita gerada</div>
-            <div class="stat-card-val rct-val" id="rct-taxa" style="color:var(--purple)">R$ —</div>
-            <div class="stat-card-sub" id="rct-taxa-sub">—</div>
-          </div>
-          <div class="stat-card" style="--ca:var(--success)">
-            <div class="stat-card-label">Já recebido</div>
-            <div class="stat-card-val rct-val" id="rct-rec" style="color:var(--success)">R$ —</div>
-            <div class="stat-card-sub" id="rct-rec-sub">—</div>
-          </div>
-          <div class="stat-card" style="--ca:var(--orange)">
-            <div class="stat-card-label">A receber agora</div>
-            <div class="stat-card-val rct-val" id="rct-falta" style="color:var(--orange)">R$ —</div>
-            <div class="stat-card-sub" id="rct-falta-sub">—</div>
-          </div>
-          <div class="stat-card" style="--ca:var(--accent)">
-            <div class="stat-card-label">Hoje até agora</div>
-            <div class="stat-card-val rct-val" id="rct-hoje" style="color:var(--accent)">R$ —</div>
-            <div class="stat-card-sub" id="rct-hoje-sub">—</div>
-          </div>
-        </div>
-
         <div class="card rct-card">
-          <div class="rct-card-head">
-            <div>
-              <div class="card-title" style="margin:0">Receita por dia</div>
-              <div class="rct-mini" id="rct-graf-resumo">—</div>
-            </div>
-            <div class="rct-legenda" aria-hidden="true"><span><i style="background:var(--purple)"></i>Receita do dia</span><span><i class="rct-leg-linha"></i>Recebido no dia</span></div>
+          <div class="rct-resumo">
+            <div><div class="rct-resumo-l">Você ganhou</div><div class="rct-resumo-v" id="rct-taxa" style="color:var(--purple)">R$ —</div><div class="rct-resumo-s" id="rct-taxa-sub">—</div></div>
+            <div><div class="rct-resumo-l">Já caiu na sua conta</div><div class="rct-resumo-v" id="rct-rec" style="color:var(--success)">R$ —</div><div class="rct-resumo-s" id="rct-rec-sub">—</div></div>
+            <div class="rct-legenda" aria-hidden="true"><span><i style="background:var(--purple)"></i>Ganhou no dia</span><span><i class="rct-leg-linha"></i>Caiu na conta</span></div>
           </div>
           <div id="rct-graf" class="rct-graf"></div>
           <div id="rct-tip" class="rct-tip" role="status" aria-live="polite"></div>
+          <div class="rct-mini" id="rct-graf-resumo" style="margin-top:8px">—</div>
         </div>
 
         <div class="card rct-card">
           <div class="rct-card-head">
             <div>
-              <div class="card-title" style="margin:0">Lojas</div>
+              <div class="card-title" style="margin:0">Por loja</div>
               <div class="rct-mini" id="rct-lojas-resumo">—</div>
             </div>
             <div class="rct-ferr">
               <input type="search" id="rct-busca" class="minput" placeholder="Buscar loja" oninput="renderReceitaPctLojas()" aria-label="Buscar loja">
               <select id="rct-ordem" class="minput" onchange="renderReceitaPctLojas()" aria-label="Ordenar">
-                <option value="falta">Maior valor a receber</option>
-                <option value="taxa">Maior receita</option>
-                <option value="vendas">Mais vendas em Pix</option>
+                <option value="falta">Quem deve mais</option>
+                <option value="taxa">Quem rendeu mais</option>
                 <option value="nome">Nome</option>
               </select>
             </div>
           </div>
-          <div class="rct-thead" aria-hidden="true"><span>Loja</span><span>Vendas em Pix</span><span>Receita (7%)</span><span>Recebido</span><span>Situação agora</span><span></span></div>
+          <div class="rct-thead" aria-hidden="true"><span>Loja</span><span id="rct-th-base">Pedidos no Pix</span><span>Ganhou</span><span>Caiu na conta</span><span>Situação hoje</span><span></span></div>
           <div id="rct-lojas"></div>
         </div>
-        <div class="rct-mini" style="margin:-4px 2px 10px;line-height:1.55">
-          A receita de cada dia é lançada às 4h do dia seguinte (para Pix geral, na hora de cada Pix). "Recebido" são os Pix que caíram na sua conta no período.
-          "A receber agora" e a situação de cada loja mostram o saldo de hoje, sem depender do período.
-        </div>
+        <div class="rct-mini" id="rct-rodape" style="margin:-4px 2px 10px;line-height:1.55"></div>
       </div>
 
       <!-- ════ FATURAMENTO ════ -->
@@ -2947,13 +2942,13 @@ body.theme-light ::-webkit-scrollbar-thumb{background:#cbd5e1}
         <span id="cli-aviso-pct-status" style="font-size:11.5px"></span>
         <button type="button" class="btn bg2 bsm" id="cli-aviso-pct-wa" style="margin-left:auto" onclick="abrirAvisoPctWa(document.getElementById('cli-id').value)">Enviar no WhatsApp</button>
       </div>
-      <span style="grid-column:1/-1;font-size:11.5px;color:var(--muted)">A loja não paga mensalidade: não recebe fatura, aviso de vencimento nem bloqueio. Paga 7% do valor de cada Pix online, descontado de cada Pix na carteira (Pix geral) ou cobrado por dia nos Pix dela (Mercado Pago próprio). Dinheiro e cartão na maquininha não têm taxa. Com conta própria do Mercado Pago, o Pix da loja é só online: a chave Pix manual some do cardápio e do WhatsApp (e volta se desligar). Loja que usa Pix manual e não tem conta própria continua no manual: os 7% dos Pix manuais confirmados são cobrados no dia seguinte pelo seu QR Code (Pix geral), nos próximos pedidos, até quitar; depois o cardápio volta para a chave manual.</span>
+      <span style="grid-column:1/-1;font-size:11.5px;color:var(--muted)">Sem mensalidade. A loja paga 7% de cada Pix (online ou manual confirmado). Dinheiro e cartão não pagam nada. Acompanhe em Receitas.</span>
       <div style="grid-column:1/-1;display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0 2px;padding-top:10px;border-top:1px solid var(--border)">
         <input type="checkbox" id="cli-taxa-pix-cliente" style="width:16px;height:16px;margin:0;flex:none" onchange="if(this.checked){const p=document.getElementById('cli-cobranca-pct');if(p&&p.checked){p.checked=false;_cliPctMudou();}}">
         <label class="mlabel" for="cli-taxa-pix-cliente" style="margin:0;cursor:pointer">Taxa de serviço no Pix <span style="color:var(--muted);font-weight:400;text-transform:none;letter-spacing:0">· o cliente paga R$ 0,99 a mais em cada pedido no Pix</span></label>
         <span id="cli-taxa-pix-info" style="font-size:11.5px;color:var(--muted)"></span>
       </div>
-      <span style="grid-column:1/-1;font-size:11.5px;color:var(--muted)">A loja continua com a mensalidade. No cardápio e no robô do WhatsApp, quem escolhe Pix vê a linha "Taxa de serviço (Pix) R$ 0,99" no total. Os R$ 0,99 ficam acumulados para você: quando chegam ao valor típico de um pedido no Pix daquela loja (calculado sozinho pelos últimos 30 dias; mínimo R$ 15, máximo R$ 80), o próximo Pix do cardápio de valor igual ou um pouco menor que o pendente (nunca maior) cai no seu Pix geral: no 1º dia, entre 80% e 100% do pendente; depois de 1 dia, a partir de 60%; depois de 3 dias, a partir de 40%. O que faltar continua pendente — você nunca fica com dinheiro a mais da loja. O dono vê tudo em Carteira, em "Ver histórico". Loja no Pix geral: os R$ 0,99 já saem de cada Pix na carteira. Não liga junto com a cobrança por porcentagem.</span>
+      <span style="grid-column:1/-1;font-size:11.5px;color:var(--muted)">A loja continua com a mensalidade. Quem paga no Pix paga R$ 0,99 a mais. Esses valores vão juntando e vêm para o seu Pix geral junto com um pedido da loja (nunca mais do que ela deve). Não liga junto com a porcentagem. Acompanhe em Receitas.</span>
     </div>
     <div class="mrow2" style="margin-top:12px" id="cli-voz-row">
       <div class="mrow" style="margin:0;display:flex;align-items:center;gap:8px">
@@ -3797,7 +3792,7 @@ function navTo(id) {
   titles.funil = 'Funil do teste';
   titles.outdoor = 'VisseTV';
   titles['pix-geral'] = 'Pix online geral';
-  titles.receita = 'Receita da porcentagem';
+  titles.receita = 'Receitas';
   document.getElementById('topbar-title').textContent = titles[id] || id;
   if (id==='ia')          { iaAdminCarregar(); }
   if (id==='backup')      { renderBackupList(); telegramBackupCarregar(); }
@@ -4765,8 +4760,8 @@ async function _cliTaxaPixInfo(id) {
     if (!r.ok || !d.ativo || document.getElementById('cli-id').value !== id) return;
     const f = v => 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',');
     el.textContent = d.modo === 'geral' ? 'Pix geral: sai de cada Pix na carteira'
-      : d.saldo > 0.009 ? `Acumulado: ${f(d.saldo)} · cobra a partir de ${f(d.limite)}${d.ticket_medio ? ' (pedido típico no Pix: ' + f(d.ticket_medio) + ')' : ''}`
-      : d.saldo < -0.009 ? `Crédito da loja: ${f(-d.saldo)}` : 'Nada acumulado ainda';
+      : (d.saldo + (d.aberto || 0)) > 0.009 ? `Juntou ${f(d.saldo + (d.aberto || 0))} (com hoje) · vem quando passar de ${f(d.limite)}`
+      : (d.saldo + (d.aberto || 0)) < -0.009 ? `Crédito da loja: ${f(-(d.saldo + (d.aberto || 0)))}` : 'Nada juntado ainda';
   } catch (e) {}
 }
 // Dica embaixo de "Expira em": o vencimento que a loja tinha antes da
@@ -6067,11 +6062,14 @@ async function abrirExtratoTaxa(tid) {
   }
 }
 // ════════════════════════════════════════════════════
-// RECEITA DA PORCENTAGEM (7% do Pix): totais, gráfico por dia e lojas
+// RECEITAS: taxa de serviço (R$ 0,99) e porcentagem (7%), uma aba para cada
 // ════════════════════════════════════════════════════
-const _rct = { preset: 'mes', dados: null };
+const _rct = { preset: 'mes', dados: null, aba: null, sempre: null };
+try { _rct.aba = localStorage.getItem('rct_aba') || null; } catch (e) {}
 function _rctDia(d) { const p = String(d || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] : ''; }
 function _rctSomaDias(iso, n) { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+const _rctN = v => Number(v || 0).toLocaleString('pt-BR');
+const _rctPl = (n, um, varios) => `${_rctN(n)} ${n === 1 ? um : varios}`;
 function rctPeriodo(p) {
   const hoje = _hojeBRISO();
   const de = document.getElementById('rct-de'), ate = document.getElementById('rct-ate');
@@ -6082,23 +6080,18 @@ function rctPeriodo(p) {
   document.querySelectorAll('.rct-chip').forEach(b => { const on = b.dataset.p === p; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
   if (de.value && ate.value) carregarReceitaPct();
 }
-// Totais da taxa de serviço do Pix (desde o início)
+function rctAba(t) {
+  _rct.aba = t; try { localStorage.setItem('rct_aba', t); } catch (e) {}
+  renderReceitaPct();
+}
+// Totais da taxa de serviço desde o começo (aba "Taxa de serviço")
 async function carregarTaxaServicoResumo() {
-  const bloco = document.getElementById('tsv-bloco'); if (!bloco) return;
   try {
     const r = await fetch('/api/admin/taxa-servico-resumo', { headers: adminAuthHeader() });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok || !d.por_loja || !d.por_loja.length) { bloco.style.display = 'none'; return; }
-    const n = v => Number(v || 0).toLocaleString('pt-BR');
-    document.getElementById('tsv-pedidos').textContent = n(d.pedidos);
-    document.getElementById('tsv-pedidos-sub').textContent = d.hoje_pedidos > 0 ? `hoje: ${n(d.hoje_pedidos)} (${fiscalMoney(d.hoje_valor)})` : 'aceitos, sem os cancelados';
-    document.getElementById('tsv-total').textContent = fiscalMoney(d.contabilizado);
-    document.getElementById('tsv-rec').textContent = fiscalMoney(d.recebido);
-    document.getElementById('tsv-falta').textContent = fiscalMoney(d.a_receber);
-    document.getElementById('tsv-falta-sub').textContent = (d.creditos > 0.009 ? `crédito das lojas: ${fiscalMoney(d.creditos)} · ` : '') + `cada loja cobra a partir do valor típico do pedido dela (${fiscalMoney(d.limite)} a ${fiscalMoney(d.limite_max)})`;
-    document.getElementById('tsv-lojas').textContent = `${d.lojas} loja${d.lojas === 1 ? '' : 's'} com a taxa ligada`;
-    bloco.style.display = '';
-  } catch (e) { bloco.style.display = 'none'; }
+    _rct.sempre = r.ok ? d : null;
+  } catch (e) { _rct.sempre = null; }
+  if (_rct.dados) renderReceitaPct();
 }
 async function carregarReceitaPct() {
   carregarTaxaServicoResumo();
@@ -6109,7 +6102,7 @@ async function carregarReceitaPct() {
     const r = await fetch(`/api/admin/receita-pct?de=${encodeURIComponent(de.value)}&ate=${encodeURIComponent(ate.value)}`, { headers: adminAuthHeader() });
     if (r.status === 401) { toast('err', 'Sessão expirada'); setTimeout(doLogout, 1500); return; }
     const d = await r.json();
-    if (!r.ok) throw new Error(d.error || 'Não foi possível carregar a receita');
+    if (!r.ok) throw new Error(d.error || 'Não foi possível carregar as receitas');
     _rct.dados = d;
     de.value = d.de; ate.value = d.ate;
     renderReceitaPct();
@@ -6117,28 +6110,57 @@ async function carregarReceitaPct() {
     document.getElementById('rct-lojas').innerHTML = `<div class="rct-vazio" style="color:var(--danger)">${escapeHtml(e.message)}</div>`;
   }
 }
+// Lojas da aba escolhida
+function _rctLojasAba() { const d = _rct.dados; return d ? d.lojas.filter(l => l.tipo === _rct.aba) : []; }
 function renderReceitaPct() {
   const d = _rct.dados; if (!d) return;
-  const t = d.totais, $ = id => document.getElementById(id);
-  const pctTxt = String(d.pct).replace('.', ',') + '%';
-  $('rct-taxa').textContent = fiscalMoney(t.taxa);
-  $('rct-taxa-sub').textContent = `${pctTxt} de ${fiscalMoney(t.vendas)} em vendas Pix`;
-  $('rct-rec').textContent = fiscalMoney(t.repassado);
-  $('rct-rec-sub').textContent = t.taxa > 0 ? `${Math.round(Math.min(999, t.repassado / t.taxa * 100))}% da receita do período` : 'Pix que caíram na sua conta';
-  $('rct-falta').textContent = fiscalMoney(t.a_receber);
-  $('rct-falta-sub').textContent = t.devendo ? `${t.devendo} loja${t.devendo > 1 ? 's' : ''} com valor pendente${t.creditos > 0 ? ' · ' + fiscalMoney(t.creditos) + ' em créditos' : ''}` : 'Nenhuma loja devendo';
-  $('rct-hoje').textContent = fiscalMoney(t.hoje_taxa);
-  $('rct-hoje-sub').textContent = `${fiscalMoney(t.hoje_vendas)} em Pix hoje · fecha às 4h`;
-  const melhor = d.dias.reduce((m, x) => x.taxa > (m?.taxa || 0) ? x : m, null);
-  const comMov = d.dias.filter(x => x.taxa > 0).length;
-  $('rct-graf-resumo').textContent = `${_rctDia(d.de)} a ${_rctDia(d.ate)}` + (melhor ? ` · melhor dia ${_rctDia(melhor.dia)} (${fiscalMoney(melhor.taxa)}) · média ${fiscalMoney(comMov ? t.taxa / comMov : 0)} por dia com venda` : ' · sem receita no período');
-  _rctGrafico(d.dias);
+  const $ = id => document.getElementById(id);
+  const nS = d.lojas.filter(l => l.tipo === 'servico').length, nP = d.lojas.filter(l => l.tipo === 'pct').length;
+  if (_rct.aba !== 'servico' && _rct.aba !== 'pct') _rct.aba = nS >= nP ? 'servico' : 'pct';
+  const serv = _rct.aba === 'servico', pctTxt = String(d.pct).replace('.', ',') + '%';
+  document.querySelectorAll('.rct-aba').forEach(b => { const on = b.dataset.t === _rct.aba; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
+  $('rct-aba-servico').textContent = `R$ 0,99 por pedido no Pix · ${_rctPl(nS, 'loja', 'lojas')}`;
+  $('rct-aba-pct').textContent = `${pctTxt} do Pix, sem mensalidade · ${_rctPl(nP, 'loja', 'lojas')}`;
+
+  const lojas = _rctLojasAba(), soma = k => lojas.reduce((a, l) => a + (Number(l[k]) || 0), 0);
+  const dias = (d.dias_tipo && d.dias_tipo[_rct.aba]) || d.dias;
+
+  // Agora (não depende do período)
+  const falta = soma('falta_agora'), credito = soma('credito'), devendo = lojas.filter(l => l.falta_agora > 0.009).length;
+  $('rct-falta').textContent = fiscalMoney(falta);
+  $('rct-falta').style.color = falta > 0.009 ? 'var(--orange)' : 'var(--success)';
+  $('rct-falta-sub').textContent = devendo ? `${_rctPl(devendo, 'loja deve', 'lojas devem')} · já conta o dia de hoje` : 'Nenhuma loja devendo';
+  if (credito > 0.009) $('rct-falta-sub').textContent += ` · ${fiscalMoney(credito)} de crédito das lojas`;
+  $('rct-hoje').textContent = fiscalMoney(soma('hoje_taxa'));
+  $('rct-hoje-sub').textContent = serv ? `${_rctPl(soma('hoje_pedidos'), 'pedido', 'pedidos')} no Pix hoje` : `${pctTxt} de ${fiscalMoney(soma('hoje_vendas'))} em Pix hoje`;
+  const sp = _rct.sempre;
+  $('rct-sempre-box').style.display = serv ? '' : 'none';
+  if (serv) {
+    $('rct-sempre').textContent = sp ? fiscalMoney(sp.contabilizado) : '—';
+    $('rct-sempre-sub').textContent = sp ? `${_rctPl(sp.pedidos, 'pedido', 'pedidos')} · ${fiscalMoney(sp.recebido)} já caiu na conta` : '';
+  }
+  document.querySelector('.rct-agora').style.gridTemplateColumns = serv ? '' : 'repeat(2,1fr)';
+
+  // Período
+  const ganhou = soma('taxa'), recebido = soma('repassado');
+  $('rct-taxa').textContent = fiscalMoney(ganhou);
+  $('rct-taxa-sub').textContent = serv ? `${_rctPl(soma('pedidos'), 'pedido', 'pedidos')} no Pix × R$ 0,99` : `${pctTxt} de ${fiscalMoney(soma('vendas'))} em vendas no Pix`;
+  $('rct-rec').textContent = fiscalMoney(recebido);
+  $('rct-rec-sub').textContent = serv ? 'em Pix de pedidos que vieram para você' : 'em Pix que vieram para você';
+  const melhor = dias.reduce((m, x) => x.taxa > (m?.taxa || 0) ? x : m, null);
+  $('rct-graf-resumo').textContent = `De ${_rctDia(d.de)} a ${_rctDia(d.ate)}` + (melhor ? ` · melhor dia: ${_rctDia(melhor.dia)}, ${fiscalMoney(melhor.taxa)}` : ' · nada no período') + ' · o dia de hoje aparece amanhã, depois das 4h';
+  _rctGrafico(dias);
+  $('rct-th-base').textContent = serv ? 'Pedidos no Pix' : 'Vendas no Pix';
+  $('rct-rodape').textContent = serv
+    ? 'Como funciona: o cliente paga R$ 0,99 a mais em cada pedido no Pix. Esse valor vai juntando na loja e vem para o seu Pix geral junto com um pedido dela, nunca mais do que ela deve. Para loja no Pix geral, sai na hora de cada Pix.'
+    : `Como funciona: a loja não paga mensalidade e paga ${pctTxt} de cada Pix. Todo dia às 4h o sistema soma o dia anterior; os próximos Pix dela vêm para a sua conta até cobrir. Para loja no Pix geral, sai na hora de cada Pix.`;
   renderReceitaPctLojas();
 }
-// Gráfico: barras = receita do dia; linha = recebido no dia. Passe o mouse (ou toque) para ver o dia.
+// Gráfico: barras = ganhou no dia; linha = caiu na conta no dia
 function _rctGrafico(dias) {
   const box = document.getElementById('rct-graf'), tip = document.getElementById('rct-tip');
   if (!box) return;
+  const serv = _rct.aba === 'servico';
   const W = Math.max(280, box.clientWidth || 600), H = box.clientHeight || 230;
   const pl = 54, pr = 8, pt = 10, pb = 26, iw = W - pl - pr, ih = H - pt - pb, n = dias.length || 1;
   const maxV = Math.max(1, ...dias.map(x => Math.max(x.taxa, x.repassado)));
@@ -6146,7 +6168,7 @@ function _rctGrafico(dias) {
   const topo = passo * Math.ceil(maxV / passo);
   const y = v => pt + ih - (v / topo) * ih, sw = iw / n, bw = Math.max(2, Math.min(28, sw * 0.62));
   const cx = i => pl + sw * i + sw / 2;
-  const moeda = v => v >= 1000 ? 'R$ ' + (v / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' mil' : 'R$ ' + Math.round(v).toLocaleString('pt-BR');
+  const moeda = v => v >= 1000 ? 'R$ ' + (v / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' mil' : 'R$ ' + (topo < 10 ? v.toLocaleString('pt-BR', { maximumFractionDigits: 2 }) : Math.round(v).toLocaleString('pt-BR'));
   let g = '';
   for (let v = 0; v <= topo + 1e-9; v += passo) g += `<line x1="${pl}" x2="${W - pr}" y1="${y(v)}" y2="${y(v)}" stroke="var(--border)" stroke-width="1"/><text x="${pl - 8}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="var(--muted)">${moeda(v)}</text>`;
   const cada = Math.max(1, Math.ceil(n / Math.max(4, Math.floor(iw / 56))));
@@ -6162,16 +6184,17 @@ function _rctGrafico(dias) {
   const pts = dias.map((x, i) => `${cx(i)},${y(x.repassado)}`).join(' ');
   const linha = dias.some(x => x.repassado > 0) ? `<polyline points="${pts}" fill="none" stroke="var(--success)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>` +
     (n <= 45 ? dias.map((x, i) => x.repassado > 0 ? `<circle cx="${cx(i)}" cy="${y(x.repassado)}" r="4" fill="var(--success)" stroke="var(--s1)" stroke-width="2"/>` : '').join('') : '') : '';
-  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Receita e recebido por dia no período">${g}<line x1="${pl}" x2="${W - pr}" y1="${pt + ih}" y2="${pt + ih}" stroke="var(--border-hover)"/>${barras}${linha}${xs}<line id="rct-guia" x1="0" x2="0" y1="${pt}" y2="${pt + ih}" stroke="var(--text-2)" stroke-dasharray="3 3" opacity="0"/>${hits}</svg>`;
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Quanto ganhou e quanto caiu na conta por dia">${g}<line x1="${pl}" x2="${W - pr}" y1="${pt + ih}" y2="${pt + ih}" stroke="var(--border-hover)"/>${barras}${linha}${xs}<line id="rct-guia" x1="0" x2="0" y1="${pt}" y2="${pt + ih}" stroke="var(--text-2)" stroke-dasharray="3 3" opacity="0"/>${hits}</svg>`;
   const guia = box.querySelector('#rct-guia'), card = box.closest('.rct-card');
   const mostrar = (i) => {
     const x = dias[i]; if (!x) return;
     guia.setAttribute('x1', cx(i)); guia.setAttribute('x2', cx(i)); guia.setAttribute('opacity', '.5');
-    tip.innerHTML = `<b>${_rctDia(x.dia)}${x.dia === _rct.dados.hoje ? ' · hoje' : ''}</b>
-      <div class="l"><span>Receita do dia</span><span>${fiscalMoney(x.taxa)}</span></div>
-      <div class="l"><span>Recebido no dia</span><span>${fiscalMoney(x.repassado)}</span></div>
-      <div class="l"><span>Vendas em Pix</span><span>${fiscalMoney(x.vendas)}</span></div>
-      ${x.dia === _rct.dados.hoje ? '<div class="l" style="margin-top:3px"><span>A receita de hoje entra às 4h</span><span></span></div>' : ''}`;
+    const hoje = x.dia === _rct.dados.hoje;
+    tip.innerHTML = `<b>${_rctDia(x.dia)}${hoje ? ' · hoje' : ''}</b>
+      <div class="l"><span>Ganhou</span><span>${fiscalMoney(x.taxa)}</span></div>
+      <div class="l"><span>${serv ? 'Pedidos com a taxa' : 'Vendas no Pix'}</span><span>${serv ? _rctN(x.pedidos) : fiscalMoney(x.vendas)}</span></div>
+      <div class="l"><span>Caiu na conta</span><span>${fiscalMoney(x.repassado)}</span></div>
+      ${hoje ? '<div class="l" style="margin-top:3px"><span>Hoje entra amanhã, às 4h</span><span></span></div>' : ''}`;
     const bRect = box.getBoundingClientRect(), cRect = card.getBoundingClientRect();
     let left = bRect.left - cRect.left + (cx(i) / W) * bRect.width + 12;
     if (left + 190 > cRect.width) left -= 214;
@@ -6184,53 +6207,54 @@ function _rctGrafico(dias) {
   });
   box.querySelector('svg').addEventListener('mouseleave', esconder);
 }
-window.addEventListener('resize', () => { clearTimeout(_rct._rz); _rct._rz = setTimeout(() => { if (_rct.dados && document.getElementById('sec-receita')?.style.display === 'block') _rctGrafico(_rct.dados.dias); }, 150); });
+window.addEventListener('resize', () => { clearTimeout(_rct._rz); _rct._rz = setTimeout(() => { if (_rct.dados && document.getElementById('sec-receita')?.style.display === 'block') renderReceitaPct(); }, 150); });
 function renderReceitaPctLojas() {
   const d = _rct.dados, el = document.getElementById('rct-lojas'); if (!d || !el) return;
+  const serv = _rct.aba === 'servico';
   const busca = (document.getElementById('rct-busca')?.value || '').trim().toLowerCase();
   const ordem = document.getElementById('rct-ordem')?.value || 'falta';
-  let lojas = d.lojas.filter(l => !busca || (l.nome + ' ' + (l.slug || '')).toLowerCase().includes(busca));
-  const chave = { falta: l => l.saldo, taxa: l => l.taxa, vendas: l => l.vendas };
-  lojas.sort(ordem === 'nome' ? (a, b) => a.nome.localeCompare(b.nome, 'pt-BR') : (a, b) => chave[ordem](b) - chave[ordem](a) || a.nome.localeCompare(b.nome, 'pt-BR'));
-  document.getElementById('rct-lojas-resumo').textContent = `${d.lojas.length} loja${d.lojas.length === 1 ? '' : 's'} com cobrança no Pix (7% ou taxa de serviço)` + (busca ? ` · ${lojas.length} encontrada${lojas.length === 1 ? '' : 's'}` : '');
-  if (!d.lojas.length) { el.innerHTML = '<div class="rct-vazio">Nenhuma loja com cobrança no Pix ainda.<br>Ligue em Clientes → Editar cliente → "Cobrança por porcentagem" ou "Taxa de serviço no Pix".</div>'; return; }
+  const todas = _rctLojasAba();
+  let lojas = todas.filter(l => !busca || (l.nome + ' ' + (l.slug || '')).toLowerCase().includes(busca));
+  const chave = { falta: l => l.falta_agora - l.credito, taxa: l => l.taxa };
+  lojas.sort(ordem === 'nome' || !chave[ordem] ? (a, b) => a.nome.localeCompare(b.nome, 'pt-BR') : (a, b) => chave[ordem](b) - chave[ordem](a) || a.nome.localeCompare(b.nome, 'pt-BR'));
+  document.getElementById('rct-lojas-resumo').textContent = `${_rctPl(todas.length, 'loja', 'lojas')} com ${serv ? 'taxa de serviço' : 'porcentagem'}` + (busca ? ` · ${_rctPl(lojas.length, 'encontrada', 'encontradas')}` : '');
+  if (!todas.length) {
+    el.innerHTML = `<div class="rct-vazio">Nenhuma loja com ${serv ? 'taxa de serviço' : 'porcentagem'} ainda.<br>Para ligar: Clientes → Editar cliente → "${serv ? 'Taxa de serviço no Pix' : 'Cobrança por porcentagem'}".</div>`;
+    return;
+  }
   if (!lojas.length) { el.innerHTML = '<div class="rct-vazio">Nenhuma loja com esse nome.</div>'; return; }
-  const nomeModo = { proprio: 'Conta própria', manual: 'Pix manual', geral: 'Pix geral', pendente: 'Falta ativar' };
-  const quando = v => { if (!v) return ''; const dt = new Date(String(v).replace(' ', 'T') + 'Z'); return isNaN(dt) ? '' : dt.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'America/Sao_Paulo' }) + ' às ' + dt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }); };
+  const comoCobra = { proprio: 'Vem de um Pix da loja', manual: 'Vem pelo seu Pix geral', geral: 'Sai na hora de cada Pix', pendente: 'Loja sem Mercado Pago' };
+  const quando = v => { if (!v) return ''; const dt = new Date(String(v).replace(' ', 'T') + 'Z'); return isNaN(dt) ? '' : dt.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'America/Sao_Paulo' }); };
   const linha = l => {
-    let cor, titulo, sub, barra;
-    if (l.modo === 'geral') { cor = 'var(--success)'; titulo = 'Desconta na hora'; sub = 'A taxa sai de cada Pix na carteira'; barra = 100; }
-    else if (l.modo === 'pendente') { cor = 'var(--orange)'; titulo = 'Sem Mercado Pago'; sub = 'Cadastre a conta para começar a cobrar'; barra = 0; }
+    let cor, titulo, sub;
+    if (l.modo === 'geral') { cor = 'var(--success)'; titulo = 'Em dia'; sub = comoCobra.geral; }
+    else if (l.modo === 'pendente') { cor = 'var(--orange)'; titulo = 'Não está cobrando'; sub = 'Cadastre o Mercado Pago da loja'; }
     else {
-      if (l.saldo > 0.009) { cor = 'var(--orange)'; titulo = 'Falta ' + fiscalMoney(l.saldo); }
-      else if (l.saldo < -0.009) { cor = 'var(--success)'; titulo = 'Crédito ' + fiscalMoney(-l.saldo); }
+      if (l.falta_agora > 0.009) { cor = 'var(--orange)'; titulo = 'Deve ' + fiscalMoney(l.falta_agora); }
+      else if (l.credito > 0.009) { cor = 'var(--success)'; titulo = 'Crédito de ' + fiscalMoney(l.credito); }
       else { cor = 'var(--success)'; titulo = 'Em dia'; }
-      sub = (l.ultimo_repasse ? 'Último repasse ' + quando(l.ultimo_repasse) : 'Nenhum repasse ainda') + (l.modo === 'manual' ? ' · cobra pelo seu Pix geral' : '');
-      barra = l.taxa > 0 ? Math.min(100, l.repassado / l.taxa * 100) : (l.saldo > 0.009 ? 0 : 100);
+      sub = l.ultimo_repasse ? 'Último Pix recebido em ' + quando(l.ultimo_repasse) : 'Nenhum Pix recebido ainda';
     }
-    const meta = [`<span class="rct-modo ${l.modo}">${nomeModo[l.modo] || l.modo}</span>`];
-    if (l.tipo === 'servico') meta.push('<span title="O cliente paga R$ 0,99 em cada pedido no Pix">Taxa de serviço 0,99</span>');
-    if (l.desde_dia) meta.push(`<span>desde ${_rctDia(l.desde_dia)}</span>`);
-    if (l.hoje_vendas > 0) meta.push(`<span>hoje ${fiscalMoney(l.hoje_vendas)} em Pix</span>`);
-    if (l.hoje_pedidos > 0) meta.push(`<span>hoje ${l.hoje_pedidos} pedido${l.hoje_pedidos === 1 ? '' : 's'} no Pix</span>`);
+    const hoje = serv ? (l.hoje_pedidos > 0 ? `hoje: ${_rctPl(l.hoje_pedidos, 'pedido', 'pedidos')}` : '') : (l.hoje_vendas > 0 ? `hoje: ${fiscalMoney(l.hoje_vendas)} em Pix` : '');
+    const meta = [comoCobra[l.modo] || '', hoje].filter(Boolean).join(' · ');
     const temExtrato = l.modo === 'proprio' || l.modo === 'manual';
     return `<div class="rct-row">
-      <div style="min-width:0"><div class="rct-loja-nome" title="${escapeHtml(l.nome)}">${escapeHtml(l.nome)}</div><div class="rct-loja-meta">${meta.join('')}</div></div>
-      ${l.tipo === 'servico' && !(l.vendas > 0) ? `<div class="rct-num"><small>Pedidos no Pix</small>${l.pedidos || 0}</div>` : `<div class="rct-num"><small>Vendas em Pix</small>${fiscalMoney(l.vendas)}</div>`}
-      <div class="rct-num"><small>${l.tipo === 'servico' ? 'Taxa de serviço' : 'Receita (7%)'}</small><b>${fiscalMoney(l.taxa)}</b></div>
-      <div class="rct-num"><small>Recebido</small>${fiscalMoney(l.repassado)}</div>
-      <div class="rct-sit"><div class="rct-sit-t" style="color:${cor}">${titulo}</div><div class="rct-barra" title="${Math.round(barra)}% da receita do período recebido"><i style="width:${barra}%"></i></div><div class="rct-sit-s">${sub}</div></div>
+      <div style="min-width:0"><div class="rct-loja-nome" title="${escapeHtml(l.nome)}">${escapeHtml(l.nome)}</div><div class="rct-loja-meta">${escapeHtml(meta)}</div></div>
+      <div class="rct-num"><small>${serv ? 'Pedidos no Pix' : 'Vendas no Pix'}</small>${serv ? _rctN(l.pedidos) : fiscalMoney(l.vendas)}</div>
+      <div class="rct-num"><small>Ganhou</small><b>${fiscalMoney(l.taxa)}</b></div>
+      <div class="rct-num"><small>Caiu na conta</small>${fiscalMoney(l.repassado)}</div>
+      <div class="rct-sit"><div class="rct-sit-t" style="color:${cor}">${titulo}</div><div class="rct-sit-s">${sub}</div></div>
       <div>${temExtrato ? `<button type="button" class="rct-btn" onclick="abrirExtratoTaxa('${l.id}')">Extrato</button>` : ''}</div>
     </div>`;
   };
-  const soma = k => lojas.reduce((a, l) => a + (l[k] || 0), 0);
-  const falta = lojas.reduce((a, l) => a + Math.max(0, l.saldo), 0);
+  const soma = k => lojas.reduce((a, l) => a + (Number(l[k]) || 0), 0);
+  const falta = soma('falta_agora');
   el.innerHTML = lojas.map(linha).join('') + `<div class="rct-row total">
       <div>Total${busca ? ' (filtradas)' : ''}</div>
-      <div class="rct-num"><small>Vendas em Pix</small>${fiscalMoney(soma('vendas'))}</div>
-      <div class="rct-num"><small>Receita</small>${fiscalMoney(soma('taxa'))}</div>
-      <div class="rct-num"><small>Recebido</small>${fiscalMoney(soma('repassado'))}</div>
-      <div class="rct-sit"><div class="rct-sit-t" style="color:${falta > 0.009 ? 'var(--orange)' : 'var(--success)'}">${falta > 0.009 ? 'A receber ' + fiscalMoney(falta) : 'Tudo em dia'}</div></div>
+      <div class="rct-num"><small>${serv ? 'Pedidos no Pix' : 'Vendas no Pix'}</small>${serv ? _rctN(soma('pedidos')) : fiscalMoney(soma('vendas'))}</div>
+      <div class="rct-num"><small>Ganhou</small>${fiscalMoney(soma('taxa'))}</div>
+      <div class="rct-num"><small>Caiu na conta</small>${fiscalMoney(soma('repassado'))}</div>
+      <div class="rct-sit"><div class="rct-sit-t" style="color:${falta > 0.009 ? 'var(--orange)' : 'var(--success)'}">${falta > 0.009 ? 'Falta receber ' + fiscalMoney(falta) : 'Tudo em dia'}</div></div>
       <div></div>
     </div>`;
 }
