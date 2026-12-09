@@ -3408,7 +3408,7 @@ Use no seu próximo pedido.</textarea>
   <div class="pf-card" style="padding:16px 18px">
     <div class="pf-toolbar" style="margin:0">
       <div class="pf-field pf-grow"><label class="form-label" for="hist-search">Buscar</label><input class="form-input" id="hist-search" placeholder="Nome, telefone ou número do pedido" onkeydown="if(event.key==='Enter')histFiltrar()"></div>
-      <div class="pf-field" style="min-width:170px"><label class="form-label" for="hist-status">Situação</label><select class="form-input" id="hist-status"><option value="">Todas</option><option value="aguardando_pix">Aguardando PIX</option><option value="aguardando_cartao">Aguardando cartão</option><option value="entregue">Entregue</option><option value="finalizado">Finalizado</option><option value="cancelado">Cancelado</option><option value="analise">Em análise</option><option value="producao">Em produção</option><option value="pronto">Pronto</option><option value="mesa_aberta">Mesa aberta</option></select></div>
+      <div class="pf-field" style="min-width:170px"><label class="form-label" for="hist-status">Situação</label><select class="form-input" id="hist-status"><option value="">Todas</option><option value="aguardando_pix">Aguardando PIX</option><option value="aguardando_cartao">Aguardando cartão</option><option value="saiu">Saiu p/ entrega</option><option value="entregue">Entregue</option><option value="finalizado">Finalizado</option><option value="cancelado">Cancelado</option><option value="analise">Em análise</option><option value="producao">Em produção</option><option value="pronto">Pronto</option><option value="mesa_aberta">Mesa aberta</option></select></div>
       <div class="pf-field"><label class="form-label" for="hist-de">De</label><input class="form-input" id="hist-de" type="date"></div>
       <div class="pf-field"><label class="form-label" for="hist-ate">Até</label><input class="form-input" id="hist-ate" type="date"></div>
       <button class="btn bp" style="min-height:38px" onclick="histFiltrar()">Buscar</button>
@@ -3423,6 +3423,13 @@ Use no seu próximo pedido.</textarea>
     </div>
   </div>
   <div class="pf-card pf-flush"><div id="hist-list"></div></div>
+  <!-- Mesmos botões de página no fim da lista (no celular a lista é longa e
+       quem chegava no último pedido não via que tinha outra página) -->
+  <div id="hist-pager-fim" style="display:none;justify-content:center;align-items:center;gap:10px;margin:14px 0 6px;flex-wrap:wrap">
+    <button class="btn bg pf-sm" id="hist-prev-fim" onclick="histPrev()" disabled>Anterior</button>
+    <span class="pf-count" id="hist-pages-fim">Página 1 de 1</span>
+    <button class="btn bg pf-sm" id="hist-next-fim" onclick="histNext()">Próxima</button>
+  </div>
 </div>
 
 <!-- Modal detalhe do pedido -->

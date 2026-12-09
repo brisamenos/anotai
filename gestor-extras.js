@@ -41,7 +41,7 @@ async function _histBuscar() {
   const params = new URLSearchParams({ page: _histPage, limit: 50 });
   if (q) params.set('q', q);
   if (status) params.set('status', status);
-  if (de) params.set('de', de + 'T00:00:00');
+  if (de) params.set('de', de);
   if (ate) params.set('ate', ate);
 
   try {
@@ -56,10 +56,16 @@ async function _histBuscar() {
     if (elTotal) elTotal.textContent = data.total || 0;
     if (elPages) elPages.textContent = `Página ${data.page} de ${data.pages || 1}`;
 
-    const btnPrev = document.getElementById('hist-prev');
-    const btnNext = document.getElementById('hist-next');
-    if (btnPrev) btnPrev.disabled = data.page <= 1;
-    if (btnNext) btnNext.disabled = data.page >= data.pages;
+    // Botões de página em cima e no fim da lista
+    const _pgTxt = `Página ${data.page} de ${data.pages || 1}`;
+    ['', '-fim'].forEach(suf => {
+      const bp = document.getElementById('hist-prev' + suf), bn = document.getElementById('hist-next' + suf), sp = document.getElementById('hist-pages' + suf);
+      if (bp) bp.disabled = data.page <= 1;
+      if (bn) bn.disabled = data.page >= (data.pages || 1);
+      if (sp) sp.textContent = _pgTxt;
+    });
+    const _fim = document.getElementById('hist-pager-fim');
+    if (_fim) _fim.style.display = (data.pages || 1) > 1 ? 'flex' : 'none';
 
     if (!list) return;
     if (!_histData.length) {
@@ -69,12 +75,12 @@ async function _histBuscar() {
 
     const statusMap = {
       analise:'Em análise', producao:'Em produção', pronto:'Pronto',
-      entregue:'Entregue', finalizado:'Finalizado', cancelado:'Cancelado',
+      saiu:'Saiu p/ entrega', entregue:'Entregue', finalizado:'Finalizado', cancelado:'Cancelado',
       mesa_aberta:'Mesa aberta', aguardando_pix:'Aguardando PIX', aguardando_cartao:'Aguardando cartão'
     };
     // cor da etiqueta: ok (verde), warn (amarelo), bad (vermelho), info (azul)
     const statusTom = {
-      analise:'warn', producao:'info', pronto:'ok', entregue:'ok', finalizado:'ok', cancelado:'bad',
+      analise:'warn', producao:'info', pronto:'ok', saiu:'info', entregue:'ok', finalizado:'ok', cancelado:'bad',
       mesa_aberta:'info', aguardando_pix:'warn', aguardando_cartao:'warn'
     };
     const pagNome = v => {
@@ -139,8 +145,14 @@ function histRecibo(orderId) {
   if (typeof imprimirReciboDoPedido === 'function') imprimirReciboDoPedido(o);
 }
 
-function histPrev() { if (_histPage > 1) { _histPage--; _histBuscar(); } }
-function histNext() { _histPage++; _histBuscar(); }
+// Trocar de página volta a tela para o topo da lista (no celular, quem clica
+// no botão do fim estava lá embaixo)
+function _histTopo() {
+  const alvo = document.getElementById('hist-total');
+  if (alvo && alvo.getBoundingClientRect().top < 0) alvo.scrollIntoView({ block: 'start', behavior: 'smooth' });
+}
+function histPrev() { if (_histPage > 1) { _histPage--; _histBuscar().then(_histTopo); } }
+function histNext() { _histPage++; _histBuscar().then(_histTopo); }
 function histFiltrar() { _histPage = 1; _histBuscar(); }
 
 // ── Excluir pedido do histórico (irreversível) ──────────────────────────────

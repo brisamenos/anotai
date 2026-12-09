@@ -10473,8 +10473,14 @@ const server = http.createServer(async (req,res) => {
     let where='tenant_id=?', vals=[tid]
     { const _c=_sqlEscondeTaxaAdm(); if(_c) where+=' AND '+_c }
     if(status){where+=' AND status=?';vals.push(status)}
-    if(de){where+=' AND created_at>=?';vals.push(de)}
-    if(ate){where+=' AND created_at<=?';vals.push(ate+'T23:59:59.999Z')}
+    // Datas do filtro = dias de Brasília (UTC-3). O banco grava em UTC no
+    // formato "AAAA-MM-DD HH:MM:SS"; antes o filtro usava "AAAA-MM-DDT…", que
+    // na comparação de texto deixava de fora o próprio dia (filtrar 01/12 a
+    // 01/12 trazia 0 pedidos). Aceita "AAAA-MM-DD" com ou sem hora junto.
+    const _diaBR=(v,soma)=>{const m=String(v).match(/^(\d{4})-(\d{2})-(\d{2})/);if(!m)return null;return new Date(Date.UTC(+m[1],+m[2]-1,+m[3]+soma,3,0,0)).toISOString().replace('T',' ').slice(0,19)}
+    const _de=de?_diaBR(de,0):null, _ate=ate?_diaBR(ate,1):null
+    if(_de){where+=' AND created_at>=?';vals.push(_de)}
+    if(_ate){where+=' AND created_at<?';vals.push(_ate)}
     if(q){where+=' AND (client LIKE ? OR phone LIKE ? OR id=? OR order_num=?)';vals.push(`%${q}%`,`%${q}%`,parseInt(q)||0,parseInt(q)||0)}
     const total=db.prepare(`SELECT COUNT(*) as cnt FROM orders WHERE ${where}`).get(...vals)?.cnt||0
     const rows=db.prepare(`SELECT id,order_num,client,phone,addr,items,total,taxa,pag,troco,status,mesa_num,garcom_nome,created_at FROM orders WHERE ${where} ORDER BY created_at DESC LIMIT ? OFFSET ?`).all(...vals,limit,(page-1)*limit)
