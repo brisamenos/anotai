@@ -423,7 +423,7 @@ async function loadMyOrders() {
     }
     const SL = {analise:'Aguardando',producao:'Preparando',pronto:'Pronto',saiu:'A caminho',entregue:'Entregue',cancelado:'Cancelado'};
     list.innerHTML = orders.map(o => {
-      const itemsTxt = Array.isArray(o.items) ? o.items.map(i=>`${parseInt(i.qty)||1}× ${i.name || i.nome || 'Item'}`).join(', ') : '';
+      const itemsTxt = Array.isArray(o.items) ? o.items.filter(i=>!i.taxa_servico_pix).map(i=>`${parseInt(i.qty)||1}× ${i.name || i.nome || 'Item'}`).join(', ') : '';
       const d = new Date(o.created_at);
       const dateStr = isNaN(d) ? '' : d.toLocaleDateString('pt-BR',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
       const isActive = ['analise','producao','pronto','saiu'].includes(o.status);
@@ -685,7 +685,7 @@ async function loadRepeatOrderBanner() {
     const ultimo = orders.find(o => o.status === 'entregue' && Array.isArray(o.items) && o.items.length);
     if (!ultimo) return;
 
-    const itensTxt = ultimo.items.map(i => `${parseInt(i.qty) || 1}× ${i.name || i.nome || 'Item'}`).join(', ');
+    const itensTxt = ultimo.items.filter(i => !i.taxa_servico_pix).map(i => `${parseInt(i.qty) || 1}× ${i.name || i.nome || 'Item'}`).join(', ');
     wrap.innerHTML = `
       <div style="display:flex;align-items:center;gap:10px;background:rgba(var(--accent-rgb,249,115,22),.07);border:1.5px solid rgba(var(--accent-rgb,249,115,22),.25);border-radius:12px;padding:10px 12px">
         <div style="font-size:20px;line-height:1">🔁</div>

@@ -111,12 +111,15 @@ function paymentLabel(pag) {
 
 function buildOrderTrackingMessage(options) {
   const order = options?.order || {}
-  const items = parseItems(order.items)
+  const todosItens = parseItems(order.items)
+  // Taxa de serviço do Pix não é produto: sai da lista e vai para os valores
+  const items = todosItens.filter((i) => !(i && i.taxa_servico_pix))
+  const taxaServ = subtotalItems(todosItens.filter((i) => i && i.taxa_servico_pix))
   const delivery = deliveryKind(order.addr)
   const subtotal = subtotalItems(items)
   const totalItens = Number(order.total || 0)
   const taxa = Number(order.taxa || 0)
-  const desconto = Math.max(0, subtotal - totalItens)
+  const desconto = Math.max(0, subtotal + taxaServ - totalItens)
   const totalFinal = Math.max(0, totalItens + taxa)
   const hasOrderNumberOption = Object.prototype.hasOwnProperty.call(options || {}, 'orderNumber')
   const orderNumber = hasOrderNumberOption
@@ -146,6 +149,7 @@ function buildOrderTrackingMessage(options) {
   if (desconto > 0.009) lines.push(`Descontos/Cashback: -R$ ${moneyBR(desconto)}`)
   if (delivery.kind === 'delivery') lines.push(`Taxa de entrega: R$ ${moneyBR(taxa)}`)
   else if (taxa > 0.009) lines.push(`Taxa: R$ ${moneyBR(taxa)}`)
+  if (taxaServ > 0.004) lines.push(`Taxa de serviço (Pix): R$ ${moneyBR(taxaServ)}`)
   lines.push(`Total: R$ ${moneyBR(totalFinal)}`)
   if (pay) lines.push(`Pagamento: ${pay}`)
   if (troco > 0) lines.push(`Troco para: R$ ${moneyBR(troco)}`)

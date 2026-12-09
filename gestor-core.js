@@ -1468,7 +1468,7 @@ function subscribeOrders() {
         if (!p.new.mesa_num) _startPersistentAlert();
         const nc = document.getElementById('notif-count');
         if (nc) { nc.style.display='flex'; nc.textContent = parseInt(nc.textContent||0)+1; }
-        const items = Array.isArray(p.new.items) ? p.new.items.map(i=>`${i.qty}x ${i.name}`).join(', ') : '';
+        const items = Array.isArray(p.new.items) ? p.new.items.filter(i=>!i.taxa_servico_pix).map(i=>`${i.qty}x ${i.name}`).join(', ') : '';
         showToast('<svg width="14" height="14" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" style="display:inline-block;vertical-align:middle;flex-shrink:0"><path d="M8 2a5 5 0 0 1 5 5v3l1 2H2l1-2V7a5 5 0 0 1 5-5z" stroke="currentColor" stroke-width="1.4"/><path d="M6.5 13a1.5 1.5 0 0 0 3 0" stroke="currentColor" stroke-width="1.4"/></svg>', `Novo pedido #${_orderNum(p.new.id, p.new.order_num)} — ${p.new.client}`);
         sendBrowserNotif(`Novo pedido #${_orderNum(p.new.id, p.new.order_num)}`, `${p.new.client} — ${items}`);
         // Automação: mensagem de pedido recebido
@@ -1527,7 +1527,7 @@ function subscribeOrders() {
         if (!p.new.mesa_num) _startPersistentAlert();
         const nc = document.getElementById('notif-count');
         if (nc) { nc.style.display='flex'; nc.textContent = parseInt(nc.textContent||0)+1; }
-        const items = Array.isArray(p.new.items) ? p.new.items.map(i=>`${i.qty}x ${i.name}`).join(', ') : '';
+        const items = Array.isArray(p.new.items) ? p.new.items.filter(i=>!i.taxa_servico_pix).map(i=>`${i.qty}x ${i.name}`).join(', ') : '';
         const tituloPagamento = p.new.pag === 'cartao_mp' ? 'Cartao aprovado!' : (isPixManualPendente ? 'PIX manual pendente!' : 'PIX confirmado!');
         showToast('<svg width="14" height="14" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" style="display:inline-block;vertical-align:middle;flex-shrink:0"><rect x="1" y="4" width="14" height="9" rx="1.5" stroke="currentColor" stroke-width="1.4"/><path d="M1 7h14" stroke="currentColor" stroke-width="1.4"/></svg>', `${tituloPagamento} Pedido #${_orderNum(p.new.id, p.new.order_num)} — ${p.new.client}`);
         sendBrowserNotif(`${tituloPagamento} #${_orderNum(p.new.id, p.new.order_num)}`, `${p.new.client} — ${items}`);
@@ -2060,7 +2060,7 @@ function _subscribeOrdersSSE() {
         if (!order.mesa_num) _startPersistentAlert();
         const nc = document.getElementById('notif-count');
         if (nc) { nc.style.display = 'flex'; nc.textContent = parseInt(nc.textContent || 0) + 1; }
-        const itemsList = Array.isArray(items) ? items.map(i => `${i.qty}x ${i.name}`).join(', ') : '';
+        const itemsList = Array.isArray(items) ? items.filter(i => !i.taxa_servico_pix).map(i => `${i.qty}x ${i.name}`).join(', ') : '';
         showToast('<svg width="14" height="14" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" style="display:inline-block;vertical-align:middle;flex-shrink:0"><path d="M8 2a5 5 0 0 1 5 5v3l1 2H2l1-2V7a5 5 0 0 1 5-5z" stroke="currentColor" stroke-width="1.4"/><path d="M6.5 13a1.5 1.5 0 0 0 3 0" stroke="currentColor" stroke-width="1.4"/></svg>', `Novo pedido #${_orderNum(order.id, order.order_num)} - ${order.client}`);
         sendBrowserNotif(`Novo pedido #${_orderNum(order.id, order.order_num)}`, `${order.client} - ${itemsList}`);
         // Pix manual ainda não pago aparece em 'analise' (com _pixPendente): não aceita sozinho
@@ -2109,7 +2109,7 @@ function _subscribeOrdersSSE() {
         if (!order.mesa_num) _startPersistentAlert();
         const nc = document.getElementById('notif-count');
         if (nc) { nc.style.display = 'flex'; nc.textContent = parseInt(nc.textContent || 0) + 1; }
-        const itemsList = Array.isArray(items) ? items.map(i => `${i.qty}x ${i.name}`).join(', ') : '';
+        const itemsList = Array.isArray(items) ? items.filter(i => !i.taxa_servico_pix).map(i => `${i.qty}x ${i.name}`).join(', ') : '';
         const tituloPagamento = order.pag === 'cartao_mp' ? 'Cartao aprovado!' : (isPixManualPendente ? 'PIX manual pendente!' : 'PIX confirmado!');
         const numPedido = _orderNum(order.id, order.order_num);
         showToast('<svg width="14" height="14" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" style="display:inline-block;vertical-align:middle;flex-shrink:0"><rect x="1" y="4" width="14" height="9" rx="1.5" stroke="currentColor" stroke-width="1.4"/><path d="M1 7h14" stroke="currentColor" stroke-width="1.4"/></svg>', `${tituloPagamento} Pedido #${numPedido} — ${order.client}`);
@@ -2769,7 +2769,7 @@ setInterval(async () => {
             if (!o.mesa_num) _startPersistentAlert();
             const nc = document.getElementById('notif-count');
             if (nc) { nc.style.display='flex'; nc.textContent = parseInt(nc.textContent||0)+1; }
-            const items = Array.isArray(o.items) ? o.items.map(i=>`${i.qty}x ${i.name}`).join(', ') : '';
+            const items = Array.isArray(o.items) ? o.items.filter(i=>!i.taxa_servico_pix).map(i=>`${i.qty}x ${i.name}`).join(', ') : '';
             showToast('<svg width="14" height="14" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" style="display:inline-block;vertical-align:middle;flex-shrink:0"><path d="M8 2a5 5 0 0 1 5 5v3l1 2H2l1-2V7a5 5 0 0 1 5-5z" stroke="currentColor" stroke-width="1.4"/><path d="M6.5 13a1.5 1.5 0 0 0 3 0" stroke="currentColor" stroke-width="1.4"/></svg>', `Novo pedido #${_orderNum(o.id, o.order_num)} — ${o.client}`);
             sendBrowserNotif(`Novo pedido #${_orderNum(o.id, o.order_num)}`, `${o.client} — ${items}`);
             if (_autoAcceptOn && o.status === 'analise') setTimeout(() => advanceOrderById(o.id), 800);

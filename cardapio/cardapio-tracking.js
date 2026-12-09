@@ -176,12 +176,15 @@ function _trackDeliveryKind(addr) {
 function renderTrackItems(items, client, details) {
   const el = document.getElementById('track-items-list');
   if (!el) return;
-  const list = Array.isArray(items) ? items : [];
+  const todos = Array.isArray(items) ? items : [];
+  // Taxa de serviço do Pix não é produto: sai da lista e vai para os valores
+  const list = todos.filter(i => !(i && i.taxa_servico_pix));
+  const taxaServ = todos.filter(i => i && i.taxa_servico_pix).reduce((s, i) => s + _trackItemPrice(i) * _trackItemQty(i), 0);
   const subtotal = list.reduce((s, i) => s + _trackItemPrice(i) * _trackItemQty(i), 0);
   const hasTotal = details && details.total !== undefined && details.total !== null;
-  const totalItens = hasTotal ? Number(details.total || 0) : subtotal;
+  const totalItens = hasTotal ? Number(details.total || 0) : subtotal + taxaServ;
   const taxa = Number(details?.taxa || 0);
-  const desconto = Math.max(0, subtotal - totalItens);
+  const desconto = Math.max(0, subtotal + taxaServ - totalItens);
   const totalFinal = Math.max(0, totalItens + taxa);
   const entrega = _trackDeliveryKind(details?.addr || '');
   const pag = _trackPayLabel(details?.pag || '');
@@ -201,6 +204,7 @@ function renderTrackItems(items, client, details) {
       ${subtotal > 0 ? `<div style="display:flex;justify-content:space-between"><span>Subtotal dos itens</span><strong style="color:var(--text)">R$ ${fmt(subtotal)}</strong></div>` : ''}
       ${desconto > 0.009 ? `<div style="display:flex;justify-content:space-between;color:var(--green)"><span>Descontos/Cashback</span><strong>-R$ ${fmt(desconto)}</strong></div>` : ''}
       ${entrega.label === 'Entrega' ? `<div style="display:flex;justify-content:space-between"><span>Taxa de entrega</span><strong style="color:var(--text)">R$ ${fmt(taxa)}</strong></div>` : ''}
+      ${taxaServ > 0.004 ? `<div style="display:flex;justify-content:space-between"><span>Taxa de serviço (Pix)</span><strong style="color:var(--text)">R$ ${fmt(taxaServ)}</strong></div>` : ''}
       <div style="display:flex;justify-content:space-between;font-size:14px;padding-top:4px;border-top:1px solid var(--border)"><span style="font-weight:700;color:var(--text)">Total</span><strong style="color:var(--accent)">R$ ${fmt(totalFinal)}</strong></div>
       <div style="margin-top:6px;line-height:1.45"><strong style="color:var(--text)">${_trackEsc(entrega.label)}:</strong> ${_trackEsc(entrega.detail)}</div>
       ${pag ? `<div><strong style="color:var(--text)">Pagamento:</strong> ${_trackEsc(pag)}</div>` : ''}

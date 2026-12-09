@@ -369,7 +369,7 @@ function renderKanban() {
       col.innerHTML = '<div class="kol-empty">Nenhum pedido no momento.<br>Receba pedidos e visualize aqui.</div>';
     } else {
       col.innerHTML = filtered.map(o => {
-        const itemStr = o.items.map(i => i.qty + 'x ' + i.name).join(', ');
+        const itemStr = o.items.filter(i => !i.taxa_servico_pix).map(i => i.qty + 'x ' + i.name).join(', ');
         // Adicionais em lista. Com mais de um item com observação, mostra o nome do item acima.
         const _itensObs = o.items.filter(i => i.obs);
         const obsStr = _itensObs.map((i, k) =>
@@ -380,7 +380,7 @@ function renderKanban() {
 
         // ── Mesa em produção: lista de itens com botão de "pronto" individual ──
         const itemsHtml = (o._isMesa && st === 'producao')
-          ? '<div class="oc-items-list">' + o.items.map(i =>
+          ? '<div class="oc-items-list">' + o.items.filter(i => !i.taxa_servico_pix).map(i =>
               '<div class="oc-item-row-mini">' +
                 '<span class="oc-item-row-mini-txt">' + i.qty + 'x ' + i.name + '</span>' +
                 '<button class="oc-item-pronto-btn" onclick="event.stopPropagation();kanbanItemPronto(' + o.id + ',' + i._origIndex + ')">✅ Pronto</button>' +
@@ -616,7 +616,7 @@ async function _kanbanHistSearch(numQ, clientQ) {
 
     list.innerHTML = _kanbanHistData.map(o => {
       const items = Array.isArray(o.items) ? o.items : [];
-      const itensStr = items.map(i => `${i.qty}x ${i.name}`).join(', ');
+      const itensStr = items.filter(i => !i.taxa_servico_pix).map(i => `${i.qty}x ${i.name}`).join(', ');
       const dt = o.created_at ? new Date(o.created_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }) : '';
       const num = o.order_num ? '#' + String(o.order_num).padStart(3, '0') : 'Sem numero';
       const total = (parseFloat(o.total || 0) + parseFloat(o.taxa || 0)).toFixed(2).replace('.', ',');
@@ -958,7 +958,11 @@ function openOrderDetail(id) {
   const _isMesaDetalhe  = !!o._isMesa;
   const _isAcougueDetalhe = window._segmento === 'acougue' && !_isMesaDetalhe;
   const _statusIcons = { producao: '🍳', pronto: '✅', entregue: '🟢', cancelado: '❌' };
+  // Taxa de serviço do Pix não é produto: sai da lista e vai para os totais
+  const _odTaxaServ = _oItems.filter(i => i && i.taxa_servico_pix && (i.item_status || 'active') !== 'cancelado')
+    .reduce((s, i) => s + (parseFloat(i.price) || 0) * (parseInt(i.qty) || 1), 0);
   document.getElementById('od-items-list').innerHTML = _oItems.map((item, _i) => {
+    if (item && item.taxa_servico_pix) return '';
     const itemStatus = item.item_status || 'active';
     const statusIcon = _statusIcons[itemStatus] || '⚪';
     const canCancel = itemStatus !== 'cancelado' && itemStatus !== 'entregue';
@@ -987,9 +991,9 @@ function openOrderDetail(id) {
   const fmt = v => 'R$ ' + parseFloat(v || 0).toFixed(2).replace('.', ',');
 
   // Subtotal real = soma dos itens NÃO cancelados (o.total já vem com descontos/cashback aplicados)
-  const _oItemsAtivos = _oItems.filter(i => (i?.item_status || 'active') !== 'cancelado');
+  const _oItemsAtivos = _oItems.filter(i => (i?.item_status || 'active') !== 'cancelado' && !i?.taxa_servico_pix);
   const itemsSubtotal = _oItemsAtivos.reduce((s, i) => s + (parseFloat(i.price) || 0) * (parseInt(i.qty) || 1), 0);
-  const desconto = Math.max(0, itemsSubtotal - parseFloat(o.total || 0));
+  const desconto = Math.max(0, itemsSubtotal + _odTaxaServ - parseFloat(o.total || 0));
 
   document.getElementById('od-subtotal').textContent = fmt(itemsSubtotal);
   document.getElementById('od-total').textContent = fmt(parseFloat(o.total || 0) + parseFloat(o.taxa || 0));
@@ -1015,6 +1019,18 @@ function openOrderDetail(id) {
     taxaRow.style.display = parseFloat(o.taxa || 0) > 0 ? '' : 'none';
     const taxaEl = document.getElementById('od-taxa-val');
     if (taxaEl) taxaEl.textContent = fmt(o.taxa);
+  }
+  // Linha "Taxa de serviço (Pix)" logo abaixo da taxa de entrega
+  let taxaServRow = document.getElementById('od-taxa-serv-row');
+  if (!taxaServRow && taxaRow) {
+    taxaServRow = document.createElement('div');
+    taxaServRow.id = 'od-taxa-serv-row';
+    taxaServRow.className = 'od-subtotal-row';
+    taxaRow.parentNode.insertBefore(taxaServRow, taxaRow.nextSibling);
+  }
+  if (taxaServRow) {
+    taxaServRow.style.display = _odTaxaServ > 0.004 ? '' : 'none';
+    taxaServRow.innerHTML = '<span>Taxa de serviço (Pix)</span><span>' + fmt(_odTaxaServ) + '</span>';
   }
 
   // Troco
@@ -3123,7 +3139,7 @@ async function noCarregarHistoricoCliente(phone) {
     wrap.style.display = '';
     list.innerHTML = doCliente.map(o => {
       const itensArr = Array.isArray(o.items) ? o.items : (typeof o.items === 'string' ? (JSON.parse(o.items || '[]')) : []);
-      const resumo = itensArr.map(i => `${i.qty}x ${i.name}`).join(', ');
+      const resumo = itensArr.filter(i => !i.taxa_servico_pix).map(i => `${i.qty}x ${i.name}`).join(', ');
       const total = parseFloat(o.total || 0) + parseFloat(o.taxa || 0);
       const data_ = new Date(o.created_at);
       const dataStr = isNaN(data_) ? '' : data_.toLocaleDateString('pt-BR', { day:'2-digit', month:'2-digit' });
