@@ -8548,6 +8548,89 @@ module.exports = async function handleRoutes(req, res, ctx) {
     return true
   }
 
+  // ── Admin: receita da porcentagem (7% do Pix) por loja e por dia ──
+  // Período em dias de Brasília (de/ate = AAAA-MM-DD; padrão: mês atual).
+  //  - Conta própria / Pix manual (taxa por dia): taxa lançada por dia fechado,
+  //    Pix que caíram na conta da plataforma (repasse) e o saldo de hoje.
+  //  - Pix geral: a taxa sai de cada Pix na carteira → já é recebida na hora.
+  if (req.method === 'GET' && upath === '/api/admin/receita-pct') {
+    const adm = validarSessaoAdmin(req)
+    if (!adm) { send(res, 401, { error: 'Não autorizado' }); return true }
+    try {
+      const hojeBR = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10)
+      const okDia = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''))
+      let de = okDia(params.get('de')) ? params.get('de') : hojeBR.slice(0, 8) + '01'
+      let ate = okDia(params.get('ate')) ? params.get('ate') : hojeBR
+      if (ate > hojeBR) ate = hojeBR
+      if (de > ate) de = ate
+      const ini = _pixTaxaJanela(de)[0], fim = _pixTaxaJanela(ate)[1]
+      const diasMap = new Map()
+      const addDia = (dia, k, v) => { if (!dia) return; const d = diasMap.get(dia) || { dia, vendas: 0, taxa: 0, repassado: 0 }; d[k] += v; diasMap.set(dia, d) }
+      const tenants = db.prepare("SELECT id, nome, slug, COALESCE(cobranca_pct,0) AS pct FROM tenants WHERE slug NOT IN ('_admin','_global') ORDER BY nome").all()
+      const lojas = []
+      for (const t of tenants) {
+        const cfg = _pixPlatConfig(db, t.id)
+        const diario = cfg.ligado && cfg.modo === 'percentual'
+        if (!t.pct && !diario) continue
+        const mpProprio = _resolveMpForTenant(db, t.id, MP_TOKEN).source === 'tenant'
+        const l = { id: t.id, nome: t.nome || t.slug || t.id, slug: t.slug, cobranca_pct: t.pct === 1, vendas: 0, taxa: 0, repassado: 0, saldo: 0,
+          desde_dia: null, ultimo_repasse: null, hoje_vendas: 0, hoje_taxa: 0, dias_fechados: 0 }
+        if (diario) {
+          _pixTaxaSincronizarPix(db, t.id, cfg.desde)
+          _pixTaxaCobrarDias(db, t.id, cfg, log)
+          l.modo = mpProprio ? 'proprio' : (_cobrancaPctManual(db, t.id, mpProprio) ? 'manual' : 'proprio')
+          l.desde_dia = cfg.desde ? _pixTaxaDiaBR(cfg.desde) : null
+          for (const r of db.prepare(`SELECT ref_dia, base, valor FROM pix_plat_taxa WHERE tenant_id=? AND tipo='taxa' AND ref_dia >= ? AND ref_dia <= ?`).all(t.id, de, ate)) {
+            l.vendas += r.base || 0; l.taxa += r.valor || 0; l.dias_fechados++
+            addDia(r.ref_dia, 'vendas', r.base || 0); addDia(r.ref_dia, 'taxa', r.valor || 0)
+          }
+          for (const r of db.prepare(`SELECT date(created_at, '-3 hours') AS dia, -valor AS v FROM pix_plat_taxa WHERE tenant_id=? AND tipo='pix' AND created_at >= ? AND created_at < ?`).all(t.id, ini, fim)) {
+            l.repassado += r.v || 0; addDia(r.dia, 'repassado', r.v || 0)
+          }
+          l.saldo = _pixTaxaSaldo(db, t.id)
+          l.ultimo_repasse = db.prepare(`SELECT MAX(created_at) AS m FROM pix_plat_taxa WHERE tenant_id=? AND tipo='pix'`).get(t.id)?.m || null
+          // Hoje ainda não foi fechado: prévia
+          l.hoje_vendas = _pixTaxaBaseDia(db, t.id, hojeBR, cfg.base)
+          l.hoje_taxa = _r2(l.hoje_vendas * (cfg.pct || COBRANCA_PCT) / 100)
+        } else if (!mpProprio && _resolveMpForTenant(db, t.id, MP_TOKEN).mp_token) {
+          // Pix geral: a taxa de cada Pix já fica com a plataforma
+          l.modo = 'geral'
+          for (const r of db.prepare(`SELECT date(created_at, '-3 hours') AS dia, COALESCE(SUM(valor),0) AS v, COALESCE(SUM(taxa),0) AS tx FROM pagamentos_pix
+              WHERE tenant_id=? AND status='aprovado' AND COALESCE(taxa,0) > 0 AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%'
+              AND created_at >= ? AND created_at < ? GROUP BY 1`).all(t.id, ini, fim)) {
+            l.vendas += r.v; l.taxa += r.tx; l.repassado += r.tx
+            addDia(r.dia, 'vendas', r.v); addDia(r.dia, 'taxa', r.tx); addDia(r.dia, 'repassado', r.tx)
+          }
+          const h = db.prepare(`SELECT COALESCE(SUM(valor),0) AS v, COALESCE(SUM(taxa),0) AS tx FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado'
+              AND COALESCE(taxa,0) > 0 AND created_at >= ?`).get(t.id, _pixTaxaJanela(hojeBR)[0])
+          l.hoje_vendas = _r2(h.v); l.hoje_taxa = _r2(h.tx)
+        } else {
+          l.modo = 'pendente' // ligada, mas sem Mercado Pago para cobrar
+        }
+        for (const k of ['vendas', 'taxa', 'repassado', 'saldo']) l[k] = _r2(l[k])
+        lojas.push(l)
+      }
+      const soma = k => _r2(lojas.reduce((a, l) => a + (l[k] || 0), 0))
+      const totais = {
+        lojas: lojas.length, vendas: soma('vendas'), taxa: soma('taxa'), repassado: soma('repassado'),
+        a_receber: _r2(lojas.reduce((a, l) => a + Math.max(0, l.saldo), 0)),
+        creditos: _r2(lojas.reduce((a, l) => a + Math.max(0, -l.saldo), 0)),
+        hoje_vendas: soma('hoje_vendas'), hoje_taxa: soma('hoje_taxa'),
+        devendo: lojas.filter(l => l.saldo > 0.009).length
+      }
+      // Todos os dias do período (dias sem movimento = 0) para o gráfico
+      const dias = []
+      for (let d = de; d <= ate; ) {
+        const x = diasMap.get(d) || { dia: d, vendas: 0, taxa: 0, repassado: 0 }
+        dias.push({ dia: d, vendas: _r2(x.vendas), taxa: _r2(x.taxa), repassado: _r2(x.repassado) })
+        const [y, m, dd] = d.split('-').map(Number); d = new Date(Date.UTC(y, m - 1, dd + 1)).toISOString().slice(0, 10)
+        if (dias.length > 400) break
+      }
+      send(res, 200, { ok: true, de, ate, hoje: hojeBR, pct: COBRANCA_PCT, totais, dias, lojas })
+    } catch (e) { log('❌', '/api/admin/receita-pct erro:', e.message); send(res, 500, { error: e.message }) }
+    return true
+  }
+
   // Recomeçar a conta da taxa por dia: apaga o que foi lançado (cobranças e
   // Pix contados), passa a contar só os Pix desviados de agora em diante e
   // cobra de novo os dias fechados desde o "começar a cobrar a partir de".
