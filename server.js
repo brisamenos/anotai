@@ -2578,16 +2578,30 @@ function registrarMovimentoFinalizacaoAuto(tid, order) {
   ).run(tid, `Pedido #${num} - ${order.client || 'Cliente'}`, 'entrada', total, order.pag || 'PIX', time)
 }
 
+let _saiuDiagFeito = false
 function finalizarPedidosSaiuAntigos() {
   try {
     if (!HAS_ORDERS_UPDATED_AT) return
     // datetime() devolve NULL para data vazia ou em formato estranho: aí vale a
     // data de criação (antes, updated_at = '' deixava o pedido preso para sempre).
+    // Também finaliza o que foi FEITO há mais de 12h, mesmo que o horário de
+    // saída esteja recente ou estranho (rede de segurança).
     const rows = db.prepare(
       `SELECT * FROM orders
        WHERE status='saiu'
-       AND COALESCE(datetime(updated_at), datetime(created_at)) < datetime('now','-8 hours')`
+       AND (COALESCE(datetime(updated_at), datetime(created_at)) < datetime('now','-8 hours')
+            OR datetime(created_at) < datetime('now','-12 hours'))`
     ).all()
+    // Diagnóstico (uma vez por início do servidor): pedidos em "saiu" que não
+    // venceram — mostra os horários gravados dos mais antigos.
+    if (!_saiuDiagFeito) {
+      _saiuDiagFeito = true
+      try {
+        const tot = db.prepare("SELECT COUNT(*) AS n FROM orders WHERE status='saiu'").get().n
+        const amostra = db.prepare(`SELECT id, tenant_id, created_at, updated_at, time FROM orders WHERE status='saiu' ORDER BY id ASC LIMIT 3`).all()
+        log('🔎', `[CLEANUP saiu] diagnóstico: ${tot} pedido(s) em "saiu", ${rows.length} passaram do prazo. Agora (UTC): ${db.prepare("SELECT datetime('now') AS d").get().d}. Mais antigos: ${JSON.stringify(amostra)}`)
+      } catch (e) { log('⚠️', '[CLEANUP saiu] diagnóstico falhou:', e.message) }
+    }
     if (!rows.length) return
 
     // Um pedido por vez: se um der erro, os outros finalizam normalmente
