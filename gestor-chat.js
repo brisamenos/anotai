@@ -124,6 +124,9 @@
       .gc-backdrop.on{display:block}
       .gc-fab{width:56px;height:56px;border-radius:18px;border:1px solid rgba(125,211,252,.42);background:linear-gradient(135deg,#08b6d8,#2563eb);color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 18px 44px rgba(8,17,31,.46);cursor:pointer;position:fixed;right:18px;bottom:18px;z-index:3;transition:transform .18s ease,box-shadow .18s ease,filter .18s ease;pointer-events:auto}
       #gestor-chat-root.gc-open .gc-fab{display:none!important}
+      /* O chat agora abre pelo ícone do topo (#gc-topbtn); o botão flutuante
+         não aparece mais para não cobrir o conteúdo das telas. */
+      #gestor-chat-root .gc-fab{display:none!important}
       .gc-fab:hover{transform:translateY(-2px);box-shadow:0 22px 54px rgba(8,17,31,.56);filter:saturate(1.08)}
       .gc-fab:active{transform:translateY(0) scale(.98)}
       .gc-fab svg{filter:drop-shadow(0 5px 10px rgba(15,23,42,.22))}
@@ -286,6 +289,8 @@
         </div>
       </div>`;
     document.body.appendChild(root);
+    const _topBtn = document.getElementById('gc-topbtn');
+    if (_topBtn) _topBtn.style.display = 'flex';
     document.getElementById('gc-backdrop').addEventListener('click', closePanel);
     document.getElementById('gc-fab').addEventListener('click', togglePanel);
     document.getElementById('gc-close').addEventListener('click', closePanel);
@@ -311,8 +316,9 @@
       if (!GCHAT.open) return;
       const panel = document.getElementById('gc-panel');
       const fab = document.getElementById('gc-fab');
+      const topBtn = document.getElementById('gc-topbtn');
       const target = ev.target;
-      if (panel?.contains(target) || fab?.contains(target)) return;
+      if (panel?.contains(target) || fab?.contains(target) || topBtn?.contains(target)) return;
       closePanel();
     }, true);
     document.addEventListener('keydown', ev => {
@@ -392,6 +398,11 @@
     if (badge) {
       badge.textContent = total > 9 ? '9+' : String(total);
       badge.classList.toggle('on', total > 0);
+    }
+    const topBadge = document.getElementById('gc-top-badge');
+    if (topBadge) {
+      topBadge.textContent = total > 9 ? '9+' : String(total);
+      topBadge.style.display = total > 0 ? 'flex' : 'none';
     }
     if (count) {
       const totalThreads = GCHAT.threads.length;
@@ -586,6 +597,7 @@
 
   function closePanel() {
     GCHAT.open = false;
+    GCHAT.fechouEm = Date.now();
     document.getElementById('gestor-chat-root')?.classList.remove('gc-open');
     document.getElementById('gc-backdrop')?.classList.remove('on');
     const panel = document.getElementById('gc-panel');
@@ -662,6 +674,13 @@
 
   window.gestorChatOpenOrder = openOrder;
   window.gestorChatOpenPanel = openPanel;
+  // Ícone do topo. No celular, tocar no ícone com o chat aberto fecha pelo
+  // fundo escurecido e, em seguida, o mesmo toque chega ao ícone como
+  // "clique" — sem esta trava o chat fechava e abria de novo na hora.
+  window.gestorChatToggle = function () {
+    if (!GCHAT.open && Date.now() - (GCHAT.fechouEm || 0) < 450) return;
+    togglePanel();
+  };
   window.gestorChatSetStoreName = setStoreName;
 
   installSoundUnlock();
