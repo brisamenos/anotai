@@ -4349,7 +4349,8 @@ function _buildTicketHtml(order, cfg) {
   // Se há cancelados, o order.total do banco está desatualizado — usa subtotal recalculado.
   // Senão, mantém a lógica original (order.total pode incluir desconto de cupom/cashback).
   const desconto   = (!_temCancelado && !isNaN(orderTotal) && orderTotal < subtotal) ? Math.max(0, subtotal - orderTotal) : 0;
-  const total      = (_temCancelado || isNaN(orderTotal)) ? (subtotal + taxa) : (orderTotal + taxa);
+  const _txServPix = parseFloat(order._taxaServicoPix || 0) || 0;
+  const total      = ((_temCancelado || isNaN(orderTotal)) ? (subtotal + taxa) : (orderTotal + taxa)) + _txServPix;
   const orderNum   = order.num || order.order_num || order.id;
 
   // Banner "* Cobrar do cliente *" (só se não pago)
@@ -4365,6 +4366,7 @@ function _buildTicketHtml(order, cfg) {
     ROW('Subtotal:', money(subtotal)),
     desconto > 0 ? ROW('Desconto:', '−' + money(desconto)) : '',
     taxa > 0     ? ROW('Taxa de entrega:', money(taxa))    : '',
+    _txServPix > 0 ? ROW('Taxa de serviço (Pix):', money(_txServPix)) : '',
     ROW(S('font-weight:bold', 'Total:'), S('font-weight:bold', money(total)))
   );
 
@@ -5028,11 +5030,13 @@ function _buildEscPos(order, cfg, cols = 32) {
   const _itemsAllEsc  = Array.isArray(order.items) ? order.items : [];
   const _temCancEsc   = _itemsAllEsc.some(i => (i?.item_status||'active') === 'cancelado');
   const desconto = (!_temCancEsc && !isNaN(orderTotal) && orderTotal < subtotal) ? Math.max(0, subtotal - orderTotal) : 0;
-  const total = (_temCancEsc || isNaN(orderTotal)) ? (subtotal + taxa) : (orderTotal + taxa);
+  const _txServPixEsc = parseFloat(order._taxaServicoPix || 0) || 0;
+  const total = ((_temCancEsc || isNaN(orderTotal)) ? (subtotal + taxa) : (orderTotal + taxa)) + _txServPixEsc;
   if (_escMostraVal) {
   push(cols2('Subtotal:', money(subtotal)) + '\n');
   if (desconto > 0) push(cols2('Desconto:', '-' + money(desconto)) + '\n');
   if (taxa > 0)     push(cols2('Taxa de entrega:', money(taxa)) + '\n');
+  if (_txServPixEsc > 0) push(cols2('Taxa servico (Pix):', money(_txServPixEsc)) + '\n');
   bytes(0x1B, 0x45, 0x01);
   push(cols2('Total:', money(total)) + '\n');
   bytes(0x1B, 0x45, 0x00);
@@ -5580,9 +5584,23 @@ async function _printAskReprintItemChoice(order, ticket) {
   });
 }
 
+// Taxa de serviço do Pix (paga pelo cliente): não é produto, então não sai na
+// lista de itens nem na via da cozinha. Sai só nos totais do recibo, como a
+// taxa de entrega ("Taxa de serviço (Pix): R$ 0,99").
+function _printSeparaTaxaServico(order) {
+  const its = Array.isArray(order?.items) ? order.items : [];
+  if (!its.some(i => i && i.taxa_servico_pix)) return order;
+  const fee = its.filter(i => i && i.taxa_servico_pix && (i.item_status || 'active') !== 'cancelado')
+    .reduce((s, i) => s + (parseFloat(i.price) || 0) * (parseFloat(i.qty) || 1), 0);
+  const t = parseFloat(order.total);
+  return { ...order, items: its.filter(i => !(i && i.taxa_servico_pix)),
+    total: isNaN(t) ? order.total : Math.round((t - fee) * 100) / 100, _taxaServicoPix: Math.round(fee * 100) / 100 };
+}
+
 async function printOrder(order, opts = {}) {
   order = await _syncOrderPaymentBeforePrint(order);
   order = await _syncClienteOrdersCount(order);
+  order = _printSeparaTaxaServico(order);
   const cfg    = _getPrintConfig();
   const fmt    = localStorage.getItem('printFormat') || _printFormat || '80mm';
 
