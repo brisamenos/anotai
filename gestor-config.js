@@ -447,7 +447,7 @@ async function carregarCarteira() {
     if (taxaInfo) {
       if (_crtPct > 0) {
         const pctTxt = String(_crtPct).replace('.', ',') + '%';
-        taxaInfo.innerHTML = `<div class="pf-card" style="display:flex;gap:14px;align-items:flex-start;border-left:4px solid var(--accent)">
+        taxaInfo.innerHTML = _crtResumoDiaHtml(cart.taxa_dia, pctTxt) + `<div class="pf-card" style="display:flex;gap:14px;align-items:flex-start;border-left:4px solid var(--accent)">
             <div style="flex:none;width:40px;height:40px;border-radius:12px;background:var(--accent-glow, rgba(37,99,235,.12));color:var(--accent);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px">${pctTxt}</div>
             <div style="min-width:0">
               <div style="font-weight:800;font-size:14px">Plano por porcentagem · sem mensalidade</div>
@@ -657,6 +657,89 @@ function _renderSaqueHistorico(saques) {
 }
 
 let _crtPct = 0; // plano por porcentagem: % da taxa sobre o Pix online (0 = não é)
+
+// Quadro do dia (plano por porcentagem): Pix online do último dia apurado,
+// a taxa dele e o resultado — falta repassar ou crédito. Só o dia, sem histórico.
+function _crtResumoDiaHtml(t, pctTxt) {
+  if (!t) return '';
+  const _fmtR = v => 'R$ ' + (parseFloat(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const R = v => _fmtR(Math.abs(parseFloat(v) || 0));
+  const dataBR = (dia, comSemana) => {
+    if (!dia) return '';
+    const [y, m, d] = dia.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d, 12));
+    const dm = String(d).padStart(2, '0') + '/' + String(m).padStart(2, '0');
+    if (!comSemana) return dm;
+    const sem = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'][dt.getUTCDay()];
+    return sem + ', ' + dm;
+  };
+  const ontem = (() => { const [y, m, d] = t.hoje.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10); })();
+  const refTxt = t.dia ? (t.dia === ontem ? 'Ontem · ' + dataBR(t.dia, true) : dataBR(t.dia, true)) : '';
+  const saldo = parseFloat(t.saldo) || 0;
+  const linha = (rot, val, cor) => `<div style="display:flex;justify-content:space-between;gap:12px;padding:7px 0;font-size:13px">
+      <span style="color:var(--muted)">${rot}</span><span style="font-weight:700;color:${cor || 'var(--text)'};white-space:nowrap">${val}</span></div>`;
+
+  // Resultado do dia
+  let cor, rotulo, valor, sub;
+  if (t.modo === 'carteira') {
+    cor = 'var(--success)'; rotulo = 'Quitado'; valor = R(t.taxa);
+    sub = 'A taxa já saiu descontada de cada Pix. Não há nada a repassar.';
+  } else if (saldo > 0.004) {
+    cor = 'var(--orange)'; rotulo = 'Falta repassar'; valor = R(saldo);
+    sub = 'Será abatido automaticamente nos próximos Pix online.';
+  } else if (saldo < -0.004) {
+    cor = 'var(--success)'; rotulo = 'Crédito'; valor = R(saldo);
+    sub = 'Você repassou a mais. O crédito abate a taxa dos próximos dias.';
+  } else {
+    cor = 'var(--success)'; rotulo = 'Em dia'; valor = R(0);
+    sub = 'A taxa do dia já foi repassada por completo.';
+  }
+
+  const apurTxt = t.apuracao_desde === t.hoje ? 'Hoje até agora' : 'Desde ' + dataBR(t.apuracao_desde);
+  const rodape = `<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted);border-top:1px dashed var(--border);margin-top:12px;padding-top:10px">
+      <span>${apurTxt}: <b style="color:var(--text)">${_fmtR(t.apuracao_valor)}</b> em Pix online (${t.apuracao_qtd || 0})</span>
+      <span>${t.modo === 'carteira' ? 'Taxa descontada a cada Pix' : 'Apuração diária às 4h'}</span></div>`;
+
+  if (!t.dia) {
+    return `<div class="pf-card" style="margin-bottom:14px">
+        <div style="font-weight:800;font-size:15px">Taxa do dia · ${pctTxt} do Pix online</div>
+        <div style="font-size:13px;color:var(--muted);margin-top:6px;line-height:1.55">O primeiro fechamento sai amanhã às 4h, com os Pix online de hoje. A partir daí, aqui aparece sempre o resultado do dia anterior.</div>
+        ${rodape}</div>`;
+  }
+
+  const anterior = parseFloat(t.saldo_anterior) || 0;
+  const abatido = parseFloat(t.abatido) || 0;
+  return `<div class="pf-card" style="margin-bottom:14px;padding:0;overflow:hidden">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;padding:16px 18px 4px">
+        <div style="font-weight:800;font-size:15px">Taxa do dia · ${pctTxt} do Pix online</div>
+        <div style="font-size:12.5px;color:var(--muted)">${refTxt}</div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:12px 18px 4px">
+        <div style="background:var(--accent-dim);border-radius:10px;padding:12px 14px;min-width:0">
+          <div style="font-size:11.5px;color:var(--muted)">Pix online recebidos</div>
+          <div style="font-size:20px;font-weight:800;margin-top:2px;white-space:nowrap">${_fmtR(t.pix_valor)}</div>
+          <div style="font-size:11.5px;color:var(--muted);margin-top:1px">${t.pix_qtd || 0} pagamento${(t.pix_qtd || 0) === 1 ? '' : 's'}</div>
+        </div>
+        <div style="background:var(--accent-dim);border-radius:10px;padding:12px 14px;min-width:0">
+          <div style="font-size:11.5px;color:var(--muted)">Taxa do dia (${pctTxt})</div>
+          <div style="font-size:20px;font-weight:800;margin-top:2px;white-space:nowrap">${_fmtR(t.taxa)}</div>
+          <div style="font-size:11.5px;color:var(--muted);margin-top:1px">${pctTxt} de ${_fmtR(t.pix_valor)}</div>
+        </div>
+      </div>
+      <div style="padding:4px 18px 0">
+        ${t.modo === 'diario' && Math.abs(anterior) > 0.004 ? linha(anterior > 0 ? 'Faltava do dia anterior' : 'Crédito do dia anterior', (anterior > 0 ? '+ ' : '− ') + R(anterior), anterior > 0 ? 'var(--orange)' : 'var(--success)') : ''}
+        ${Math.abs(abatido) > 0.004 ? linha(t.modo === 'carteira' ? 'Descontado nos Pix' : 'Já repassado', '− ' + R(abatido), 'var(--success)') : ''}
+      </div>
+      <div style="margin:10px 18px 0;border-radius:12px;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;background:color-mix(in srgb, ${cor} 12%, transparent);border:1px solid color-mix(in srgb, ${cor} 35%, transparent)">
+        <div style="min-width:0">
+          <div style="font-size:12px;font-weight:700;color:${cor}">${rotulo}</div>
+          <div style="font-size:12px;color:var(--muted);margin-top:2px;line-height:1.45">${sub}</div>
+        </div>
+        <div style="font-size:24px;font-weight:800;color:${cor};white-space:nowrap">${valor}</div>
+      </div>
+      <div style="padding:0 18px 14px">${rodape}</div>
+    </div>`;
+}
 function _renderPixHistorico(pagamentos) {
   const el = document.getElementById('pix-historico');
   if (!el) return;

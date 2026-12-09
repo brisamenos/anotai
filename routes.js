@@ -808,6 +808,48 @@ function _pixTaxaCobrarDias(db, tenantId, cfg, logFn) {
     dia = new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10)
   }
 }
+// Quadro do dia na Carteira e saques (só loja por porcentagem): Pix online
+// do último dia apurado, a taxa dele e quanto falta repassar ou sobrou de
+// crédito. Sem histórico: só o dia.
+//  - Mercado Pago próprio (taxa por dia): conta corrente de pix_plat_taxa.
+//  - Pix geral: a taxa já sai de cada Pix → dia anterior sempre quitado.
+function _cobrancaPctResumoDia(db, tenantId, mpProprio, logFn) {
+  try {
+    const pct = _cobrancaPct(db, tenantId)
+    if (!pct) return null
+    const somaPix = (ini, fim) => db.prepare(`SELECT COUNT(*) AS q, COALESCE(SUM(valor),0) AS v, COALESCE(SUM(taxa),0) AS t
+      FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%'
+      AND created_at >= ? AND created_at < ?`).get(tenantId, ini, fim || '9999-12-31')
+    const hojeBR = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10)
+    const diaMais = (dia, n) => { const [y, m, d] = dia.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10) }
+    if (mpProprio) {
+      const cfg = _pixPlatConfig(db, tenantId)
+      if (!(cfg.ligado && cfg.modo === 'percentual')) return null
+      _pixTaxaSincronizarPix(db, tenantId, cfg.desde)
+      _pixTaxaCobrarDias(db, tenantId, cfg, logFn)
+      const saldo = _pixTaxaSaldo(db, tenantId)
+      const ult = db.prepare("SELECT id, ref_dia, base, pct, valor, created_at FROM pix_plat_taxa WHERE tenant_id=? AND tipo='taxa' ORDER BY ref_dia DESC LIMIT 1").get(tenantId)
+      // O que ainda não foi apurado (dias depois do último fechado, até agora)
+      const desdeDia = ult ? diaMais(ult.ref_dia, 1) : _pixTaxaDiaBR(cfg.desde)
+      const ab = somaPix(_pixTaxaJanela(desdeDia)[0])
+      const out = { modo: 'diario', pct, saldo, apuracao_desde: desdeDia, apuracao_valor: _r2(ab.v), apuracao_qtd: ab.q || 0, hoje: hojeBR }
+      if (!ult) return { ...out, dia: null }
+      const [ini, fim] = _pixTaxaJanela(ult.ref_dia)
+      const d = somaPix(ini, fim)
+      const ant = _r2(db.prepare(`SELECT COALESCE(SUM(valor),0) AS v FROM pix_plat_taxa WHERE tenant_id=?
+        AND (created_at < ? OR (created_at = ? AND id < ?))`).get(tenantId, ult.created_at, ult.created_at, ult.id)?.v)
+      return { ...out, dia: ult.ref_dia, pix_valor: _r2(ult.base), pix_qtd: d.q || 0, taxa: _r2(ult.valor),
+        saldo_anterior: ant, abatido: _r2(saldo - ant - ult.valor) }
+    }
+    // Pix geral: taxa descontada em cada Pix
+    const ontem = diaMais(hojeBR, -1)
+    const [ini, fim] = _pixTaxaJanela(ontem)
+    const d = somaPix(ini, fim)
+    const h = somaPix(_pixTaxaJanela(hojeBR)[0])
+    return { modo: 'carteira', pct, dia: ontem, pix_valor: _r2(d.v), pix_qtd: d.q || 0, taxa: _r2(d.t),
+      saldo_anterior: 0, abatido: -_r2(d.t), saldo: 0, apuracao_desde: hojeBR, apuracao_valor: _r2(h.v), apuracao_qtd: h.q || 0, hoje: hojeBR }
+  } catch (e) { if (typeof logFn === 'function') logFn('⚠️', `[PCT] resumo do dia tenant=${tenantId}: ${e.message}`); return null }
+}
 // Roda para todas as lojas com "taxa por dia" ligada (a cada 5 min)
 function _pixTaxaRodar(db, logFn, MP_TOKEN_ENV) {
   // Lojas por porcentagem: confere se a cobrança bate com a conta atual
@@ -7770,6 +7812,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
         mp_proprio:        mpProprio,
         mp_source:         _mpResolv.source,
         cobranca_pct:      _cobrancaPct(db, tid),
+        taxa_dia:          _cobrancaPctResumoDia(db, tid, mpProprio, log),
       })
     } catch (e) { log('❌', '/api/carteira erro:', e.message); send(res, 500, { error: e.message }) }
     return true
