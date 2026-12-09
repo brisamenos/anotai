@@ -8441,11 +8441,11 @@ module.exports = async function handleRoutes(req, res, ctx) {
         send(res, 200, { mostrar: t.aviso_pct === 1, suporte: _avisoPctSuporte(), pct: COBRANCA_PCT, loja: t.nome || '' }); return true
       }
       const body = await readBody(req)
-      const acao = body?.acao === 'concordo' ? 'concordo' : body?.acao === 'falar' ? 'falar' : ''
+      const acao = ['concordo', 'falar', 'nao_ver'].includes(body?.acao) ? body.acao : ''
       if (!acao) { send(res, 400, { error: 'Ação inválida' }); return true }
       if (t.aviso_pct !== 1) { send(res, 200, { ok: true, status: t.aviso_pct_status || null }); return true }
       const nome = String(sess.nome || sess.email || '').slice(0, 80)
-      let status = 'falar', ativado = false
+      let status = acao === 'nao_ver' ? 'dispensou' : 'falar', ativado = false
       if (acao === 'concordo') {
         if (t.cobranca_pct === 1) { status = 'concordou'; ativado = true }
         else if (_resolveMpForTenant(db, tid, MP_TOKEN).mp_token) {
@@ -8456,9 +8456,9 @@ module.exports = async function handleRoutes(req, res, ctx) {
       db.prepare(`INSERT INTO cobranca_pct_aceites (tenant_id, acao, user_id, nome, email, ip, user_agent, texto, ativado)
         VALUES (?,?,?,?,?,?,?,?,?)`).run(tid, acao, String(sess.user_id || sess.id || ''), nome, String(sess.email || ''),
         String((typeof clientIp === 'function' ? clientIp(req) : '') || ''), String(req.headers['user-agent'] || '').slice(0, 250), AVISO_PCT_TEXTO, ativado ? 1 : 0)
-      // Concordou: o aviso não aparece mais. Pediu para falar: continua aparecendo.
+      // Concordou ou "Não ver mais": o aviso não aparece mais. Pediu para falar: continua aparecendo.
       db.prepare(`UPDATE tenants SET aviso_pct=?, aviso_pct_status=?, aviso_pct_em=datetime('now'), aviso_pct_nome=? WHERE id=?`)
-        .run(acao === 'concordo' ? 0 : 1, status, nome || null, tid)
+        .run(acao === 'falar' ? 1 : 0, status, nome || null, tid)
       marcarDirty()
       const loja = t.nome || t.slug || tid
       log('📝', `[AVISO PCT] ${loja}: ${status}${nome ? ' (' + nome + ')' : ''}`)
@@ -8470,6 +8470,8 @@ module.exports = async function handleRoutes(req, res, ctx) {
           const linhas = acao === 'concordo'
             ? [`✅ *Nova cobrança aceita*`, ``, `*Loja:* ${loja}`, nome ? `*Quem aceitou:* ${nome}` : null, ``,
                ativado ? `Cobrança por porcentagem (${COBRANCA_PCT}% do Pix online) *ativada*. A mensalidade foi encerrada.` : `⚠️ Falta ativar: a loja ainda não tem Pix online funcionando. Cadastre a conta do Mercado Pago dela e ligue a porcentagem em Editar cliente.`]
+            : acao === 'nao_ver'
+            ? [`🙈 *Loja dispensou o aviso da nova cobrança*`, ``, `*Loja:* ${loja}`, nome ? `*Quem:* ${nome}` : null, ``, `Clicou em "Não ver mais". A cobrança não foi alterada.`]
             : [`💬 *Loja quer falar sobre a nova cobrança*`, ``, `*Loja:* ${loja}`, nome ? `*Quem:* ${nome}` : null, ``, `Clicou em "Falar com o administrador".`]
           fetch(`${EVO_URL}/message/sendText/${EVO_INST}`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: EVO_KEY },
             body: JSON.stringify({ number: adminPhone, text: linhas.filter(l => l !== null).join('\n') }) })

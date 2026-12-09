@@ -1338,6 +1338,7 @@ body.theme-light ::-webkit-scrollbar-thumb{background:#cbd5e1}
               <option value="nc_enviado">Nova cobrança: aguardando resposta</option>
               <option value="nc_concordou">Nova cobrança: concordou</option>
               <option value="nc_falar">Nova cobrança: pediu para falar</option>
+              <option value="nc_dispensou">Nova cobrança: não quis ver</option>
             </select>
             <select id="cli-f-segmento" class="minput" onchange="renderClientes()" style="width:auto;padding:6px 10px;font-size:12px">
               <option value="">Todos os segmentos</option>
@@ -4320,7 +4321,8 @@ function _avisoPctBadge(c, comData) {
     enviado: ['bg-gray', 'Aviso enviado', 'O dono ainda não respondeu'],
     concordou: ['bg-green', 'Concordou', 'Aceitou a nova cobrança e ela foi ativada'],
     concordou_pendente: ['bg-orange', 'Concordou · falta ativar', 'Aceitou, mas a loja ainda não tem Pix online: cadastre o Mercado Pago e ligue a porcentagem'],
-    falar: ['bg-orange', 'Pediu para falar', 'Clicou em Falar com o administrador']
+    falar: ['bg-orange', 'Pediu para falar', 'Clicou em Falar com o administrador'],
+    dispensou: ['bg-gray', 'Não quis ver', 'Clicou em Não ver mais: o aviso parou de aparecer e a cobrança não mudou']
   };
   const m = mapa[st]; if (!m) return '';
   const extra = comData && dica && st !== 'enviado' ? ` <span style="color:var(--muted)">${dica}</span>` : '';
@@ -4352,6 +4354,7 @@ function renderClientes() {
       if (fStatus === 'nc_enviado'   && !(Number(c.aviso_pct) === 1 && (c.aviso_pct_status || 'enviado') === 'enviado')) return false;
       if (fStatus === 'nc_concordou' && !String(c.aviso_pct_status || '').startsWith('concordou')) return false;
       if (fStatus === 'nc_falar'     && c.aviso_pct_status !== 'falar') return false;
+      if (fStatus === 'nc_dispensou' && c.aviso_pct_status !== 'dispensou') return false;
     }
     return true;
   });

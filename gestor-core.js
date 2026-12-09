@@ -4075,7 +4075,8 @@ let movimentos   = [];
     ov.style.cssText = 'position:fixed;inset:0;z-index:100000;background:rgba(8,24,40,.55);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;padding:16px';
     ov.innerHTML = `<div style="background:var(--surface);color:var(--text);width:100%;max-width:480px;max-height:calc(100vh - 32px);overflow:auto;border-radius:18px;box-shadow:0 24px 60px rgba(8,24,40,.35)">
       <div id="${ID}-corpo">
-        <div style="padding:22px 22px 4px">
+        <div style="padding:22px 22px 4px;position:relative">
+          <button type="button" id="${ID}-x" aria-label="Fechar" title="Fechar" style="position:absolute;top:12px;right:12px;width:34px;height:34px;border-radius:50%;border:0;background:var(--surface2);color:var(--muted);font-size:20px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center">&times;</button>
           <span style="display:inline-block;font-size:12px;font-weight:700;color:var(--accent);background:var(--accent-dim);padding:4px 10px;border-radius:99px;margin-bottom:12px">Novidade na sua cobrança</span>
           <div id="${ID}-t" style="font-size:21px;line-height:1.25;font-weight:800">A partir de agora, sem mensalidade</div>
           <div style="font-size:13.5px;color:var(--muted);line-height:1.55;margin-top:8px">Com as novas regras do Pix e as mudanças na tributação, ter os pagamentos confirmados e registrados direto no sistema deixa a sua loja mais organizada e segura. Por isso, mudamos a forma de cobrança: a partir de agora, você paga só quando vender.</div>
@@ -4090,6 +4091,7 @@ let movimentos   = [];
           <button type="button" id="${ID}-sim" style="height:46px;border-radius:11px;border:0;background:var(--accent);color:#fff;font:inherit;font-size:15px;font-weight:700;cursor:pointer">Concordo</button>
           <button type="button" id="${ID}-falar" style="height:46px;border-radius:11px;border:1px solid var(--border);background:var(--surface);color:var(--text);font:inherit;font-size:15px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px">${wa}Falar com o administrador</button>
           <div style="font-size:11.5px;color:var(--muted);text-align:center;line-height:1.45">Ao concordar, a nova forma de cobrança passa a valer para a sua loja.</div>
+          <button type="button" id="${ID}-naover" style="align-self:center;border:0;background:none;color:var(--muted);font:inherit;font-size:12.5px;text-decoration:underline;cursor:pointer;padding:4px 8px">Não ver mais</button>
         </div>
       </div>
     </div>`;
@@ -4115,6 +4117,16 @@ let movimentos   = [];
         sim.disabled = false; falar.disabled = false; sim.textContent = 'Concordo';
         if (typeof sbToast === 'function') sbToast('err', e.message); else alert(e.message);
       }
+    };
+    // X (ou Esc): fecha agora; o aviso volta na próxima vez que abrir o gestor
+    const fechar = () => { ov.remove(); document.removeEventListener('keydown', esc); };
+    const esc = e => { if (e.key === 'Escape') fechar(); };
+    document.addEventListener('keydown', esc);
+    document.getElementById(ID + '-x').onclick = fechar;
+    // Não ver mais: para de mostrar e fica registrado para o admin
+    document.getElementById(ID + '-naover').onclick = () => {
+      fetch('/api/gestor/aviso-cobranca', { method: 'POST', headers: hdrs(true), body: JSON.stringify({ acao: 'nao_ver' }) }).catch(() => {});
+      fechar();
     };
     falar.onclick = () => {
       const loja = cfg.loja || '';
