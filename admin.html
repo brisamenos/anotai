@@ -2750,6 +2750,13 @@ body.theme-light ::-webkit-scrollbar-thumb{background:#cbd5e1}
         <span style="font-size:11.5px;color:var(--muted)">Número que vai receber os lembretes automáticos de vencimento e o QR Code do PIX. Se deixar em branco, usa o WhatsApp da loja.</span>
       </div>
     </div>
+    <div class="mrow2" style="margin-top:12px;display:none" id="cli-pct-row">
+      <div class="mrow" style="margin:0;display:flex;align-items:center;gap:8px">
+        <input type="checkbox" id="cli-cobranca-pct" style="width:16px;height:16px;margin:0" onchange="_cliPctMudou()">
+        <label class="mlabel" for="cli-cobranca-pct" style="margin:0;cursor:pointer">Cobrança por porcentagem (sem mensalidade) <span style="color:var(--muted);font-weight:400">· 7% do Pix online</span></label>
+      </div>
+      <span style="font-size:11.5px;color:var(--muted)">A loja não paga mensalidade: não recebe fatura, aviso de vencimento nem bloqueio. Paga 7% do valor de cada Pix online, descontado de cada Pix na carteira (Pix geral) ou cobrado por dia nos Pix dela (Mercado Pago próprio). Dinheiro e cartão na maquininha não têm taxa.</span>
+    </div>
     <div class="mrow2" style="margin-top:12px" id="cli-voz-row">
       <div class="mrow" style="margin:0;display:flex;align-items:center;gap:8px">
         <input type="checkbox" id="cli-voz-ativo" style="width:16px;height:16px;margin:0">
@@ -4371,7 +4378,7 @@ function renderClientes() {
       </td>
       <td><span class="badge ${planoBadge[c.plano]||'bg-gray'}">${planoLabel[c.plano]||c.plano}</span>${(window.SITEUI && SITEUI.emTeste.has(c.id)) ? ' <span class="badge bg-orange">Teste grátis</span>' : ''}${(c.valor_mensalidade !== null && c.valor_mensalidade !== undefined) ? `<div style="font-size:11px;color:var(--success);font-weight:700;margin-top:3px">R$ ${parseFloat(c.valor_mensalidade).toFixed(2)}/mês${c.valor_mensalidade_expira_em ? ` <span style="color:var(--warning,#b45309);font-weight:600">(até ${adminFormatDate(c.valor_mensalidade_expira_em)})</span>` : ''}</div>` : ''}</td>
       <td><span class="badge ${(c.segmento||'restaurante')==='acougue'?'bg-orange':'bg-blue'}">${(c.segmento||'restaurante')==='acougue'?'Açougue':'Restaurante'}</span></td>
-      <td style="font-size:12.5px;color:${expOk?(expSoon?'var(--orange)':'var(--text-2)'):'var(--danger)'}">${c.expires_at ? adminFormatDate(c.expires_at) : '—'}${expSoon?' <span class="badge bg-orange" style="margin-left:4px">vence logo</span>':''}</td>
+      <td style="font-size:12.5px;color:${Number(c.cobranca_pct) === 1 ? 'var(--text-2)' : (expOk?(expSoon?'var(--orange)':'var(--text-2)'):'var(--danger)')}">${Number(c.cobranca_pct) === 1 ? '<span class="badge bg-blue" title="Sem mensalidade: paga 7% do valor de cada Pix online">7% do Pix</span>' : `${c.expires_at ? adminFormatDate(c.expires_at) : '—'}${expSoon?' <span class="badge bg-orange" style="margin-left:4px">vence logo</span>':''}`}</td>
       <td><span class="badge ${c.ativo?'bg-green':'bg-red'}">● ${c.ativo?'Ativo':'Inativo'}</span></td>
       <td>
         <div class="client-actions">
@@ -4403,6 +4410,9 @@ async function _abrirModalClienteAsync(id) {
   document.getElementById('m-cli-titulo').textContent = id ? 'Editar Cliente' : 'Novo Cliente';
   ['cli-id','cli-nome','cli-slug','cli-email','cli-senha','cli-gestor-nome','cli-expira','cli-valor-personalizado','cli-valor-expira','cli-telefone-cobranca'].forEach(i => { const el=document.getElementById(i); if(el) el.value=''; });
   document.getElementById('cli-voz-ativo').checked = false;
+  document.getElementById('cli-cobranca-pct').checked = false;
+  document.getElementById('cli-cobranca-pct').dataset.orig = '0';
+  document.getElementById('cli-pct-row').style.display = id ? '' : 'none';
   document.getElementById('cli-tv-ativo').checked = false;
   document.getElementById('cli-tv-resumo').textContent = '';
   if (document.getElementById('cli-tv-limite')) document.getElementById('cli-tv-limite').value = '';
@@ -4433,6 +4443,8 @@ async function _abrirModalClienteAsync(id) {
       document.getElementById('cli-valor-expira').value = c.valor_mensalidade_expira_em ? String(c.valor_mensalidade_expira_em).slice(0,10) : '';
       document.getElementById('cli-telefone-cobranca').value = c.telefone_cobranca || '';
       document.getElementById('cli-voz-ativo').checked = !!c.voz_ativo;
+      document.getElementById('cli-cobranca-pct').checked = Number(c.cobranca_pct) === 1;
+      document.getElementById('cli-cobranca-pct').dataset.orig = Number(c.cobranca_pct) === 1 ? '1' : '0';
       document.getElementById('cli-tv-ativo').checked = !!c.tv_ativo;
       document.getElementById('cli-tv-limite').value = c.tv_limite > 0 ? c.tv_limite : '';
       // Quantas TVs essa loja tem e quantas estão ligadas agora
@@ -4466,9 +4478,23 @@ async function _abrirModalClienteAsync(id) {
   }
   cliIaTesteStatus();
   cliEstimaCarregar(id);
+  _cliPctMudou(true);
   abrirModal('m-cliente');
 }
 function editarCliente(id) { abrirModalCliente(id); }
+// Cobrança por porcentagem: sem mensalidade → sem vencimento nem preço de mensalidade
+function _cliPctMudou(soAplicar) {
+  const on = document.getElementById('cli-cobranca-pct').checked;
+  const exp = document.getElementById('cli-expira'), val = document.getElementById('cli-valor-personalizado');
+  if (on) {
+    if (exp.value && exp.value < '2099-01-01') exp.dataset.antes = exp.value;
+    exp.value = '2099-12-31';
+  } else if (!soAplicar && exp.value >= '2099-01-01') {
+    exp.value = exp.dataset.antes || adminDateISO(adminAddMonths(new Date(), 1));
+  }
+  exp.disabled = on; if (val) val.disabled = on;
+  exp.title = on ? 'Sem mensalidade: a loja paga 7% do Pix online' : '';
+}
 
 // Teste do pedido por IA para um cliente que já existe (sem cobrança)
 function _hojeBRISO() { return new Date(Date.now() - 3*3600*1000).toISOString().slice(0,10); }
@@ -4578,6 +4604,18 @@ async function salvarCliente() {
     ({ error } = await sb.from('tenants').update({ nome, slug, plano, ativo, expires_at: expira, segmento, valor_mensalidade: valorPersonalizado, valor_mensalidade_expira_em: valorExpira, telefone_cobranca: telefoneCobranca, voz_ativo: vozAtivo, tv_ativo: tvAtivo, tv_limite: tvLimite, ia_teste_ate: iaTesteAte }).eq('id',id));
     if (!error) { const i=_clientes.findIndex(c=>c.id===id); if(i>=0) _clientes[i]={..._clientes[i],nome,slug,plano,ativo,expires_at:expira,segmento,valor_mensalidade:valorPersonalizado,valor_mensalidade_expira_em:valorExpira,telefone_cobranca:telefoneCobranca,voz_ativo:vozAtivo,tv_ativo:tvAtivo,tv_limite:tvLimite,ia_teste_ate:iaTesteAte}; }
     if (!error) { const errEst = await cliEstimaSalvar(id); if (errEst) { toast('err', 'Cliente salvo, mas a Estima não: ' + errEst); return; } }
+    // Cobrança por porcentagem (7% do Pix online, sem mensalidade)
+    const pctEl = document.getElementById('cli-cobranca-pct');
+    if (!error && pctEl && (pctEl.checked ? '1' : '0') !== pctEl.dataset.orig) {
+      try {
+        const rp = await fetch('/api/admin/cobranca-pct', { method: 'POST', headers: adminAuthHeader(), body: JSON.stringify({ tenant_id: id, ativo: pctEl.checked, expires_at: pctEl.checked ? null : expira }) });
+        const dp = await rp.json().catch(() => ({}));
+        if (!rp.ok) { toast('err', 'Cliente salvo, mas a cobrança por porcentagem não: ' + (dp.error || 'erro')); return; }
+        const i = _clientes.findIndex(c => c.id === id);
+        if (i >= 0) _clientes[i] = { ..._clientes[i], cobranca_pct: pctEl.checked ? 1 : 0, expires_at: dp.expires_at || _clientes[i].expires_at };
+        if (dp.aviso) toast('err', dp.aviso);
+      } catch (e) { toast('err', 'Cliente salvo, mas a cobrança por porcentagem não: ' + e.message); return; }
+    }
     const iaKeyVal = (document.getElementById('cli-ia-key')?.value || '').trim();
     if (!error && iaKeyVal && !iaKeyVal.startsWith('•')) {
       try {

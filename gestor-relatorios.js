@@ -2458,6 +2458,28 @@ async function renderMeuPlano() {
       elStatus.innerHTML = statusHtml;
     }
 
+    // ── Plano por porcentagem (sem mensalidade): não tem vencimento nem
+    //    renovação; a taxa é de 7% sobre o valor de cada Pix online ──
+    const _porPct = Number(data.cobranca_pct) === 1;
+    const _gridPlanos = document.getElementById('planos-disponiveis-grid');
+    if (_gridPlanos) _gridPlanos.style.display = _porPct ? 'none' : '';
+    if (_porPct) {
+      if (elExpira) elExpira.textContent = 'Sem mensalidade';
+      if (elDias) { elDias.textContent = 'Plano por porcentagem'; elDias.style.color = 'var(--success)'; }
+      if (elStatus) elStatus.innerHTML = `
+          <div style="display:flex;align-items:flex-start;gap:10px;padding:12px 14px;
+            background:rgba(34,197,94,.08);border:1px solid rgba(34,197,94,.2);border-radius:10px">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" style="color:var(--success);flex-shrink:0;margin-top:1px">
+              <circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.4"/>
+              <path d="M5.5 8l2 2 3-3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+            </svg>
+            <div>
+              <div style="font-weight:700;font-size:13px;color:var(--success)">Plano por porcentagem ativo</div>
+              <div style="font-size:12px;color:var(--muted);margin-top:2px;line-height:1.5">Sem mensalidade. A taxa da plataforma é de 7% sobre o valor de cada Pix online. Pagamentos em dinheiro, cartão na maquininha e outros não têm taxa.</div>
+            </div>
+          </div>`;
+    }
+
     // ── Recursos ──
     const recursosPro = [
       { svg:'<path d="M2 2h12v12H2z" stroke="currentColor" stroke-width="1.4" fill="none" rx="2"/><path d="M5 6h6M5 9h4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>', label:'Gestão de pedidos (Kanban)' },

@@ -634,6 +634,16 @@ function _pixPlatAgoraBR() {
 }
 const _pixPlatReservas = new Map() // tenant -> [{ id, valor, ts }] Pix em criação (antes de gravar)
 
+// ── Cobrança por porcentagem (opção do admin em Editar cliente) ──
+// Loja sem mensalidade que paga 7% do valor de cada Pix online:
+//  - Pix geral (dinheiro passa pela carteira): a taxa de cada Pix é 7% do
+//    valor, descontada na hora, no lugar da taxa fixa por pagamento.
+//  - Mercado Pago próprio: liga a "Taxa por dia (%)" com 7% só dos Pix online.
+const COBRANCA_PCT = 7
+function _cobrancaPct(db, tenantId) {
+  try { return Number(db.prepare('SELECT COALESCE(cobranca_pct,0) AS v FROM tenants WHERE id=?').get(tenantId)?.v) === 1 ? COBRANCA_PCT : 0 } catch { return 0 }
+}
+
 function _pixPlatConfig(db, tenantId) {
   const vazio = { ligado: false, meta: 0, min: 0, max: 0, desde: null, concluido_em: null, modo: 'unico', qtd: 1, dias: '0123456', pct: 7, base: 'todas', sobra: 15 }
   if (!tenantId || tenantId === '_global' || tenantId === '_admin') return vazio
@@ -1830,7 +1840,7 @@ async function _avisarAcessosSuspensos(ctx) {
     const hoje = _brasiliaDateString()
     const tenants = db.prepare(`
       SELECT * FROM tenants
-      WHERE ativo=1 AND slug NOT IN ('_admin','_global','admin')
+      WHERE ativo=1 AND slug NOT IN ('_admin','_global','admin') AND COALESCE(cobranca_pct,0)=0
         AND expires_at IS NOT NULL AND substr(expires_at,1,10) < ?
         AND substr(expires_at,1,10) >= date(?, '-${_SUSPENSAO_MAX_DIAS} days')
     `).all(hoje, hoje)
@@ -1933,6 +1943,7 @@ function _iniciarAutoCobrancaJob(ctx) {
         SELECT * FROM tenants
         WHERE ativo=1
           AND slug NOT IN ('_admin','_global','admin')
+          AND COALESCE(cobranca_pct,0)=0
           AND expires_at IS NOT NULL
           AND date(expires_at) BETWEEN date('now','+1 days') AND date('now','+2 days')
       `).all()
@@ -7118,6 +7129,12 @@ module.exports = async function handleRoutes(req, res, ctx) {
     // Útil pra confirmar se é APP_USR/TEST e se não tem caracteres estranhos.
     log('💳', `PIX iniciando tenant=${tid} conta=${_mpCfg.source} valor=${_valorMp} token_prefix=${mpToken.slice(0, 12)}... len=${mpToken.length}`)
 
+    // Cobrança por porcentagem: na carteira (Pix geral), a taxa deste Pix é
+    // 7% do valor em vez da taxa fixa por pagamento
+    if (_mpCfg.source !== 'tenant' && !_mpCfg.via_plataforma) {
+      const _pct = _cobrancaPct(db, tid)
+      if (_pct) taxa = Math.round(_valorMp * _pct) / 100
+    }
     // extRef único — usa tenant_id completo + order_id (ou timestamp se não tiver pedido)
     const extRef = `ef-${tid}-${order_id || Date.now()}`
     const valorLiq = Math.max(0, _valorMp - taxa)
@@ -7695,6 +7712,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
         pendentes_valor:   pixPendentes?.v || 0,
         mp_proprio:        mpProprio,
         mp_source:         _mpResolv.source,
+        cobranca_pct:      _cobrancaPct(db, tid),
       })
     } catch (e) { log('❌', '/api/carteira erro:', e.message); send(res, 500, { error: e.message }) }
     return true
@@ -8182,6 +8200,59 @@ module.exports = async function handleRoutes(req, res, ctx) {
   // plataforma, mesmo com o Mercado Pago próprio dela cadastrado. Sem taxa
   // e sem virar saldo a repassar (o acerto com a loja é feito por fora).
   // Desligado: volta a cair na conta da loja. A loja não recebe aviso.
+  // ── Admin: cobrança por porcentagem (sem mensalidade, 7% do Pix online) ──
+  // Ligar: a loja deixa de ter vencimento (não recebe fatura, aviso de
+  // vencimento nem bloqueio), faturas de mensalidade pendentes são canceladas,
+  // e o Pix passa a pagar 7%: na carteira (Pix geral) ou pela "Taxa por dia"
+  // (Mercado Pago próprio). Desligar: volta a ter vencimento (a data que o
+  // admin informar, ou daqui a 30 dias) e desliga a taxa por dia, se for ela.
+  if (req.method === 'POST' && upath === '/api/admin/cobranca-pct') {
+    const adm = validarSessaoAdmin(req)
+    if (!adm) { send(res, 401, { error: 'Não autorizado' }); return true }
+    const body = await readBody(req)
+    const tid = String(body?.tenant_id || '')
+    const ligar = body?.ativo === true
+    if (!tid) { send(res, 400, { error: 'tenant_id obrigatório' }); return true }
+    try {
+      const t = db.prepare('SELECT id, nome, slug, COALESCE(cobranca_pct,0) AS cobranca_pct FROM tenants WHERE id=?').get(tid)
+      if (!t) { send(res, 404, { error: 'Loja não encontrada' }); return true }
+      const mpProprio = _resolveMpForTenant(db, tid, MP_TOKEN).source === 'tenant'
+      let taxaPorDia = false
+      if (ligar) {
+        db.prepare("UPDATE tenants SET cobranca_pct=1, expires_at='2099-12-31', ativo=1, updated_at=datetime('now') WHERE id=?").run(tid)
+        db.prepare(`UPDATE faturas SET status='cancelado', cancelado_em=datetime('now'),
+            obs=TRIM(COALESCE(obs,'') || ' | cancelada: loja passou para cobrança por porcentagem (sem mensalidade)')
+          WHERE tenant_id=? AND status='pendente'`).run(tid)
+        if (mpProprio) {
+          const g = _resolveMpForTenant(db, '_global', MP_TOKEN)
+          if (g.mp_token) {
+            const antes = _pixPlatConfig(db, tid)
+            const manter = antes.ligado && antes.modo === 'percentual' && antes.desde
+            db.prepare(`UPDATE tenants SET pix_conta_plataforma=1, pix_plat_meta=0, pix_plat_min=NULL, pix_plat_max=NULL,
+              pix_plat_desde=${manter ? 'pix_plat_desde' : "datetime('now')"}, pix_plat_concluido_em=NULL,
+              pix_plat_modo='percentual', pix_plat_qtd=1, pix_plat_horarios=NULL, pix_plat_dias=NULL,
+              pix_plat_pct=?, pix_plat_base='pix', pix_plat_sobra=COALESCE(pix_plat_sobra, 15) WHERE id=?`).run(COBRANCA_PCT, tid)
+            taxaPorDia = true
+          }
+        }
+      } else {
+        const exp = /^\d{4}-\d{2}-\d{2}$/.test(String(body?.expires_at || '')) && String(body.expires_at) < '2099-01-01'
+          ? String(body.expires_at) : new Date(Date.now() - 3 * 3600e3 + 30 * 864e5).toISOString().slice(0, 10)
+        db.prepare("UPDATE tenants SET cobranca_pct=0, expires_at=?, updated_at=datetime('now') WHERE id=?").run(exp, tid)
+        const cfg = _pixPlatConfig(db, tid)
+        if (cfg.ligado && cfg.modo === 'percentual') db.prepare('UPDATE tenants SET pix_conta_plataforma=0 WHERE id=?').run(tid)
+      }
+      marcarDirty()
+      _registrarAudit(adm, { acao: ligar ? 'cobranca_pct_ligar' : 'cobranca_pct_desligar', alvo_tipo: 'tenant', alvo_id: tid, alvo_nome: t.nome || t.slug || tid,
+        detalhes: { pct: COBRANCA_PCT, mp_proprio: mpProprio, taxa_por_dia: taxaPorDia } }, req.headers)
+      log('💳', `[ADMIN] ${t.nome || tid}: cobrança por porcentagem ${ligar ? `LIGADA (${COBRANCA_PCT}% do Pix online, sem mensalidade${mpProprio ? (taxaPorDia ? ', MP próprio → taxa por dia' : ', MP próprio mas conta geral não configurada') : ', Pix geral → taxa de ' + COBRANCA_PCT + '% por Pix na carteira'})` : 'desligada (volta a mensalidade)'}`)
+      const r = db.prepare('SELECT expires_at, COALESCE(cobranca_pct,0) AS cobranca_pct FROM tenants WHERE id=?').get(tid)
+      send(res, 200, { ok: true, tenant_id: tid, ativo: ligar, pct: COBRANCA_PCT, mp_proprio: mpProprio, taxa_por_dia: taxaPorDia, expires_at: r.expires_at,
+        aviso: ligar && mpProprio && !taxaPorDia ? 'A conta geral do Mercado Pago não está configurada, então a taxa dos Pix desta loja (Mercado Pago próprio) ainda não é cobrada.' : undefined })
+    } catch (e) { log('❌', '/api/admin/cobranca-pct erro:', e.message); send(res, 500, { error: e.message }) }
+    return true
+  }
+
   // ── Admin: extrato da taxa por dia de uma loja (só o admin vê) ──
   if (req.method === 'GET' && upath === '/api/admin/pix-geral/taxa-extrato') {
     const adm = validarSessaoAdmin(req)

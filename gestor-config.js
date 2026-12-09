@@ -431,6 +431,26 @@ async function carregarCarteira() {
     if (se('saque-pendente-aviso')) se('saque-pendente-aviso').style.display = temPendente ? '' : 'none';
     if (se('btn-solicitar-saque'))  se('btn-solicitar-saque').disabled       = saldo < 1;
 
+    // Plano por porcentagem: taxa de 7% sobre o valor dos Pix online
+    _crtPct = Number(cart.cobranca_pct || 0);
+    const taxaInfo = se('crt-taxa-info');
+    if (taxaInfo) {
+      if (_crtPct > 0) {
+        const pctTxt = String(_crtPct).replace('.', ',') + '%';
+        taxaInfo.innerHTML = `<div class="pf-card" style="display:flex;gap:14px;align-items:flex-start;border-left:4px solid var(--accent)">
+            <div style="flex:none;width:40px;height:40px;border-radius:12px;background:var(--accent-glow, rgba(37,99,235,.12));color:var(--accent);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px">${pctTxt}</div>
+            <div style="min-width:0">
+              <div style="font-weight:800;font-size:14px">Plano por porcentagem · sem mensalidade</div>
+              <div style="font-size:12.5px;color:var(--muted);line-height:1.55;margin-top:3px">A taxa da plataforma é de <b style="color:var(--text)">${pctTxt} sobre o valor de cada Pix online</b>. Vale apenas para Pix online: pagamentos em dinheiro, cartão na maquininha e outros não têm taxa.${cart.mp_proprio ? '' : ' A taxa já sai descontada de cada Pix: o valor líquido de cada pagamento é o que fica para a loja.'}</div>
+            </div>
+          </div>`;
+        taxaInfo.style.display = '';
+      } else {
+        taxaInfo.style.display = 'none';
+        taxaInfo.innerHTML = '';
+      }
+    }
+
     _renderSaqueHistorico(saques);
     _renderPixHistorico(cart.ultimos_pagamentos || []);
     _renderCartaoHistorico(cart.ultimos_cartao || []);
@@ -626,6 +646,7 @@ function _renderSaqueHistorico(saques) {
     </div>`).join('');
 }
 
+let _crtPct = 0; // plano por porcentagem: % da taxa sobre o Pix online (0 = não é)
 function _renderPixHistorico(pagamentos) {
   const el = document.getElementById('pix-historico');
   if (!el) return;
@@ -634,7 +655,7 @@ function _renderPixHistorico(pagamentos) {
   el.innerHTML = pagamentos.map(p => `
     <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--border);flex-wrap:wrap;gap:8px">
       <div>
-        <div style="font-weight:600;font-size:13px">${_fmtR(p.valor)} <span style="font-weight:500;color:var(--muted);font-size:12.5px">líquido ${_fmtR(p.valor_liquido)}</span></div>
+        <div style="font-weight:600;font-size:13px">${_fmtR(p.valor)} <span style="font-weight:500;color:var(--muted);font-size:12.5px">líquido ${_fmtR(p.valor_liquido)}${_crtPct > 0 && parseFloat(p.taxa || 0) > 0 ? ` · taxa ${String(Math.round(parseFloat(p.taxa) / parseFloat(p.valor || 1) * 100) || _crtPct).replace('.', ',')}% (${_fmtR(p.taxa)})` : ''}</span></div>
         <div style="font-size:12.5px;color:var(--muted);margin-top:2px">${p.payer_name||'—'} · Pedido #${_orderNum(p.order_id||0)} · ${new Date(p.created_at).toLocaleDateString('pt-BR')}</div>
       </div>
       <div style="display:flex;align-items:center;gap:6px">
