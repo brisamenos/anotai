@@ -4071,6 +4071,8 @@ async function handleREST(req, res, table, params, body) {
             }
             const pixAuto = auto['pix_cobranca'] || {}
             if (pixAuto.on === false) { log('⏭️','Automação pix_cobranca desligada'); return }
+            // Loja por porcentagem: Pix só online, a chave manual não é enviada
+            if (handleRoutes.pixSoOnlineTenant && handleRoutes.pixSoOnlineTenant(db, _tid, MP_TOKEN)) { log('⏭️', `PIX manual não enviado: loja ${_tid} é por porcentagem (Pix só online)`); return }
             // Pedido feito pelo robô do WhatsApp: o robô já mandou a chave Pix na conversa.
             if (_ord.canal === 'voz_whatsapp') { avisoPedidoReservar(_tid, _ord.id, 'pix_cobranca'); return }
             const numeroRealP = atribuirOrderNumSeNecessario(_tid, _ord.id) || numeroPedidoPad(_ord, parseInt(cfg?.order_num_offset) || 0)

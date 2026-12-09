@@ -326,6 +326,16 @@ async function carregarConfigPixGestor() {
       || (d.pix_ativo_definido !== true && d.mp_configurado === true && !_temChaveManualG);
     _renderPixOnlineToggle(_pixOnlineEfetivo);
     _pixCfgCarregada = true;
+    // Plano por porcentagem: Pix sempre online (o botão fica travado em Ligado)
+    const _btnPix = document.getElementById('btn-pix-online-toggle');
+    if (_btnPix) _btnPix.disabled = !!d.pix_so_online;
+    if (d.pix_so_online) {
+      const _st = document.getElementById('pix-online-status-txt');
+      if (_st) _st.textContent = 'Ligado: no plano por porcentagem o Pix é sempre online (QR Code na hora de fechar o pedido)';
+      const _mw = document.getElementById('pix-manual-config-wrap');
+      if (_mw) _mw.style.display = 'none';
+      if (_btnPix) _btnPix.title = 'No plano por porcentagem o Pix é sempre online';
+    }
     // Preenche campos da chave manual se existirem
     const keyEl  = document.getElementById('pix-manual-key-input');
     const tipoEl = document.getElementById('pix-manual-tipo-select');
