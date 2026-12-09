@@ -807,9 +807,11 @@ function _pixTaxaBaseDia(db, tenantId, dia, base) {
   if (base === 'pix') {
     // Pix que já tiveram taxa descontada na carteira (Pix geral) não entram:
     // senão seriam cobrados duas vezes
-    // Pix de pedido cancelado também não entra
+    // Pix de pedido cancelado também não entra. Nem o Pix que foi para a
+    // conta da plataforma (repasse): os 7% valem só sobre o que caiu na
+    // conta da loja.
     const r = db.prepare(`SELECT COALESCE(SUM(valor),0) AS v FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado'
-      AND COALESCE(taxa,0) = 0
+      AND COALESCE(taxa,0) = 0 AND COALESCE(via_plataforma,0) = 0
       AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.id = pagamentos_pix.order_id AND o.status = 'cancelado')
       AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%' AND created_at >= ? AND created_at < ?`).get(tenantId, ini, fim)
     // Loja por porcentagem: o Pix manual confirmado (pedido aceito) também conta
@@ -884,7 +886,7 @@ function _pixTaxaAjustarCancelados(db, tenantId, cfg, logFn) {
       let cancelados = 0
       try {
         cancelados = (db.prepare(`SELECT COALESCE(SUM(p.valor),0) AS v FROM pagamentos_pix p WHERE p.tenant_id=? AND p.status='aprovado'
-            AND COALESCE(p.taxa,0) = 0 AND p.created_at >= ? AND p.created_at < ?
+            AND COALESCE(p.taxa,0) = 0 AND COALESCE(p.via_plataforma,0) = 0 AND p.created_at >= ? AND p.created_at < ?
             AND EXISTS (SELECT 1 FROM orders o WHERE o.id = p.order_id AND ${canceladoDepois})`).get(tenantId, ini, fim, cobradoEm)?.v || 0)
           + (_cobrancaPct(db, tenantId) ? (db.prepare(`SELECT COALESCE(SUM(COALESCE(o.total,0) + COALESCE(o.taxa,0)),0) AS v FROM orders o
             WHERE o.tenant_id=? AND o.pag='pix_manual' AND o.created_at >= ? AND o.created_at < ? AND ${canceladoDepois}`).get(tenantId, ini, fim, cobradoEm)?.v || 0) : 0)
