@@ -4039,3 +4039,102 @@ let cupons       = [];
 let movimentos   = [];
 
 // ─────────────────────────────────────────
+
+// ════════════════════════════════════════════════════
+// AVISO DA NOVA COBRANÇA (7% do Pix online, sem mensalidade)
+// Aparece quando o admin marca "Mostrar aviso da nova cobrança" na loja.
+// "Concordo" registra o aceite (e liga a cobrança); "Falar com o
+// administrador" abre o WhatsApp do suporte — o aviso volta na próxima vez.
+// ════════════════════════════════════════════════════
+(function () {
+  const ID = 'aviso-cobranca-pct';
+  function hdrs(json) {
+    const s = (typeof _sessao !== 'undefined' && _sessao) || (() => { try { return JSON.parse(sessionStorage.getItem('sys_session') || '{}'); } catch (_) { return {}; } })();
+    const h = { 'x-tenant-id': String(s.tenant_id || '') };
+    if (s.token) h.Authorization = 'Bearer ' + s.token;
+    if (json) h['Content-Type'] = 'application/json';
+    return h;
+  }
+  const ico = {
+    ok: '<path d="M20 6 9 17l-5-5"/>',
+    pct: '<path d="M19 5 5 19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/>',
+    esc: '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/>'
+  };
+  const svg = p => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+  const wa = '<svg width="17" height="17" viewBox="0 0 24 24" fill="#25a85a" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm5.3 14.2c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.3-.7-2.8-1.1-4.6-4-4.7-4.2-.1-.2-1.1-1.5-1.1-2.9s.7-2 1-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.8 2c.1.2.1.4 0 .5l-.3.5-.4.4c-.1.1-.3.3-.1.6.2.3.7 1.2 1.6 1.9 1.1 1 2 1.3 2.3 1.4.3.1.4.1.6-.1l.8-1c.2-.3.4-.2.6-.1l1.9.9c.3.1.5.2.5.3.1.2.1.7-.1 1.3z"/></svg>';
+  const item = (ic, t, d) => `<div style="display:flex;gap:12px;align-items:flex-start">
+      <div style="flex:none;width:36px;height:36px;border-radius:10px;background:var(--accent-dim);color:var(--accent);display:flex;align-items:center;justify-content:center">${svg(ic)}</div>
+      <div style="min-width:0"><div style="font-weight:700;font-size:14.5px">${t}</div><div style="font-size:13px;color:var(--muted);line-height:1.5">${d}</div></div></div>`;
+
+  function abrir(cfg) {
+    if (document.getElementById(ID)) return;
+    const pct = (cfg.pct || 7) + '%';
+    const ov = document.createElement('div');
+    ov.id = ID;
+    ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-labelledby', ID + '-t');
+    ov.style.cssText = 'position:fixed;inset:0;z-index:100000;background:rgba(8,24,40,.55);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;padding:16px';
+    ov.innerHTML = `<div style="background:var(--surface);color:var(--text);width:100%;max-width:480px;max-height:calc(100vh - 32px);overflow:auto;border-radius:18px;box-shadow:0 24px 60px rgba(8,24,40,.35)">
+      <div id="${ID}-corpo">
+        <div style="padding:22px 22px 4px">
+          <span style="display:inline-block;font-size:12px;font-weight:700;color:var(--accent);background:var(--accent-dim);padding:4px 10px;border-radius:99px;margin-bottom:12px">Novidade na sua cobrança</span>
+          <div id="${ID}-t" style="font-size:21px;line-height:1.25;font-weight:800">A partir de agora, sem mensalidade</div>
+          <div style="font-size:13.5px;color:var(--muted);line-height:1.55;margin-top:8px">Com as mudanças no Pix e na tributação a partir de 2027, ter os pagamentos confirmados e registrados direto no sistema deixa a sua loja mais organizada e segura. Por isso, mudamos a forma de cobrança: você paga só quando vender.</div>
+        </div>
+        <div style="padding:14px 22px 2px;display:flex;flex-direction:column;gap:12px">
+          ${item(ico.ok, 'Nada de valor fixo todo mês', 'A mensalidade deixa de existir. Sem boleto, sem vencimento, sem bloqueio.')}
+          ${item(ico.pct, pct + ' só sobre o Pix online', 'Dinheiro e cartão na maquininha continuam sem nenhuma taxa.')}
+          ${item(ico.esc, 'Pix confirmado na hora', 'O pedido só é aceito quando o dinheiro cai. Acaba o risco de comprovante falso.')}
+        </div>
+        <div style="margin:14px 22px 0;background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:12px 14px;font-size:12.5px;line-height:1.55;color:var(--muted)"><b style="color:var(--text)">Como funciona:</b> todo dia o sistema fecha as vendas em Pix online do dia anterior, e o repasse dos ${pct} acontece de forma automática nos Pix seguintes. Você acompanha tudo em Carteira e saques.</div>
+        <div style="padding:18px 22px 20px;display:flex;flex-direction:column;gap:10px">
+          <button type="button" id="${ID}-sim" style="height:46px;border-radius:11px;border:0;background:var(--accent);color:#fff;font:inherit;font-size:15px;font-weight:700;cursor:pointer">Concordo</button>
+          <button type="button" id="${ID}-falar" style="height:46px;border-radius:11px;border:1px solid var(--border);background:var(--surface);color:var(--text);font:inherit;font-size:15px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px">${wa}Falar com o administrador</button>
+          <div style="font-size:11.5px;color:var(--muted);text-align:center;line-height:1.45">Ao concordar, a nova forma de cobrança passa a valer para a sua loja.</div>
+        </div>
+      </div>
+    </div>`;
+    document.body.appendChild(ov);
+    const sim = document.getElementById(ID + '-sim'), falar = document.getElementById(ID + '-falar');
+    setTimeout(() => { try { sim.focus(); } catch (_) {} }, 50);
+
+    sim.onclick = async () => {
+      sim.disabled = true; falar.disabled = true; sim.textContent = 'Confirmando…';
+      try {
+        const r = await fetch('/api/gestor/aviso-cobranca', { method: 'POST', headers: hdrs(true), body: JSON.stringify({ acao: 'concordo' }) });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.error || 'Não foi possível confirmar agora.');
+        const ok = d.status === 'concordou';
+        document.getElementById(ID + '-corpo').innerHTML = `<div style="padding:30px 24px 24px;text-align:center">
+            <div style="width:56px;height:56px;border-radius:50%;margin:0 auto 14px;background:color-mix(in srgb, var(--success) 14%, transparent);color:var(--success);display:flex;align-items:center;justify-content:center">${svg(ico.ok)}</div>
+            <div style="font-size:19px;font-weight:800">${ok ? 'Pronto, está tudo certo!' : 'Recebemos sua confirmação'}</div>
+            <div style="font-size:13.5px;color:var(--muted);line-height:1.55;margin:8px auto 0;max-width:340px">${ok ? 'A nova forma de cobrança já vale para a sua loja. Você não paga mais mensalidade.' : 'O suporte vai finalizar a ativação do Pix online da sua loja e te avisa assim que estiver pronto.'}</div>
+            <button type="button" id="${ID}-fechar" style="margin-top:20px;height:44px;padding:0 28px;border-radius:11px;border:0;background:var(--accent);color:#fff;font:inherit;font-size:14.5px;font-weight:700;cursor:pointer">Fechar</button>
+          </div>`;
+        document.getElementById(ID + '-fechar').onclick = () => { ov.remove(); if (typeof _carregarPlano === 'function') _carregarPlano(); };
+      } catch (e) {
+        sim.disabled = false; falar.disabled = false; sim.textContent = 'Concordo';
+        if (typeof sbToast === 'function') sbToast('err', e.message); else alert(e.message);
+      }
+    };
+    falar.onclick = () => {
+      const loja = cfg.loja || '';
+      const txt = 'Olá! ' + (loja ? 'Sou da loja ' + loja + ' e ' : '') + 'quero tirar uma dúvida sobre a nova forma de cobrança.';
+      window.open('https://wa.me/' + (cfg.suporte || '5588981841517') + '?text=' + encodeURIComponent(txt), '_blank');
+      fetch('/api/gestor/aviso-cobranca', { method: 'POST', headers: hdrs(true), body: JSON.stringify({ acao: 'falar' }) }).catch(() => {});
+      ov.remove();
+    };
+  }
+
+  async function verificar() {
+    try {
+      const s = (typeof _sessao !== 'undefined' && _sessao) || null;
+      if (!s?.tenant_id || s.role === 'garcom') return;
+      const r = await fetch('/api/gestor/aviso-cobranca', { headers: hdrs(false) });
+      if (!r.ok) return;
+      const d = await r.json();
+      if (d && d.mostrar) abrir(d);
+    } catch (_) {}
+  }
+  window._avisoCobrancaPctVerificar = verificar;
+  if (typeof _sessao !== 'undefined' && _sessao?.tenant_id) setTimeout(verificar, 2500);
+})();

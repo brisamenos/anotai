@@ -850,6 +850,41 @@ function _cobrancaPctResumoDia(db, tenantId, mpProprio, logFn) {
       saldo_anterior: 0, abatido: -_r2(d.t), saldo: 0, apuracao_desde: hojeBR, apuracao_valor: _r2(h.v), apuracao_qtd: h.q || 0, hoje: hojeBR }
   } catch (e) { if (typeof logFn === 'function') logFn('⚠️', `[PCT] resumo do dia tenant=${tenantId}: ${e.message}`); return null }
 }
+// Liga a cobrança por porcentagem de uma loja (usado pelo admin em Editar
+// cliente e pelo "Concordo" do aviso no gestor): sem vencimento, faturas de
+// mensalidade pendentes canceladas, taxa conforme a conta (_cobrancaPctAjustarMp),
+// "começar a cobrar a partir de" (desdeDia, opcional) e Pix só online.
+function _cobrancaPctLigar(db, tid, MP_TOKEN_ENV, _desdeDia, emitFn, logFn) {
+  const _cfgRow = db.prepare('SELECT ia_config FROM store_config WHERE tenant_id=?').get(tid)
+  let _ia = {}; try { _ia = _cfgRow?.ia_config ? JSON.parse(_cfgRow.ia_config) : {} } catch { _ia = {} }
+  db.prepare("UPDATE tenants SET cobranca_pct=1, expires_at='2099-12-31', ativo=1, updated_at=datetime('now') WHERE id=?").run(tid)
+  db.prepare(`UPDATE faturas SET status='cancelado', cancelado_em=datetime('now'),
+      obs=TRIM(COALESCE(obs,'') || ' | cancelada: loja passou para cobrança por porcentagem (sem mensalidade)')
+    WHERE tenant_id=? AND status='pendente'`).run(tid)
+  const taxaPorDia = _cobrancaPctAjustarMp(db, tid, MP_TOKEN_ENV).taxaPorDia
+  // "Começar a cobrar a partir de": hoje ou até 7 dias atrás (dia de Brasília).
+  // Voltar a data cobra os dias que faltam no próximo fechamento (4h);
+  // avançar a data desfaz as cobranças dos dias que ficaram de fora.
+  if (taxaPorDia && _desdeDia) {
+    db.prepare("DELETE FROM pix_plat_taxa WHERE tenant_id=? AND tipo='taxa' AND ref_dia < ?").run(tid, _desdeDia)
+    db.prepare('UPDATE tenants SET pix_plat_desde=? WHERE id=?').run(_pixTaxaJanela(_desdeDia)[0], tid)
+    const _cfgD = _pixPlatConfig(db, tid)
+    _pixTaxaSincronizarPix(db, tid, _cfgD.desde)
+    _pixTaxaCobrarDias(db, tid, _cfgD, logFn)
+    if (typeof logFn === 'function') logFn('💳', `[PCT] tenant=${tid}: taxa por dia contando a partir de ${_desdeDia}`)
+  }
+  if (!Object.prototype.hasOwnProperty.call(_ia, 'pix_ativo_antes_pct')) {
+    _ia.pix_ativo_antes_pct = Object.prototype.hasOwnProperty.call(_ia, 'pix_ativo') ? _ia.pix_ativo : null
+  }
+  _ia.pix_ativo = true
+  db.prepare('INSERT INTO store_config (tenant_id,ia_config) VALUES (?,?) ON CONFLICT(tenant_id) DO UPDATE SET ia_config=excluded.ia_config').run(tid, JSON.stringify(_ia))
+  // Cardápios já abertos recebem a mudança na hora (some a chave manual)
+  try {
+    const _rowPix = db.prepare('SELECT * FROM store_config WHERE tenant_id=?').get(tid)
+    if (typeof emitFn === 'function' && _rowPix) emitFn(tid, 'store_config', _rowPix, 'UPDATE')
+  } catch {}
+  return { taxaPorDia }
+}
 // Roda para todas as lojas com "taxa por dia" ligada (a cada 5 min)
 function _pixTaxaRodar(db, logFn, MP_TOKEN_ENV) {
   // Lojas por porcentagem: confere se a cobrança bate com a conta atual
@@ -8344,26 +8379,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
       let _ia = {}; try { _ia = _cfgRow?.ia_config ? JSON.parse(_cfgRow.ia_config) : {} } catch { _ia = {} }
       let _iaMudou = false
       if (ligar) {
-        db.prepare("UPDATE tenants SET cobranca_pct=1, expires_at='2099-12-31', ativo=1, updated_at=datetime('now') WHERE id=?").run(tid)
-        db.prepare(`UPDATE faturas SET status='cancelado', cancelado_em=datetime('now'),
-            obs=TRIM(COALESCE(obs,'') || ' | cancelada: loja passou para cobrança por porcentagem (sem mensalidade)')
-          WHERE tenant_id=? AND status='pendente'`).run(tid)
-        taxaPorDia = _cobrancaPctAjustarMp(db, tid, MP_TOKEN).taxaPorDia
-        // "Começar a cobrar a partir de": hoje ou até 7 dias atrás (dia de Brasília).
-        // Voltar a data cobra os dias que faltam no próximo fechamento (4h);
-        // avançar a data desfaz as cobranças dos dias que ficaram de fora.
-        if (taxaPorDia && _desdeDia) {
-          db.prepare("DELETE FROM pix_plat_taxa WHERE tenant_id=? AND tipo='taxa' AND ref_dia < ?").run(tid, _desdeDia)
-          db.prepare('UPDATE tenants SET pix_plat_desde=? WHERE id=?').run(_pixTaxaJanela(_desdeDia)[0], tid)
-          const _cfgD = _pixPlatConfig(db, tid)
-          _pixTaxaSincronizarPix(db, tid, _cfgD.desde)
-          _pixTaxaCobrarDias(db, tid, _cfgD, log)
-          log('💳', `[ADMIN] ${t.nome || tid}: taxa por dia contando a partir de ${_desdeDia}`)
-        }
-        if (!Object.prototype.hasOwnProperty.call(_ia, 'pix_ativo_antes_pct')) {
-          _ia.pix_ativo_antes_pct = Object.prototype.hasOwnProperty.call(_ia, 'pix_ativo') ? _ia.pix_ativo : null
-        }
-        _ia.pix_ativo = true; _iaMudou = true
+        taxaPorDia = _cobrancaPctLigar(db, tid, MP_TOKEN, _desdeDia, emit, log).taxaPorDia
       } else {
         const exp = /^\d{4}-\d{2}-\d{2}$/.test(String(body?.expires_at || '')) && String(body.expires_at) < '2099-01-01'
           ? String(body.expires_at) : new Date(Date.now() - 3 * 3600e3 + 30 * 864e5).toISOString().slice(0, 10)
@@ -8394,6 +8410,67 @@ module.exports = async function handleRoutes(req, res, ctx) {
         desde_dia: taxaPorDia && _cfgFim.desde ? _pixTaxaDiaBR(_cfgFim.desde) : null,
         aviso: ligar && mpProprio && !taxaPorDia ? 'A conta geral do Mercado Pago não está configurada, então a taxa dos Pix desta loja (Mercado Pago próprio) ainda não é cobrada.' : undefined })
     } catch (e) { log('❌', '/api/admin/cobranca-pct erro:', e.message); send(res, 500, { error: e.message }) }
+    return true
+  }
+
+  // ── Aviso da nova cobrança (7% do Pix online) no gestor ──
+  // O admin marca "Mostrar aviso da nova cobrança" em Editar cliente. Quando o
+  // dono abre o gestor, aparece a janela com "Concordo" e "Falar com o
+  // administrador". Cada resposta fica registrada (quem, quando, IP e o texto
+  // que viu) e o admin vê o status na lista de clientes e recebe no WhatsApp.
+  const AVISO_PCT_TEXTO = 'v1 · A partir de agora, sem mensalidade. Com as mudanças no Pix e na tributação a partir de 2027, ter os pagamentos confirmados e registrados direto no sistema deixa a sua loja mais organizada e segura. Nada de valor fixo todo mês; 7% só sobre o Pix online (dinheiro e maquininha sem taxa); Pix confirmado na hora. Todo dia o sistema fecha as vendas em Pix online do dia anterior e o repasse dos 7% acontece de forma automática nos Pix seguintes.'
+  // Mesmo WhatsApp do "Falar com suporte" de Meu plano (contato oficial)
+  const _avisoPctSuporte = () => '5588981841517'
+  if (upath === '/api/gestor/aviso-cobranca' && (req.method === 'GET' || req.method === 'POST')) {
+    const tid = String(req.headers['x-tenant-id'] || '')
+    if (!tid) { send(res, 400, { error: 'x-tenant-id obrigatório' }); return true }
+    const sess = validarSessaoGestor(req, tid)
+    if (!sess) { send(res, 401, { error: 'Sessão expirada. Entre de novo no painel.' }); return true }
+    try {
+      const t = db.prepare(`SELECT id, nome, slug, COALESCE(cobranca_pct,0) AS cobranca_pct, COALESCE(aviso_pct,0) AS aviso_pct, aviso_pct_status
+        FROM tenants WHERE id=?`).get(tid)
+      if (!t) { send(res, 404, { error: 'Loja não encontrada' }); return true }
+      if (req.method === 'GET') {
+        send(res, 200, { mostrar: t.aviso_pct === 1, suporte: _avisoPctSuporte(), pct: COBRANCA_PCT, loja: t.nome || '' }); return true
+      }
+      const body = await readBody(req)
+      const acao = body?.acao === 'concordo' ? 'concordo' : body?.acao === 'falar' ? 'falar' : ''
+      if (!acao) { send(res, 400, { error: 'Ação inválida' }); return true }
+      if (t.aviso_pct !== 1) { send(res, 200, { ok: true, status: t.aviso_pct_status || null }); return true }
+      const nome = String(sess.nome || sess.email || '').slice(0, 80)
+      let status = 'falar', ativado = false
+      if (acao === 'concordo') {
+        if (t.cobranca_pct === 1) { status = 'concordou'; ativado = true }
+        else if (_resolveMpForTenant(db, tid, MP_TOKEN).mp_token) {
+          _cobrancaPctLigar(db, tid, MP_TOKEN, null, emit, log)
+          status = 'concordou'; ativado = true
+        } else status = 'concordou_pendente'
+      }
+      db.prepare(`INSERT INTO cobranca_pct_aceites (tenant_id, acao, user_id, nome, email, ip, user_agent, texto, ativado)
+        VALUES (?,?,?,?,?,?,?,?,?)`).run(tid, acao, String(sess.user_id || sess.id || ''), nome, String(sess.email || ''),
+        String((typeof clientIp === 'function' ? clientIp(req) : '') || ''), String(req.headers['user-agent'] || '').slice(0, 250), AVISO_PCT_TEXTO, ativado ? 1 : 0)
+      // Concordou: o aviso não aparece mais. Pediu para falar: continua aparecendo.
+      db.prepare(`UPDATE tenants SET aviso_pct=?, aviso_pct_status=?, aviso_pct_em=datetime('now'), aviso_pct_nome=? WHERE id=?`)
+        .run(acao === 'concordo' ? 0 : 1, status, nome || null, tid)
+      marcarDirty()
+      const loja = t.nome || t.slug || tid
+      log('📝', `[AVISO PCT] ${loja}: ${status}${nome ? ' (' + nome + ')' : ''}`)
+      // Avisa o admin no WhatsApp (número de administrador do painel)
+      try {
+        const g = JSON.parse(db.prepare("SELECT ia_config FROM store_config WHERE tenant_id='_global'").get()?.ia_config || '{}')
+        const adminPhone = String(g.admin_phone || '').replace(/\D/g, '')
+        if (adminPhone && EVO_URL && EVO_INST) {
+          const linhas = acao === 'concordo'
+            ? [`✅ *Nova cobrança aceita*`, ``, `*Loja:* ${loja}`, nome ? `*Quem aceitou:* ${nome}` : null, ``,
+               ativado ? `Cobrança por porcentagem (${COBRANCA_PCT}% do Pix online) *ativada*. A mensalidade foi encerrada.` : `⚠️ Falta ativar: a loja ainda não tem Pix online funcionando. Cadastre a conta do Mercado Pago dela e ligue a porcentagem em Editar cliente.`]
+            : [`💬 *Loja quer falar sobre a nova cobrança*`, ``, `*Loja:* ${loja}`, nome ? `*Quem:* ${nome}` : null, ``, `Clicou em "Falar com o administrador".`]
+          fetch(`${EVO_URL}/message/sendText/${EVO_INST}`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: EVO_KEY },
+            body: JSON.stringify({ number: adminPhone, text: linhas.filter(l => l !== null).join('\n') }) })
+            .catch(e => log('⚠️', '[AVISO PCT] WhatsApp do admin falhou:', e.message))
+        }
+      } catch (e) { log('⚠️', '[AVISO PCT] aviso ao admin:', e.message) }
+      send(res, 200, { ok: true, status, ativado, suporte: _avisoPctSuporte() })
+    } catch (e) { log('❌', '/api/gestor/aviso-cobranca erro:', e.message); send(res, 500, { error: e.message }) }
     return true
   }
 

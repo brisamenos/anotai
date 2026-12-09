@@ -1362,6 +1362,17 @@ const MIGRATIONS = [
   { version:102, description:'cobrança por porcentagem: loja sem mensalidade que paga 7% do valor de cada Pix online', up:[
     `ALTER TABLE tenants ADD COLUMN cobranca_pct INTEGER DEFAULT 0`
   ]},
+  { version:103, description:'aviso da nova cobrança (7% do Pix online) no gestor: quem recebeu, quem concordou ou pediu para falar, e o registro de cada aceite', up:[
+    `ALTER TABLE tenants ADD COLUMN aviso_pct INTEGER DEFAULT 0`,
+    `ALTER TABLE tenants ADD COLUMN aviso_pct_status TEXT`,
+    `ALTER TABLE tenants ADD COLUMN aviso_pct_em TEXT`,
+    `ALTER TABLE tenants ADD COLUMN aviso_pct_nome TEXT`,
+    `CREATE TABLE IF NOT EXISTS cobranca_pct_aceites (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id TEXT NOT NULL, acao TEXT NOT NULL,
+      user_id TEXT, nome TEXT, email TEXT, ip TEXT, user_agent TEXT, texto TEXT,
+      ativado INTEGER DEFAULT 0, created_at TEXT DEFAULT (datetime('now')))`,
+    `CREATE INDEX IF NOT EXISTS ix_cobranca_pct_aceites_tenant ON cobranca_pct_aceites(tenant_id, created_at)`
+  ]},
 ]
 
 function runMigrations() {
@@ -1820,7 +1831,7 @@ const TABELAS_BACKUP = ['tenants','sys_users','store_config','categories','menu_
   'entregadores','entregas','rotas_entrega','entregador_locations','entrega_mensagens','order_status_history',
   'chat_threads','chat_messages','order_chat_threads','order_chat_messages','order_chat_drafts',
   'indicadores','leads_indicacao','comissoes','indicador_tutorial_videos','indicador_tutorial_progress','admin_alerts','admin_audit_log','plano_assinaturas',
-  'fiscal_config','fiscal_nfce','contas_pagar','faturas','fornecedores','tv_videos','tv_telas','pix_plat_taxa',
+  'fiscal_config','fiscal_nfce','contas_pagar','faturas','fornecedores','tv_videos','tv_telas','pix_plat_taxa','cobranca_pct_aceites',
   'od_anunciantes','od_pontos','od_contratos','od_videos','od_exibicoes','od_faturas']
   // wa_messages, radio_messages excluídas — mídia/áudio pode estourar JSON.stringify
   // sessions (admin/indicador/entregador), print_jobs, ia_pausa, addons_esgotados —
@@ -2996,7 +3007,7 @@ try {
 agendarResetDiarioPedidos()
 
 const TABLE_COLS = {
-  tenants:      ['id','nome','plano','ativo','slug','segmento','expires_at','updated_at','created_at','valor_mensalidade','valor_mensalidade_expira_em','telefone_cobranca','cobranca_pct','voz_ativo','tv_ativo','tv_limite','ia_teste_ate'],
+  tenants:      ['id','nome','plano','ativo','slug','segmento','expires_at','updated_at','created_at','valor_mensalidade','valor_mensalidade_expira_em','telefone_cobranca','cobranca_pct','aviso_pct','aviso_pct_status','aviso_pct_em','aviso_pct_nome','voz_ativo','tv_ativo','tv_limite','ia_teste_ate'],
   sys_users:    ['id','tenant_id','nome','email','senha_hash','role','ativo','ultimo_acesso','created_at'],
   store_config: ['id','tenant_id','store_open','caixa_open','delivery_fee_config','fid_config','evo_automacoes','evo_aniv_last','wa_server_url','sidebar_state','evo_instance','store_name','store_descricao','store_logo_url','store_banner_url','store_banners','store_cor','store_cor_texto','store_tema','cats_carrossel','store_tempo_entrega','store_tempo_retirada','store_avaliacao','store_whatsapp','gestor_tema','ia_config','horarios_config','order_num_offset','order_auto_reset_daily','order_auto_reset_last_date','cashback_config','pedido_minimo','pedido_minimo_retirada','store_address','store_lat','store_lng','tipos_entrega','print_config','taxa_servico_pct','stamp_config','pickup_addresses','telegram_backup_config','promo_banner_ativo','promo_banner_titulo','promo_banner_destaque','promo_banner_subtitulo','promo_banner_cta_texto','promo_banner_image_url','promo_banner_selo','promo_banner_categoria','promo_banners','mostrar_indicacao_preparo','permitir_agendamento','tablet_splash_bg_url','promo_automatica','agendamento_config','ofertas_programadas'],
   categories:   ['id','tenant_id','name','label','type','promo','emoji','image_url','sort_order','ativo','garcom_oculto','cardapio_oculto'],
