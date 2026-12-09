@@ -2216,10 +2216,39 @@ body.theme-light ::-webkit-scrollbar-thumb{background:#cbd5e1}
       <div id="sec-receita" style="display:none" class="sec-page">
         <div class="sec-head">
           <div>
-            <div class="sec-head-title">Receita da porcentagem</div>
-            <div class="sec-head-sub">Quanto as lojas do plano por porcentagem geraram, já repassaram e ainda devem para você</div>
+            <div class="sec-head-title">Receita do Pix</div>
+            <div class="sec-head-sub">Taxa de serviço (R$ 0,99) e porcentagem (7%): quanto as lojas geraram, já repassaram e ainda devem para você</div>
           </div>
           <button class="btn bg2 bsm" onclick="carregarReceitaPct()">Atualizar</button>
+        </div>
+
+        <div id="tsv-bloco" style="display:none;margin-bottom:22px">
+          <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+            <div style="font-weight:800;font-size:15px">Taxa de serviço do Pix (R$ 0,99) <span style="font-weight:500;font-size:12.5px;color:var(--muted)">· desde o início, todas as lojas</span></div>
+            <div id="tsv-lojas" style="font-size:12.5px;color:var(--muted)"></div>
+          </div>
+          <div class="rct-stats">
+            <div class="stat-card" style="--ca:var(--accent)">
+              <div class="stat-card-label">Pedidos com a taxa</div>
+              <div class="stat-card-val rct-val" id="tsv-pedidos" style="color:var(--accent)">—</div>
+              <div class="stat-card-sub" id="tsv-pedidos-sub">—</div>
+            </div>
+            <div class="stat-card" style="--ca:var(--purple)">
+              <div class="stat-card-label">Total contabilizado</div>
+              <div class="stat-card-val rct-val" id="tsv-total" style="color:var(--purple)">R$ —</div>
+              <div class="stat-card-sub">soma de todos os R$ 0,99</div>
+            </div>
+            <div class="stat-card" style="--ca:var(--success)">
+              <div class="stat-card-label">Já recebido</div>
+              <div class="stat-card-val rct-val" id="tsv-rec" style="color:var(--success)">R$ —</div>
+              <div class="stat-card-sub">caiu no seu Pix geral</div>
+            </div>
+            <div class="stat-card" style="--ca:var(--orange)">
+              <div class="stat-card-label">Falta receber</div>
+              <div class="stat-card-val rct-val" id="tsv-falta" style="color:var(--orange)">R$ —</div>
+              <div class="stat-card-sub" id="tsv-falta-sub">—</div>
+            </div>
+          </div>
         </div>
 
         <div class="rct-periodo" role="group" aria-label="Período">
@@ -6053,7 +6082,26 @@ function rctPeriodo(p) {
   document.querySelectorAll('.rct-chip').forEach(b => { const on = b.dataset.p === p; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
   if (de.value && ate.value) carregarReceitaPct();
 }
+// Totais da taxa de serviço do Pix (desde o início)
+async function carregarTaxaServicoResumo() {
+  const bloco = document.getElementById('tsv-bloco'); if (!bloco) return;
+  try {
+    const r = await fetch('/api/admin/taxa-servico-resumo', { headers: adminAuthHeader() });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.por_loja || !d.por_loja.length) { bloco.style.display = 'none'; return; }
+    const n = v => Number(v || 0).toLocaleString('pt-BR');
+    document.getElementById('tsv-pedidos').textContent = n(d.pedidos);
+    document.getElementById('tsv-pedidos-sub').textContent = d.hoje_pedidos > 0 ? `hoje: ${n(d.hoje_pedidos)} (${fiscalMoney(d.hoje_valor)})` : 'aceitos, sem os cancelados';
+    document.getElementById('tsv-total').textContent = fiscalMoney(d.contabilizado);
+    document.getElementById('tsv-rec').textContent = fiscalMoney(d.recebido);
+    document.getElementById('tsv-falta').textContent = fiscalMoney(d.a_receber);
+    document.getElementById('tsv-falta-sub').textContent = (d.creditos > 0.009 ? `crédito das lojas: ${fiscalMoney(d.creditos)} · ` : '') + `cobra a partir de ${fiscalMoney(d.limite)} por loja`;
+    document.getElementById('tsv-lojas').textContent = `${d.lojas} loja${d.lojas === 1 ? '' : 's'} com a taxa ligada`;
+    bloco.style.display = '';
+  } catch (e) { bloco.style.display = 'none'; }
+}
 async function carregarReceitaPct() {
+  carregarTaxaServicoResumo();
   const de = document.getElementById('rct-de'), ate = document.getElementById('rct-ate');
   if (!de.value || !ate.value) { rctPeriodo(_rct.preset || 'mes'); return; }
   document.getElementById('rct-lojas').innerHTML = '<div class="rct-vazio">Carregando…</div>';

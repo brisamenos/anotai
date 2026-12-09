@@ -8951,6 +8951,62 @@ module.exports = async function handleRoutes(req, res, ctx) {
   //  - Conta própria / Pix manual (taxa por dia): taxa lançada por dia fechado,
   //    Pix que caíram na conta da plataforma (repasse) e o saldo de hoje.
   //  - Pix geral: a taxa sai de cada Pix na carteira → já é recebida na hora.
+  // Taxa de serviço do Pix: totais desde o início (todas as lojas)
+  //  - pedidos: pedidos com a taxa que foram aceitos (cancelados não contam)
+  //  - contabilizado: soma dos R$ 0,99 desses pedidos (inclusive de hoje)
+  //  - recebido: Pix que caíram no seu Pix geral para quitar (ou a taxa
+  //    que já saiu de cada Pix, nas lojas do Pix geral)
+  //  - a receber: o que falta (contabilizado − recebido; o que passou é crédito)
+  if (req.method === 'GET' && upath === '/api/admin/taxa-servico-resumo') {
+    const adm = validarSessaoAdmin(req)
+    if (!adm) { send(res, 401, { error: 'Não autorizado' }); return true }
+    try {
+      const hojeBR = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10)
+      const diaMais = (dia, n) => { const [y, m, d] = dia.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10) }
+      const out = { lojas: 0, pedidos: 0, contabilizado: 0, recebido: 0, a_receber: 0, creditos: 0, hoje_pedidos: 0, hoje_valor: 0, por_loja: [] }
+      const tenants = db.prepare(`SELECT id, nome, slug, COALESCE(taxa_pix_cliente,0) AS tx FROM tenants WHERE slug NOT IN ('_admin','_global')`).all()
+      for (const t of tenants) {
+        const cfg = _pixPlatConfig(db, t.id)
+        const conta = cfg.ligado && cfg.modo === 'percentual' && cfg.base === 'servico'
+        const tem = (db.prepare(`SELECT COUNT(*) AS c FROM orders WHERE tenant_id=? AND items LIKE '%taxa_servico_pix%'`).get(t.id)?.c || 0) > 0
+        if (!t.tx && !conta && !tem) continue
+        // Pedidos com a taxa aceitos (cancelados e os que ainda esperam pagamento não contam)
+        const ped = db.prepare(`SELECT COUNT(*) AS q, COALESCE(SUM(${_SQL_TAXA_PIX_CLIENTE}),0) AS v FROM orders o WHERE o.tenant_id=?
+          AND o.status IN ('producao','pronto','saiu','entregue','finalizado') AND o.items LIKE '%taxa_servico_pix%'`).get(t.id)
+        const hj = db.prepare(`SELECT COUNT(*) AS q, COALESCE(SUM(${_SQL_TAXA_PIX_CLIENTE}),0) AS v FROM orders o WHERE o.tenant_id=?
+          AND o.status IN ('producao','pronto','saiu','entregue','finalizado') AND o.items LIKE '%taxa_servico_pix%' AND o.created_at >= ?`).get(t.id, _pixTaxaJanela(hojeBR)[0])
+        const l = { id: t.id, nome: t.nome || t.slug || t.id, ativo: t.tx === 1, pedidos: ped?.q || 0, contabilizado: _r2(ped?.v), recebido: 0, a_receber: 0, credito: 0 }
+        if (conta) {
+          // Conta do dia (Pix manual / Mercado Pago próprio): o que já fechou
+          // + o que ainda não fechou (dias depois do último fechamento)
+          _pixTaxaSincronizarPix(db, t.id, cfg.desde); _pixTaxaCobrarDias(db, t.id, cfg, log)
+          const saldo = _pixTaxaSaldo(db, t.id)
+          const ult = db.prepare(`SELECT MAX(ref_dia) AS d FROM pix_plat_taxa WHERE tenant_id=? AND tipo='taxa'`).get(t.id)?.d
+          let aberto = 0
+          for (let d = ult ? diaMais(ult, 1) : _pixTaxaDiaBR(cfg.desde || _pixTaxaJanela(hojeBR)[0]); d <= hojeBR; d = diaMais(d, 1)) aberto += _pixTaxaBaseDia(db, t.id, d, 'servico')
+          l.recebido = _r2(-(db.prepare(`SELECT COALESCE(SUM(valor),0) AS v FROM pix_plat_taxa WHERE tenant_id=? AND tipo='pix'`).get(t.id)?.v || 0))
+          const falta = _r2(saldo + aberto)
+          l.a_receber = Math.max(0, falta); l.credito = Math.max(0, -falta)
+        } else {
+          // Pix geral: os R$ 0,99 já saíram de cada Pix (recebido na hora)
+          l.recebido = _r2(db.prepare(`SELECT COALESCE(SUM(${_SQL_TAXA_PIX_CLIENTE}),0) AS v FROM orders o WHERE o.tenant_id=?
+            AND o.status IN ('producao','pronto','saiu','entregue','finalizado') AND o.items LIKE '%taxa_servico_pix%'
+            AND EXISTS (SELECT 1 FROM pagamentos_pix p WHERE p.order_id = o.id AND p.status='aprovado' AND COALESCE(p.taxa,0) > 0)`).get(t.id)?.v)
+          l.a_receber = Math.max(0, _r2(l.contabilizado - l.recebido))
+        }
+        out.lojas += l.ativo ? 1 : 0
+        out.pedidos += l.pedidos; out.contabilizado += l.contabilizado; out.recebido += l.recebido
+        out.a_receber += l.a_receber; out.creditos += l.credito
+        out.hoje_pedidos += hj?.q || 0; out.hoje_valor += hj?.v || 0
+        out.por_loja.push(l)
+      }
+      for (const k of ['contabilizado', 'recebido', 'a_receber', 'creditos', 'hoje_valor']) out[k] = _r2(out[k])
+      out.valor = TAXA_PIX_CLIENTE; out.limite = TAXA_PIX_CLIENTE_LIMITE
+      send(res, 200, { ok: true, ...out })
+    } catch (e) { log('❌', '/api/admin/taxa-servico-resumo erro:', e.message); send(res, 500, { error: e.message }) }
+    return true
+  }
+
   if (req.method === 'GET' && upath === '/api/admin/receita-pct') {
     const adm = validarSessaoAdmin(req)
     if (!adm) { send(res, 401, { error: 'Não autorizado' }); return true }
