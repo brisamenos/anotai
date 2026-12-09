@@ -655,6 +655,7 @@ function _cobrancaPct(db, tenantId) {
 //    Pix, junto com a taxa normal por pagamento.
 const TAXA_PIX_CLIENTE = 0.99
 const TAXA_PIX_CLIENTE_LIMITE = 15
+const TAXA_PIX_CLIENTE_SOBRA = 5  // o Pix que quita nunca passa mais que isso do pendente
 const TAXA_PIX_CLIENTE_NOME = 'Taxa de serviço (Pix)'
 function _taxaPixCliente(db, tenantId) {
   try { return Number(db.prepare('SELECT COALESCE(taxa_pix_cliente,0) AS v FROM tenants WHERE id=?').get(tenantId)?.v) === 1 ? TAXA_PIX_CLIENTE : 0 } catch { return 0 }
@@ -1242,16 +1243,16 @@ function _pixPlatPodeUsar(db, tenantId, cfg, valor) {
     // Taxa de serviço: só cobra quando o acumulado chega a R$ 15
     if (falta < _pixTaxaMinimo(cfg) - 0.001) return false
     if (cfg.base === 'servico') {
-      // Procura o Pix que quita TUDO e passa o mínimo possível:
-      //  - 1º dia depois de chegar a R$ 15: Pix entre o acumulado e +R$ 5
-      //  - até o 3º dia: entre o acumulado e +R$ 15 (limite de sobra)
-      //  - depois disso: qualquer Pix até o acumulado + R$ 15 (pode quitar
-      //    só uma parte, para não ficar esperando para sempre)
+      // Só vai Pix com valor PARECIDO com o pendente — nunca mais que R$ 5
+      // acima (ex.: R$ 15 pendentes → no máximo R$ 20; um Pix de R$ 50 nunca vai):
+      //  - 1º dia depois de chegar a R$ 15: Pix entre o pendente e +R$ 5 (quita tudo)
+      //  - depois de 1 dia sem aparecer: aceita também a partir de 70% do
+      //    pendente (quita quase tudo; o resto espera juntar de novo)
+      //  - depois de 3 dias: a partir de 50% do pendente
       const desde = _pixTaxaCobrandoDesde(db, tenantId, _pixTaxaMinimo(cfg))
       const horas = desde ? (Date.now() - new Date(String(desde).replace(' ', 'T') + 'Z').getTime()) / 3600e3 : 0
-      const folga = horas < 24 ? Math.min(5, cfg.sobra) : cfg.sobra
-      if (horas < 72 && v + 0.001 < falta) return false
-      return v > 0 && v <= falta + folga + 0.001
+      const minimo = horas < 24 ? falta : horas < 72 ? falta * 0.7 : falta * 0.5
+      return v > 0 && v + 0.001 >= minimo && v <= falta + TAXA_PIX_CLIENTE_SOBRA + 0.001
     }
     return v > 0 && v <= falta + cfg.sobra + 0.001
   }
