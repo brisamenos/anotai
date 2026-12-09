@@ -4086,12 +4086,10 @@ let movimentos   = [];
           ${cfg.pix_manual
             ? item(ico.pct, pct + ' sobre o Pix', 'Vale para o Pix, manual ou online. Dinheiro e cartão na maquininha continuam sem nenhuma taxa.')
             : item(ico.pct, pct + ' só sobre o Pix online', 'Dinheiro e cartão na maquininha continuam sem nenhuma taxa.')}
-          ${cfg.pix_manual
-            ? item(ico.esc, 'Pix online em breve', 'Quando a sua conta do Mercado Pago for ligada, o Pix passa a ser confirmado na hora, sem risco de comprovante falso.')
-            : item(ico.esc, 'Pix confirmado na hora', 'O pedido só é aceito quando o dinheiro cai. Acaba o risco de comprovante falso.')}
+          ${cfg.pix_manual ? '' : item(ico.esc, 'Pix confirmado na hora', 'O pedido só é aceito quando o dinheiro cai. Acaba o risco de comprovante falso.')}
         </div>
         <div style="margin:14px 22px 0;background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:12px 14px;font-size:12.5px;line-height:1.55;color:var(--muted)"><b style="color:var(--text)">Como funciona:</b> ${cfg.pix_manual
-          ? `todo dia o sistema soma os Pix do dia anterior. Enquanto o Pix for manual, os ${pct} ficam acumulados em Carteira e saques; quando o Pix online for ligado na sua conta do Mercado Pago, o repasse acontece de forma automática nos Pix seguintes.`
+          ? `todo dia o sistema soma os Pix do dia anterior e calcula os ${pct}. Você acompanha tudo em Carteira e saques.`
           : `todo dia o sistema fecha as vendas em Pix online do dia anterior, e o repasse dos ${pct} acontece de forma automática nos Pix seguintes. Você acompanha tudo em Carteira e saques.`}</div>
         <div style="padding:18px 22px 20px;display:flex;flex-direction:column;gap:10px">
           <button type="button" id="${ID}-sim" style="height:46px;border-radius:11px;border:0;background:var(--accent);color:#fff;font:inherit;font-size:15px;font-weight:700;cursor:pointer">Concordo</button>

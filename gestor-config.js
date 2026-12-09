@@ -452,7 +452,7 @@ async function carregarCarteira() {
             <div style="min-width:0">
               <div style="font-weight:800;font-size:14px">Plano por porcentagem · sem mensalidade</div>
               <div style="font-size:12.5px;color:var(--muted);line-height:1.55;margin-top:3px">${cart.cobranca_pix_manual
-                ? `A taxa da plataforma é de <b style="color:var(--text)">${pctTxt} sobre o valor de cada Pix</b>, manual ou online. Pagamentos em dinheiro, cartão na maquininha e outros não têm taxa. Enquanto o Pix for manual, o valor fica acumulado aqui; quando o Pix online for ligado, o repasse acontece de forma automática.`
+                ? `A taxa da plataforma é de <b style="color:var(--text)">${pctTxt} sobre o valor de cada Pix</b>, manual ou online. Pagamentos em dinheiro, cartão na maquininha e outros não têm taxa.`
                 : `A taxa da plataforma é de <b style="color:var(--text)">${pctTxt} sobre o valor de cada Pix online</b>. Vale apenas para Pix online: pagamentos em dinheiro, cartão na maquininha e outros não têm taxa.${cart.mp_proprio ? '' : ' A taxa já sai descontada de cada Pix: o valor líquido de cada pagamento é o que fica para a loja.'}`}</div>
             </div>
           </div>`;
