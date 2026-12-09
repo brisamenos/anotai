@@ -4079,7 +4079,9 @@ let movimentos   = [];
           <button type="button" id="${ID}-x" aria-label="Fechar" title="Fechar" style="position:absolute;top:12px;right:12px;width:34px;height:34px;border-radius:50%;border:0;background:var(--surface2);color:var(--muted);font-size:20px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center">&times;</button>
           <span style="display:inline-block;font-size:12px;font-weight:700;color:var(--accent);background:var(--accent-dim);padding:4px 10px;border-radius:99px;margin-bottom:12px">Novidade na sua cobrança</span>
           <div id="${ID}-t" style="font-size:21px;line-height:1.25;font-weight:800">A partir de agora, sem mensalidade</div>
-          <div style="font-size:13.5px;color:var(--muted);line-height:1.55;margin-top:8px">Com as novas regras do Pix e as mudanças na tributação, ter os pagamentos confirmados e registrados direto no sistema deixa a sua loja mais organizada e segura. Por isso, mudamos a forma de cobrança: a partir de agora, você paga só quando vender.</div>
+          <div style="font-size:13.5px;color:var(--muted);line-height:1.55;margin-top:8px">${cfg.pix_manual
+            ? 'O Pix vai ficar mais vigiado, com novas regras contra golpes, e a tributação está mudando. Ter cada pagamento registrado direto no sistema deixa sua loja organizada e pronta para prestar contas. Para isso, a mensalidade deixa de existir: você paga só sobre o que vende.'
+            : 'O Pix vai ficar mais vigiado, com novas regras contra golpes, e a tributação está mudando. Ter cada pagamento confirmado e registrado direto no sistema protege sua loja de comprovante falso e deixa tudo pronto para prestar contas. Para isso, a mensalidade deixa de existir: você paga só sobre o que vende.'}</div>
         </div>
         <div style="padding:14px 22px 2px;display:flex;flex-direction:column;gap:12px">
           ${item(ico.ok, 'Nada de valor fixo todo mês', 'A mensalidade deixa de existir. Sem boleto, sem vencimento, sem bloqueio.')}
