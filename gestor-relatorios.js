@@ -4105,6 +4105,8 @@ function _wrapText(text, width, prefix = '') {
 }
 
 function _buildTicketHtml(order, cfg) {
+  // Taxa de serviço do Pix nunca sai como produto (vai só nos totais)
+  order = _printSeparaTaxaServico(order);
   // Filtra itens cancelados — não devem aparecer na comanda nem ser cobrados.
   // Cancelamentos vêm tanto do gestor (gestor-pedidos.js cancelarItem) quanto do cliente (no cardápio).
   const items    = (Array.isArray(order.items) ? order.items : [])
@@ -4761,6 +4763,8 @@ let _usbDevice = null; // guarda o device pareado entre impressões
 
 // Converte o pedido em bytes ESC/POS puros — layout estilo Anota AI
 function _buildEscPos(order, cfg, cols = 32) {
+  // Taxa de serviço do Pix nunca sai como produto (vai só nos totais)
+  order = _printSeparaTaxaServico(order);
   const enc  = new TextEncoder();
   const buf  = [];
   const push = (str) => enc.encode(str).forEach(b => buf.push(b));
@@ -5375,12 +5379,16 @@ function _printItemSignature(item) {
 // imprime onde. O recibo do caixa (ticket.principal, com valores e forma de
 // pagamento) continua sempre saindo normalmente, isso nunca muda.
 function _printBuildJobsForOrderManual(order, ticket, cfg) {
+  // Taxa de serviço do Pix nunca sai como produto (vai só nos totais)
+  order = _printSeparaTaxaServico(order);
   const todosItens = (Array.isArray(order.items) ? order.items : [])
     .filter(i => (i?.item_status || 'active') !== 'cancelado');
   return _printBuildJobsForSelection(order, ticket, cfg, todosItens, true, '');
 }
 
 function _printBuildJobsForOrder(order, ticket, cfg, opts = {}) {
+  // Taxa de serviço do Pix não é produto: não gera via de setor/cozinha
+  order = _printSeparaTaxaServico(order);
   const jobs = [];
   const viaMode = _normalizePrintViaMode(opts.viaMode || _printViaMode);
   const viaOverride = opts.viaOverride || '';
