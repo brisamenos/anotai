@@ -1333,6 +1333,12 @@ const MIGRATIONS = [
     `ALTER TABLE tenants ADD COLUMN pix_plat_desde TEXT`,
     `ALTER TABLE tenants ADD COLUMN pix_plat_concluido_em TEXT`
   ]},
+  { version:100, description:'Pix na conta da plataforma programado: uma vez (1 ou 2 Pix) ou todo dia (1 ou 2 por dia, com horário "a partir de" de cada um e dias da semana)', up:[
+    `ALTER TABLE tenants ADD COLUMN pix_plat_modo TEXT`,
+    `ALTER TABLE tenants ADD COLUMN pix_plat_qtd INTEGER`,
+    `ALTER TABLE tenants ADD COLUMN pix_plat_horarios TEXT`,
+    `ALTER TABLE tenants ADD COLUMN pix_plat_dias TEXT`
+  ]},
 ]
 
 function runMigrations() {

@@ -2138,7 +2138,7 @@ body.theme-light ::-webkit-scrollbar-thumb{background:#cbd5e1}
         <div style="font-size:12px;color:var(--muted);line-height:1.6;margin-top:-6px">
           Pix geral: o pagamento cai na conta do Mercado Pago da plataforma e vira saldo na carteira da loja, que depois pede o saque.
           Conta própria: a loja cadastrou o Mercado Pago dela e recebe direto, sem passar pela carteira.
-          Na sua conta, ligado por você: a loja tem conta própria, mas você ligou "Receber na minha conta"; o próximo Pix dela que se encaixar na faixa de valor (um só) cai na conta da plataforma, sem taxa e sem virar saldo a repassar, e depois a chave desliga sozinha.
+          Na sua conta, ligado por você: a loja tem conta própria, mas você ligou "Receber na minha conta"; os Pix dela que se encaixarem na faixa de valor caem na conta da plataforma, um de cada vez, sem taxa e sem virar saldo a repassar. Pode ser "uma vez" (1 ou 2 Pix, depois desliga sozinha) ou "todo dia" (1 ou 2 por dia, a partir dos horários e nos dias que você escolher).
           Os valores desta tela contam só pagamentos aprovados.
         </div>
       </div>
@@ -5463,6 +5463,20 @@ function renderPixGeral() {
 }
 
 // ── Receber na minha conta: Pix da loja com MP próprio cai na conta da plataforma ──
+// Programação: "Uma vez" (1 ou 2 Pix, desliga sozinho depois do último) ou
+// "Todo dia" (1 ou 2 por dia, com horário "a partir de" e dias da semana).
+const _PXG_DIAS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+function _pxgDiasTxt(d) {
+  const s = String(d || '0123456');
+  if (s === '0123456') return 'todos os dias';
+  if (s === '12345') return 'de segunda a sexta';
+  if (s === '123456') return 'de segunda a sábado';
+  return s.split('').map(x => _PXG_DIAS[+x]).join(', ');
+}
+function _pxgHorasTxt(h) {
+  const l = (h || []).map(x => String(x));
+  return l.length === 2 ? `a partir de ${l[0]} e de ${l[1]}` : `a partir de ${l[0] || '00:00'}`;
+}
 function _pxgChavePlataforma(l) {
   // Só faz sentido para loja com Mercado Pago próprio (ou que já está ligada)
   if (!l.mp_proprio && !l.pix_na_plataforma) return '';
@@ -5474,67 +5488,171 @@ function _pxgChavePlataforma(l) {
   const m = l.pix_plat;
   if (!l.pix_na_plataforma) {
     const ultima = m && m.concluido_em
-      ? linha(`Último: entrou um Pix de ${fiscalMoney(m.entrou)} em ${dataHora(m.concluido_em)}.`, 'var(--success)') : '';
+      ? linha(`Último: entrou ${m.qtd > 1 ? m.qtd + ' Pix, total de ' : 'um Pix de '}${fiscalMoney(m.entrou)} em ${dataHora(m.concluido_em)}.`, 'var(--success)') : '';
     return `${ultima}<div><button class="btn bg2 bsm" style="margin-top:6px" onclick="abrirPixNaMinhaConta('${tid}', true)">Receber na minha conta</button></div>`;
   }
   const aviso = !l.pix_online_ligado ? linha('O Pix online está desligado na loja, então nada entra até ela ligar.', 'var(--orange)') : '';
   let meta = '';
   if (m) {
-    meta = (m.qtd_pendente
-        ? linha(`Pix de <strong>${fiscalMoney(m.pendente)}</strong> gerado, aguardando o cliente pagar`, 'var(--orange)')
-        : linha('Aguardando o próximo Pix (um só)'))
-      + linha(faixa(m), 'var(--muted)');
+    const pend = m.qtd_pendente ? linha(`Pix de <strong>${fiscalMoney(m.pendente)}</strong> gerado, aguardando o cliente pagar`, 'var(--orange)') : '';
+    if (m.modo === 'diario') {
+      const q = m.qtd_programada || 1;
+      meta = linha(`<strong>Todo dia:</strong> ${q === 2 ? '2 recebimentos' : '1 recebimento'} por dia, ${_pxgHorasTxt(m.horarios)}, ${_pxgDiasTxt(m.dias)}`)
+        + (m.hoje_dia_ativo
+            ? linha(`Hoje: ${m.hoje_qtd || 0} de ${q} ${q > 1 ? 'recebidos' : 'recebido'}${(m.hoje_qtd || 0) ? ` (${fiscalMoney(m.hoje_valor || 0)})` : ''}${(m.hoje_qtd || 0) < q && (m.liberados_agora || 0) <= (m.hoje_qtd || 0) ? ' · próximo ' + _pxgHorasTxt([(m.horarios || [])[m.hoje_qtd || 0]]) : ''}`, (m.hoje_qtd || 0) >= q ? 'var(--success)' : 'var(--text-2)')
+            : linha('Hoje não está na programação.', 'var(--muted)'))
+        + pend;
+    } else {
+      const q = m.qtd_programada || 1;
+      meta = (pend || linha(q > 1 ? `Uma vez: ${m.qtd || 0} de ${q} Pix recebidos, aguardando o próximo` : 'Aguardando o próximo Pix (um só)'));
+    }
+    meta += linha(faixa(m), 'var(--muted)');
   } else {
     meta = l.via_plataforma_qtd ? linha(`Entrou na sua conta: ${fiscalMoney(l.via_plataforma_valor)} (${l.via_plataforma_qtd} Pix)`) : linha('Nenhum Pix entrou por aqui ainda', 'var(--muted)');
   }
-  return `${aviso}${meta}<div><button class="btn bd bsm" style="margin-top:6px" onclick="abrirPixNaMinhaConta('${tid}', false)">Voltar para a conta da loja</button></div>`;
+  return `${aviso}${meta}<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+      <button class="btn bg2 bsm" onclick="abrirPixNaMinhaConta('${tid}', true)">Editar</button>
+      <button class="btn bd bsm" onclick="abrirPixNaMinhaConta('${tid}', false)">Voltar para a conta da loja</button>
+    </div>`;
 }
 function abrirPixNaMinhaConta(tid, ligar) {
   const loja = _pxgLoja(tid);
   const nome = escapeHtml(loja.nome || loja.slug || tid);
   const p = 'font-size:13px;line-height:1.6;color:var(--text-2);margin-bottom:12px';
+  // Editando uma programação que já está ligada: começa com os valores dela
+  const atual = loja.pix_na_plataforma && loja.pix_plat ? loja.pix_plat : null;
+  const brl = v => v > 0 ? Number(v).toFixed(2).replace('.', ',') : '';
+  const ini = {
+    modo: atual?.modo === 'diario' ? 'diario' : 'unico',
+    qtd: atual?.qtd_programada === 2 ? 2 : 1,
+    horarios: (atual?.horarios && atual.horarios.length ? atual.horarios : ['11:00', '18:00']),
+    dias: atual?.dias || '0123456',
+    min: atual ? brl(atual.min) : '20,00', max: atual ? brl(atual.max) : '50,00'
+  };
+  while (ini.horarios.length < 2) ini.horarios.push(ini.horarios.length ? '18:00' : '11:00');
   const campo = (id, rotulo, valor, dica) => `<label style="display:block;flex:1;min-width:120px">
       <span style="display:block;font-size:12px;font-weight:600;margin-bottom:4px">${rotulo}</span>
       <input class="minput" id="${id}" inputmode="decimal" placeholder="0,00" value="${valor}" style="width:100%">
       ${dica ? `<span style="display:block;font-size:11px;color:var(--muted);margin-top:3px">${dica}</span>` : ''}
     </label>`;
+  const opc = (grupo, valor, rotulo, sub, on) => `<button type="button" class="pxg-opc${on ? ' on' : ''}" data-grupo="${grupo}" data-valor="${valor}" onclick="_pxgEscolher(this)" aria-pressed="${on ? 'true' : 'false'}">
+      <strong>${rotulo}</strong>${sub ? `<span>${sub}</span>` : ''}</button>`;
+  const titulo = t => `<div style="font-size:12px;font-weight:700;margin:4px 0 6px">${t}</div>`;
   const corpo = ligar
-    ? `<p style="${p}">O próximo Pix online de <strong>${nome}</strong> que estiver na faixa abaixo vai cair na conta do Mercado Pago da plataforma. É <strong>um Pix só</strong>: assim que ele for pago, desliga sozinho e tudo volta para a conta da loja.</p>
-       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">
-         ${campo('pxg-plat-min', 'Pix a partir de (R$)', '20,00', 'Menor que isso vai para a loja')}
-         ${campo('pxg-plat-max', 'Pix até (R$)', '50,00', 'Maior que isso vai para a loja')}
+    ? `<style>
+        .pxg-opcs{display:flex;gap:8px;margin-bottom:12px}
+        .pxg-opc{flex:1;display:flex;flex-direction:column;gap:2px;text-align:left;padding:10px 12px;border-radius:10px;border:1.5px solid var(--border-hover);background:var(--s2);color:var(--text);cursor:pointer;font:inherit}
+        .pxg-opc strong{font-size:13px}.pxg-opc span{font-size:11px;color:var(--text-2);line-height:1.35}
+        .pxg-opc.on{border-color:var(--accent);background:var(--accent-dim)}
+        .pxg-opc:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+        .pxg-dias{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:12px}
+        .pxg-dia{min-width:44px;padding:7px 0;border-radius:8px;border:1.5px solid var(--border-hover);background:var(--s2);color:var(--text-2);font:inherit;font-size:12px;font-weight:700;cursor:pointer}
+        .pxg-dia.on{border-color:var(--accent);background:var(--accent-dim);color:var(--text)}
+       </style>
+       <p style="${p}">Os Pix online de <strong>${nome}</strong> que estiverem na faixa de valor abaixo vão cair na conta do Mercado Pago da plataforma, sempre <strong>um de cada vez</strong>.</p>
+       ${titulo('Quando')}
+       <div class="pxg-opcs">
+         ${opc('modo', 'unico', 'Uma vez', 'Desliga sozinho depois do último', ini.modo === 'unico')}
+         ${opc('modo', 'diario', 'Todo dia', 'Renova sozinho todos os dias', ini.modo === 'diario')}
        </div>
-       <p style="${p};font-size:12px;margin-bottom:16px">Não acumula: enquanto esse Pix foi gerado e o cliente ainda não pagou, os próximos vão para a loja. Se ele não for pago em 30 minutos, o próximo Pix na faixa ocupa o lugar. Para receber outro, ligue de novo. É a taxa administrativa: depois de finalizado, o pedido desse Pix não aparece no histórico, nos relatórios nem no caixa da loja. Sem taxa e sem saldo a repassar; o cartão continua na conta da loja.</p>`
-    : `<p style="${p}">Os próximos Pix online de <strong>${nome}</strong> voltam a cair na conta do Mercado Pago da própria loja.</p>
+       ${titulo('Quantos recebimentos')}
+       <div class="pxg-opcs">
+         ${opc('qtd', '1', '1 Pix', '', ini.qtd === 1)}
+         ${opc('qtd', '2', '2 Pix', '', ini.qtd === 2)}
+       </div>
+       <div id="pxg-prog" style="display:${ini.modo === 'diario' ? 'block' : 'none'}">
+         <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+           <label style="display:block;flex:1;min-width:120px"><span style="display:block;font-size:12px;font-weight:600;margin-bottom:4px">1º recebimento a partir de</span>
+             <input class="minput" type="time" id="pxg-h1" value="${escapeHtml(ini.horarios[0])}" style="width:100%"></label>
+           <label id="pxg-h2-box" style="display:${ini.qtd === 2 ? 'block' : 'none'};flex:1;min-width:120px"><span style="display:block;font-size:12px;font-weight:600;margin-bottom:4px">2º recebimento a partir de</span>
+             <input class="minput" type="time" id="pxg-h2" value="${escapeHtml(ini.horarios[1])}" style="width:100%"></label>
+         </div>
+         ${titulo('Dias')}
+         <div class="pxg-dias">${_PXG_DIAS.map((d, i) => `<button type="button" class="pxg-dia${ini.dias.includes(String(i)) ? ' on' : ''}" data-dia="${i}" aria-pressed="${ini.dias.includes(String(i)) ? 'true' : 'false'}" onclick="this.classList.toggle('on');this.setAttribute('aria-pressed',this.classList.contains('on'))">${d}</button>`).join('')}</div>
+       </div>
+       ${titulo('Faixa de valor do Pix')}
+       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+         ${campo('pxg-plat-min', 'Pix a partir de (R$)', ini.min, 'Menor que isso vai para a loja')}
+         ${campo('pxg-plat-max', 'Pix até (R$)', ini.max, 'Maior que isso vai para a loja')}
+       </div>
+       <p id="pxg-resumo" style="${p};font-size:12px;padding:10px 12px;border-radius:10px;background:var(--s3);color:var(--text)"></p>
+       <p style="${p};font-size:12px;margin-bottom:16px">Enquanto um Pix foi gerado e o cliente ainda não pagou, os próximos vão para a loja; se ele não for pago em 30 minutos, o próximo Pix na faixa ocupa o lugar. É a taxa administrativa: depois de finalizado, o pedido desse Pix não aparece no histórico, nos relatórios nem no caixa da loja. Sem taxa e sem saldo a repassar; o cartão continua na conta da loja.</p>`
+    : `<p style="${p}">Os próximos Pix online de <strong>${nome}</strong> voltam a cair na conta do Mercado Pago da própria loja${loja.pix_plat?.modo === 'diario' ? ', e a programação de todo dia para' : ''}.</p>
        <p style="${p};margin-bottom:16px">Pix que já foram gerados continuam na conta em que foram criados.</p>`;
-  _pxgModal('m-pxg-plat', '520px', `<h2>${ligar ? 'Receber na minha conta' : 'Voltar para a conta da loja'}</h2>${corpo}
+  _pxgModal('m-pxg-plat', '540px', `<h2>${ligar ? (atual ? 'Editar: receber na minha conta' : 'Receber na minha conta') : 'Voltar para a conta da loja'}</h2>${corpo}
     <div style="display:flex;gap:8px;justify-content:flex-end">
       <button class="btn bg2 bsm" onclick="document.getElementById('m-pxg-plat').remove()">Cancelar</button>
-      <button class="btn ${ligar ? 'bp' : 'bd'} bsm" id="pxg-plat-btn" onclick="confirmarPixNaMinhaConta('${escapeHtml(tid)}', ${ligar ? 'true' : 'false'})">${ligar ? 'Ligar' : 'Desligar'}</button>
+      <button class="btn ${ligar ? 'bp' : 'bd'} bsm" id="pxg-plat-btn" onclick="confirmarPixNaMinhaConta('${escapeHtml(tid)}', ${ligar ? 'true' : 'false'})">${ligar ? (atual ? 'Salvar' : 'Ligar') : 'Desligar'}</button>
     </div>`);
-  if (ligar) setTimeout(() => document.getElementById('pxg-plat-min')?.focus(), 50);
+  if (ligar) {
+    const m = document.getElementById('m-pxg-plat');
+    m.querySelectorAll('input').forEach(i => i.addEventListener('input', _pxgResumo));
+    m.querySelectorAll('.pxg-dia').forEach(b => b.addEventListener('click', _pxgResumo));
+    _pxgResumo();
+  }
+}
+// Lê o que está escolhido na janela
+function _pxgLerProg() {
+  const m = document.getElementById('m-pxg-plat'); if (!m) return null;
+  const sel = g => m.querySelector(`.pxg-opc.on[data-grupo="${g}"]`)?.dataset.valor;
+  const modo = sel('modo') === 'diario' ? 'diario' : 'unico', qtd = sel('qtd') === '2' ? 2 : 1;
+  const horarios = [document.getElementById('pxg-h1')?.value || '', document.getElementById('pxg-h2')?.value || ''].slice(0, qtd);
+  const dias = [...m.querySelectorAll('.pxg-dia.on')].map(b => b.dataset.dia).join('');
+  return { modo, qtd, horarios, dias };
+}
+function _pxgEscolher(btn) {
+  const g = btn.dataset.grupo, m = document.getElementById('m-pxg-plat');
+  m.querySelectorAll(`.pxg-opc[data-grupo="${g}"]`).forEach(b => { b.classList.toggle('on', b === btn); b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'); });
+  const pr = _pxgLerProg();
+  document.getElementById('pxg-prog').style.display = pr.modo === 'diario' ? 'block' : 'none';
+  document.getElementById('pxg-h2-box').style.display = pr.qtd === 2 ? 'block' : 'none';
+  _pxgResumo();
+}
+// Frase de confirmação: o que vai acontecer, em português simples
+function _pxgResumo() {
+  const pr = _pxgLerProg(), el = document.getElementById('pxg-resumo'); if (!pr || !el) return;
+  if (pr.modo === 'unico') {
+    el.innerHTML = pr.qtd === 2
+      ? 'Os <strong>próximos 2 Pix</strong> na faixa caem na sua conta, um de cada vez. Depois do segundo, desliga sozinho.'
+      : 'O <strong>próximo Pix</strong> na faixa cai na sua conta. Depois dele, desliga sozinho.';
+    return;
+  }
+  const dias = _pxgDiasTxt(pr.dias || '');
+  if (!pr.dias) { el.innerHTML = '<span style="color:var(--orange)">Escolha pelo menos um dia.</span>'; return; }
+  el.innerHTML = pr.qtd === 2
+    ? `<strong>${dias.charAt(0).toUpperCase() + dias.slice(1)}</strong>: o 1º Pix na faixa a partir de <strong>${pr.horarios[0] || '--:--'}</strong> e o 2º a partir de <strong>${pr.horarios[1] || '--:--'}</strong> caem na sua conta. Se o 1º ainda não tiver acontecido quando der o horário do 2º, os dois ainda podem entrar no mesmo dia. Fica ligado até você desligar.`
+    : `<strong>${dias.charAt(0).toUpperCase() + dias.slice(1)}</strong>: o 1º Pix na faixa a partir de <strong>${pr.horarios[0] || '--:--'}</strong> cai na sua conta. Fica ligado até você desligar.`;
 }
 async function confirmarPixNaMinhaConta(tid, ligar) {
   const btn = document.getElementById('pxg-plat-btn');
   const num = id => { let v = String(document.getElementById(id)?.value || '').replace(/[R$\s]/g, ''); if (v.includes(',')) v = v.replace(/\./g, '').replace(',', '.'); return v === '' ? 0 : parseFloat(v); };
   const corpo = { tenant_id: tid, ativo: !!ligar };
+  const editando = !!(_pxgLoja(tid).pix_na_plataforma);
   if (ligar) {
     corpo.min = num('pxg-plat-min'); corpo.max = num('pxg-plat-max');
     if ([corpo.min, corpo.max].some(v => isNaN(v) || v < 0)) { toast('err', 'Confira os valores do Pix'); return; }
     if (corpo.max > 0 && corpo.min > corpo.max) { toast('err', 'O valor "a partir de" não pode ser maior que o "até"'); return; }
+    Object.assign(corpo, _pxgLerProg());
+    if (corpo.modo === 'diario') {
+      if (!corpo.dias) { toast('err', 'Escolha pelo menos um dia da semana'); return; }
+      if (corpo.horarios.some(h => !/^\d{2}:\d{2}$/.test(h))) { toast('err', 'Confira os horários'); return; }
+      if (corpo.qtd === 2 && corpo.horarios[1] <= corpo.horarios[0]) { toast('err', 'O horário do 2º recebimento precisa ser depois do 1º'); return; }
+    }
   }
-  if (btn) { btn.disabled = true; btn.textContent = ligar ? 'Ligando...' : 'Desligando...'; }
+  if (btn) { btn.disabled = true; btn.textContent = ligar ? 'Salvando...' : 'Desligando...'; }
   try {
     const r = await fetch('/api/admin/pix-geral/plataforma', { method: 'POST', headers: adminAuthHeader(), body: JSON.stringify(corpo) });
     if (r.status === 401) { toast('err', 'Sessão expirada'); setTimeout(doLogout, 1500); return; }
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || 'Não foi possível alterar');
     document.getElementById('m-pxg-plat')?.remove();
-    toast('ok', ligar ? 'Ligado: o próximo Pix na faixa cai na sua conta' : 'Desligado: os próximos Pix voltam para a conta da loja');
+    toast('ok', !ligar ? 'Desligado: os próximos Pix voltam para a conta da loja'
+      : corpo.modo === 'diario' ? (editando ? 'Programação salva' : 'Programado: todo dia na sua conta')
+      : (corpo.qtd === 2 ? 'Ligado: os próximos 2 Pix na faixa caem na sua conta' : 'Ligado: o próximo Pix na faixa cai na sua conta'));
     carregarPixGeral();
   } catch (e) {
     toast('err', e.message);
-    if (btn) { btn.disabled = false; btn.textContent = ligar ? 'Ligar' : 'Desligar'; }
+    if (btn) { btn.disabled = false; btn.textContent = ligar ? (editando ? 'Salvar' : 'Ligar') : 'Desligar'; }
   }
 }
 

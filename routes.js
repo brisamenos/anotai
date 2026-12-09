@@ -601,18 +601,52 @@ function _resolveMpForTenant(db, tenantId, MP_TOKEN_ENV) {
 // mesmo prazo do cancelamento de pedido abandonado), os próximos vão para a
 // loja — assim nunca entram dois. Se o cliente não pagar em 30 min, o próximo
 // Pix dentro da faixa pode ir.
+//
+// Programação (desde a versão 100 do banco):
+//  - modo 'unico'  : "uma vez" — 1 ou 2 Pix (pix_plat_qtd), um de cada vez;
+//                    depois do último pago, a chave desliga sozinha.
+//  - modo 'diario' : "todo dia" — 1 ou 2 Pix POR DIA, nos dias da semana
+//                    escolhidos (pix_plat_dias, 0=domingo … 6=sábado). Cada
+//                    recebimento tem um horário "a partir de" (pix_plat_horarios,
+//                    horário de Brasília). Não desliga sozinho: renova todo dia.
+//                    Se o horário do 2º chegar e o 1º ainda não aconteceu, os
+//                    dois ainda podem entrar no mesmo dia (um de cada vez).
 const PIX_PLAT_JANELA_PENDENTE = '-30 minutes'
+const PIX_PLAT_HORARIOS_PADRAO = ['11:00', '18:00']
+
+// Agora no horário de Brasília (UTC-3) e o começo do dia de hoje em UTC no
+// formato do banco ("AAAA-MM-DD HH:MM:SS")
+function _pixPlatAgoraBR() {
+  const br = new Date(Date.now() - 3 * 3600e3)
+  const ini = new Date(Date.UTC(br.getUTCFullYear(), br.getUTCMonth(), br.getUTCDate(), 3, 0, 0))
+  return { dia: br.getUTCDay(), min: br.getUTCHours() * 60 + br.getUTCMinutes(),
+    inicioHojeUTC: ini.toISOString().replace('T', ' ').slice(0, 19) }
+}
+const _pixPlatMin = hhmm => { const m = String(hhmm || '').match(/^(\d{1,2}):(\d{2})$/); return m ? (+m[1]) * 60 + (+m[2]) : 0 }
 const _pixPlatReservas = new Map() // tenant -> [{ id, valor, ts }] Pix em criação (antes de gravar)
 
 function _pixPlatConfig(db, tenantId) {
-  const vazio = { ligado: false, meta: 0, min: 0, max: 0, desde: null, concluido_em: null }
+  const vazio = { ligado: false, meta: 0, min: 0, max: 0, desde: null, concluido_em: null, modo: 'unico', qtd: 1, horarios: [], dias: '0123456' }
   if (!tenantId || tenantId === '_global' || tenantId === '_admin') return vazio
   try {
     const r = db.prepare(`SELECT COALESCE(pix_conta_plataforma,0) AS ligado, pix_plat_meta AS meta, pix_plat_min AS min,
       pix_plat_max AS max, pix_plat_desde AS desde, pix_plat_concluido_em AS concluido_em FROM tenants WHERE id=?`).get(tenantId)
     if (!r) return vazio
-    return { ligado: Number(r.ligado) === 1, meta: parseFloat(r.meta) || 0, min: parseFloat(r.min) || 0,
+    const cfg = { ...vazio, ligado: Number(r.ligado) === 1, meta: parseFloat(r.meta) || 0, min: parseFloat(r.min) || 0,
       max: parseFloat(r.max) || 0, desde: r.desde || null, concluido_em: r.concluido_em || null }
+    // Programação (colunas da versão 100; base antiga continua como "uma vez, 1 Pix")
+    try {
+      const p = db.prepare('SELECT pix_plat_modo AS modo, pix_plat_qtd AS qtd, pix_plat_horarios AS horarios, pix_plat_dias AS dias FROM tenants WHERE id=?').get(tenantId)
+      if (p) {
+        cfg.modo = p.modo === 'diario' ? 'diario' : 'unico'
+        cfg.qtd = Math.min(2, Math.max(1, parseInt(p.qtd) || 1))
+        let h = []; try { h = JSON.parse(p.horarios || '[]') } catch {}
+        cfg.horarios = (Array.isArray(h) ? h : []).filter(x => /^\d{1,2}:\d{2}$/.test(String(x))).slice(0, cfg.qtd)
+        while (cfg.horarios.length < cfg.qtd) cfg.horarios.push(PIX_PLAT_HORARIOS_PADRAO[cfg.horarios.length] || '00:00')
+        cfg.dias = /^[0-6]{1,7}$/.test(String(p.dias || '')) ? String(p.dias) : '0123456'
+      }
+    } catch {}
+    return cfg
   } catch {
     // Colunas da meta ainda não existem (migração não rodou): só a chave
     try {
@@ -641,6 +675,24 @@ function _pixPlatLiberar(tenantId, id) {
   if (lista) _pixPlatReservas.set(tenantId, lista.filter(r => r.id !== id))
 }
 
+// Quantos Pix já entraram HOJE (dia de Brasília) na conta da plataforma
+function _pixPlatHoje(db, tenantId) {
+  try {
+    const { inicioHojeUTC } = _pixPlatAgoraBR()
+    const r = db.prepare(`SELECT COUNT(*) AS q, COALESCE(SUM(valor),0) AS v FROM pagamentos_pix
+      WHERE tenant_id=? AND COALESCE(via_plataforma,0)=1 AND status='aprovado' AND created_at >= ?`).get(tenantId, inicioHojeUTC)
+    return { qtd: r?.q || 0, valor: Math.round((r?.v || 0) * 100) / 100 }
+  } catch { return { qtd: 0, valor: 0 } }
+}
+
+// Programação "todo dia": quantos recebimentos já estão liberados agora
+// (hoje é um dos dias escolhidos e o horário "a partir de" de cada um chegou)
+function _pixPlatLiberadosAgora(cfg) {
+  const agora = _pixPlatAgoraBR()
+  if (!cfg.dias.includes(String(agora.dia))) return 0
+  return cfg.horarios.filter(h => _pixPlatMin(h) <= agora.min).length
+}
+
 // Soma do que entrou na conta da plataforma desde que a chave foi ligada
 function _pixPlatSoma(db, tenantId, desde) {
   const out = { aprovado: 0, qtd_aprovado: 0, pendente: 0, qtd_pendente: 0 }
@@ -663,8 +715,11 @@ function _pixPlatSoma(db, tenantId, desde) {
 function _pixPlatVerificarMeta(db, tenantId, logFn) {
   const cfg = _pixPlatConfig(db, tenantId)
   if (!cfg.ligado) return false
+  // "Todo dia" não desliga sozinho: renova no dia seguinte
+  if (cfg.modo === 'diario') return false
   const soma = _pixPlatSoma(db, tenantId, cfg.desde)
-  if (soma.qtd_aprovado < 1) return false
+  // "Uma vez": desliga depois do último Pix programado (1 ou 2)
+  if (soma.qtd_aprovado < cfg.qtd) return false
   try {
     const r = db.prepare(`UPDATE tenants SET pix_conta_plataforma=0, pix_plat_concluido_em=datetime('now')
       WHERE id=? AND COALESCE(pix_conta_plataforma,0)=1`).run(tenantId)
@@ -680,10 +735,13 @@ function _pixPlatPodeUsar(db, tenantId, cfg, valor) {
   const v = parseFloat(valor) || 0
   if (cfg.min > 0 && v + 0.001 < cfg.min) return false
   if (cfg.max > 0 && v - 0.001 > cfg.max) return false
-  // Um Pix só (não acumula): se já entrou um, ou se já existe um gerado
-  // aguardando o cliente pagar (ou sendo gerado agora), este vai para a loja.
+  // Um Pix de cada vez (não acumula): se já existe um gerado aguardando o
+  // cliente pagar (ou sendo gerado agora), este vai para a loja.
   const soma = _pixPlatSoma(db, tenantId, cfg.desde)
-  if (soma.qtd_aprovado >= 1) { _pixPlatVerificarMeta(db, tenantId); return false }
+  if (cfg.modo === 'diario') {
+    // Todo dia: quantos já entraram hoje × quantos estão liberados pelo horário
+    if (_pixPlatHoje(db, tenantId).qtd >= _pixPlatLiberadosAgora(cfg)) return false
+  } else if (soma.qtd_aprovado >= cfg.qtd) { _pixPlatVerificarMeta(db, tenantId); return false }
   if (soma.qtd_pendente >= 1) return false
   if (_pixPlatReservado(tenantId) > 0) return false
   return true
@@ -7928,7 +7986,14 @@ module.exports = async function handleRoutes(req, res, ctx) {
         if (_pc.ligado || _pc.concluido_em) {
           const _ps = _pixPlatSoma(db, t.id, _pc.desde)
           linha.pix_plat = { meta: _pc.meta, min: _pc.min, max: _pc.max, desde: _pc.desde, concluido_em: _pc.concluido_em,
-            entrou: _ps.aprovado, qtd: _ps.qtd_aprovado, pendente: _pc.ligado ? _ps.pendente : 0, qtd_pendente: _pc.ligado ? _ps.qtd_pendente : 0 }
+            entrou: _ps.aprovado, qtd: _ps.qtd_aprovado, pendente: _pc.ligado ? _ps.pendente : 0, qtd_pendente: _pc.ligado ? _ps.qtd_pendente : 0,
+            modo: _pc.modo, qtd_programada: _pc.qtd, horarios: _pc.horarios, dias: _pc.dias }
+          if (_pc.modo === 'diario') {
+            const _h = _pixPlatHoje(db, t.id), _ag = _pixPlatAgoraBR()
+            linha.pix_plat.hoje_qtd = _h.qtd; linha.pix_plat.hoje_valor = _h.valor
+            linha.pix_plat.hoje_dia_ativo = _pc.dias.includes(String(_ag.dia))
+            linha.pix_plat.liberados_agora = _pixPlatLiberadosAgora(_pc)
+          }
         }
         if (linha.pix_na_plataforma) resumo.na_sua_conta++
         if (modo === 'geral') resumo.usando_geral++
@@ -8018,11 +8083,23 @@ module.exports = async function handleRoutes(req, res, ctx) {
     if (!tid) { send(res, 400, { error: 'tenant_id obrigatório' }); return true }
     // Meta e faixa de valor do Pix (só ao ligar)
     const _r2 = (v) => Math.round((parseFloat(String(v ?? '').replace(',', '.')) || 0) * 100) / 100
-    // Um Pix só por vez (não acumula): a meta não é mais usada, fica 0
+    // Um Pix por vez (não acumula): a meta não é mais usada, fica 0
     const meta = 0, vMin = _r2(body?.min), vMax = _r2(body?.max)
+    // Programação: "uma vez" (1 ou 2 Pix) ou "todo dia" (1 ou 2 por dia)
+    const modo = body?.modo === 'diario' ? 'diario' : 'unico'
+    const qtd = Math.min(2, Math.max(1, parseInt(body?.qtd) || 1))
+    let horarios = Array.isArray(body?.horarios) ? body.horarios.map(h => String(h || '').trim()).slice(0, qtd) : []
+    while (horarios.length < qtd) horarios.push(PIX_PLAT_HORARIOS_PADRAO[horarios.length])
+    const dias = [...new Set(String(body?.dias ?? '0123456').replace(/[^0-6]/g, '').split(''))].sort().join('')
     if (ligar) {
       if (vMin < 0 || vMax < 0) { send(res, 400, { error: 'Os valores não podem ser negativos.' }); return true }
       if (vMax > 0 && vMin > vMax) { send(res, 400, { error: 'O valor mínimo do Pix não pode ser maior que o máximo.' }); return true }
+      if (modo === 'diario') {
+        if (!dias) { send(res, 400, { error: 'Escolha pelo menos um dia da semana.' }); return true }
+        if (horarios.some(h => !/^([01]?\d|2[0-3]):[0-5]\d$/.test(h))) { send(res, 400, { error: 'Confira os horários (formato 00:00).' }); return true }
+        horarios = horarios.map(h => h.padStart(5, '0'))
+        if (qtd === 2 && _pixPlatMin(horarios[1]) <= _pixPlatMin(horarios[0])) { send(res, 400, { error: 'O horário do 2º recebimento precisa ser depois do 1º.' }); return true }
+      }
     }
     try {
       const t = db.prepare('SELECT id, nome, slug FROM tenants WHERE id=?').get(tid)
@@ -8033,17 +8110,28 @@ module.exports = async function handleRoutes(req, res, ctx) {
           send(res, 400, { error: 'A conta geral do Mercado Pago não está configurada. Cadastre o Access Token em Saques PIX antes de ligar.' })
           return true
         }
-        // Cada vez que liga vale para UM Pix novo (conta só o que entrar daqui pra frente)
+        // Cada vez que liga, "uma vez" conta só o que entrar daqui pra frente.
+        // "Todo dia" conta pelo dia de hoje (editar não libera Pix extra hoje).
         db.prepare(`UPDATE tenants SET pix_conta_plataforma=1, pix_plat_meta=?, pix_plat_min=?, pix_plat_max=?,
           pix_plat_desde=datetime('now'), pix_plat_concluido_em=NULL WHERE id=?`).run(meta, vMin || null, vMax || null, tid)
+        try {
+          db.prepare('UPDATE tenants SET pix_plat_modo=?, pix_plat_qtd=?, pix_plat_horarios=?, pix_plat_dias=? WHERE id=?')
+            .run(modo, qtd, modo === 'diario' ? JSON.stringify(horarios) : null, modo === 'diario' ? dias : null, tid)
+        } catch (e) {
+          if (modo === 'diario' || qtd > 1) { send(res, 500, { error: 'O banco ainda não foi atualizado para a programação. Reinicie o sistema e tente de novo.' }); return true }
+        }
       } else {
         db.prepare('UPDATE tenants SET pix_conta_plataforma=0 WHERE id=?').run(tid)
       }
       marcarDirty()
       _registrarAudit(adm, { acao: ligar ? 'pix_na_conta_plataforma_ligar' : 'pix_na_conta_plataforma_desligar', alvo_tipo: 'tenant', alvo_id: tid, alvo_nome: t.nome || t.slug || tid,
-        detalhes: ligar ? { um_pix: true, min: vMin || null, max: vMax || null } : undefined }, req.headers)
-      log('💳', `[ADMIN] Pix da loja ${t.nome || tid} ${ligar ? `agora: o próximo Pix (um só) de R$${vMin.toFixed(2)} a ${vMax ? 'R$' + vMax.toFixed(2) : 'sem máximo'} cai na conta da plataforma` : 'voltou para a conta da loja'}`)
-      send(res, 200, { ok: true, tenant_id: tid, ativo: ligar, min: ligar ? vMin : undefined, max: ligar ? vMax : undefined })
+        detalhes: ligar ? { modo, qtd, horarios: modo === 'diario' ? horarios : undefined, dias: modo === 'diario' ? dias : undefined, min: vMin || null, max: vMax || null } : undefined }, req.headers)
+      const _faixaTxt = `de R$${vMin.toFixed(2)} a ${vMax ? 'R$' + vMax.toFixed(2) : 'sem máximo'}`
+      log('💳', `[ADMIN] Pix da loja ${t.nome || tid} ${!ligar ? 'voltou para a conta da loja'
+        : modo === 'diario' ? `agora: ${qtd}x por dia (a partir de ${horarios.join(' e ')}, dias ${dias}) Pix ${_faixaTxt} cai na conta da plataforma`
+        : `agora: os próximos ${qtd} Pix (um de cada vez) ${_faixaTxt} caem na conta da plataforma`}`)
+      send(res, 200, { ok: true, tenant_id: tid, ativo: ligar, min: ligar ? vMin : undefined, max: ligar ? vMax : undefined,
+        modo: ligar ? modo : undefined, qtd: ligar ? qtd : undefined, horarios: ligar && modo === 'diario' ? horarios : undefined, dias: ligar && modo === 'diario' ? dias : undefined })
     } catch (e) { log('❌', '/api/admin/pix-geral/plataforma erro:', e.message); send(res, 500, { error: e.message }) }
     return true
   }
