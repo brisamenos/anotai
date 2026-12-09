@@ -2953,7 +2953,7 @@ body.theme-light ::-webkit-scrollbar-thumb{background:#cbd5e1}
         <label class="mlabel" for="cli-taxa-pix-cliente" style="margin:0;cursor:pointer">Taxa de serviço no Pix <span style="color:var(--muted);font-weight:400;text-transform:none;letter-spacing:0">· o cliente paga R$ 0,99 a mais em cada pedido no Pix</span></label>
         <span id="cli-taxa-pix-info" style="font-size:11.5px;color:var(--muted)"></span>
       </div>
-      <span style="grid-column:1/-1;font-size:11.5px;color:var(--muted)">A loja continua com a mensalidade. No cardápio e no robô do WhatsApp, quem escolhe Pix vê a linha "Taxa de serviço (Pix) R$ 0,99" no total. Os R$ 0,99 ficam acumulados para você: quando chegam a R$ 15, o sistema espera um Pix com valor parecido com o pendente: nunca mais que R$ 5 acima (R$ 15 pendentes → no máximo R$ 20). No 1º dia, só Pix que quita tudo; depois de 1 dia, aceita a partir de 70% do pendente; depois de 3 dias, a partir de 50%. Esse Pix cai no seu Pix geral; o que passar vira crédito e o que faltar espera juntar de novo. O dono vê tudo em Carteira, em "Ver histórico". Loja no Pix geral: os R$ 0,99 já saem de cada Pix na carteira. Não liga junto com a cobrança por porcentagem.</span>
+      <span style="grid-column:1/-1;font-size:11.5px;color:var(--muted)">A loja continua com a mensalidade. No cardápio e no robô do WhatsApp, quem escolhe Pix vê a linha "Taxa de serviço (Pix) R$ 0,99" no total. Os R$ 0,99 ficam acumulados para você: quando chegam ao valor típico de um pedido no Pix daquela loja (calculado sozinho pelos últimos 30 dias; mínimo R$ 15, máximo R$ 80), o sistema espera um Pix com valor parecido com o pendente: nunca mais que R$ 5 acima. Assim, normalmente um pedido comum da loja quita tudo. No 1º dia, só Pix que quita tudo; depois de 1 dia, aceita a partir de 70% do pendente; depois de 3 dias, a partir de 50%. Esse Pix cai no seu Pix geral; o que passar vira crédito e o que faltar espera juntar de novo. O dono vê tudo em Carteira, em "Ver histórico". Loja no Pix geral: os R$ 0,99 já saem de cada Pix na carteira. Não liga junto com a cobrança por porcentagem.</span>
     </div>
     <div class="mrow2" style="margin-top:12px" id="cli-voz-row">
       <div class="mrow" style="margin:0;display:flex;align-items:center;gap:8px">
@@ -4765,7 +4765,7 @@ async function _cliTaxaPixInfo(id) {
     if (!r.ok || !d.ativo || document.getElementById('cli-id').value !== id) return;
     const f = v => 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',');
     el.textContent = d.modo === 'geral' ? 'Pix geral: sai de cada Pix na carteira'
-      : d.saldo > 0.009 ? `Acumulado: ${f(d.saldo)} · cobra a partir de ${f(d.limite)}`
+      : d.saldo > 0.009 ? `Acumulado: ${f(d.saldo)} · cobra a partir de ${f(d.limite)}${d.ticket_medio ? ' (pedido típico no Pix: ' + f(d.ticket_medio) + ')' : ''}`
       : d.saldo < -0.009 ? `Crédito da loja: ${f(-d.saldo)}` : 'Nada acumulado ainda';
   } catch (e) {}
 }
@@ -6095,7 +6095,7 @@ async function carregarTaxaServicoResumo() {
     document.getElementById('tsv-total').textContent = fiscalMoney(d.contabilizado);
     document.getElementById('tsv-rec').textContent = fiscalMoney(d.recebido);
     document.getElementById('tsv-falta').textContent = fiscalMoney(d.a_receber);
-    document.getElementById('tsv-falta-sub').textContent = (d.creditos > 0.009 ? `crédito das lojas: ${fiscalMoney(d.creditos)} · ` : '') + `cobra a partir de ${fiscalMoney(d.limite)} por loja`;
+    document.getElementById('tsv-falta-sub').textContent = (d.creditos > 0.009 ? `crédito das lojas: ${fiscalMoney(d.creditos)} · ` : '') + `cada loja cobra a partir do valor típico do pedido dela (${fiscalMoney(d.limite)} a ${fiscalMoney(d.limite_max)})`;
     document.getElementById('tsv-lojas').textContent = `${d.lojas} loja${d.lojas === 1 ? '' : 's'} com a taxa ligada`;
     bloco.style.display = '';
   } catch (e) { bloco.style.display = 'none'; }

@@ -654,7 +654,8 @@ function _cobrancaPct(db, tenantId) {
 //  - Pix geral (dinheiro já passa pela carteira): os R$ 0,99 saem do próprio
 //    Pix, junto com a taxa normal por pagamento.
 const TAXA_PIX_CLIENTE = 0.99
-const TAXA_PIX_CLIENTE_LIMITE = 15
+const TAXA_PIX_CLIENTE_LIMITE = 15   // mínimo: o limite de cada loja nunca fica abaixo disso
+const TAXA_PIX_CLIENTE_LIMITE_MAX = 80
 const TAXA_PIX_CLIENTE_SOBRA = 5  // o Pix que quita nunca passa mais que isso do pendente
 const TAXA_PIX_CLIENTE_NOME = 'Taxa de serviço (Pix)'
 function _taxaPixCliente(db, tenantId) {
@@ -665,8 +666,32 @@ function _cobrancaPix(db, tenantId) {
   return _cobrancaPct(db, tenantId) > 0 || _taxaPixCliente(db, tenantId) > 0
 }
 // Quanto precisa acumular para começar a cobrar pelo Pix da plataforma
-function _pixTaxaMinimo(cfg) {
-  return cfg && cfg.base === 'servico' ? TAXA_PIX_CLIENTE_LIMITE : 0.01
+function _pixTaxaMinimo(cfg, db, tenantId) {
+  if (!(cfg && cfg.base === 'servico')) return 0.01
+  return db && tenantId ? _taxaPixClienteLimite(db, tenantId).limite : TAXA_PIX_CLIENTE_LIMITE
+}
+// Limite inteligente de cada loja: o valor típico de um pedido pago no Pix
+// nela (mediana dos últimos 30 dias, com frete). Assim, quando junta esse
+// valor, UM pedido normal daquela loja quita tudo — menos Pix desviados e
+// nenhum valor fora da realidade dela. Nunca abaixo de R$ 15 nem acima de R$ 80.
+// Com menos de 5 pedidos no Pix no período, usa R$ 15. Guarda por 1 hora.
+const _taxaPixLimiteCache = new Map()
+function _taxaPixClienteLimite(db, tenantId) {
+  const c = _taxaPixLimiteCache.get(tenantId)
+  if (c && Date.now() - c.ts < 3600e3) return c.v
+  let v = { limite: TAXA_PIX_CLIENTE_LIMITE, ticket: null, pedidos: 0 }
+  try {
+    const vals = db.prepare(`SELECT COALESCE(total,0) + COALESCE(taxa,0) AS v FROM orders WHERE tenant_id=?
+      AND pag IN ('pix','pix_mp','pix_manual') AND status IN ('producao','pronto','saiu','entregue','finalizado')
+      AND created_at >= datetime('now','-30 days') ORDER BY created_at DESC LIMIT 1000`).all(tenantId)
+      .map(r => Number(r.v) || 0).filter(x => x > 0).sort((a, b) => a - b)
+    if (vals.length >= 5) {
+      const m = vals.length % 2 ? vals[(vals.length - 1) / 2] : (vals[vals.length / 2 - 1] + vals[vals.length / 2]) / 2
+      v = { limite: _r2(Math.min(TAXA_PIX_CLIENTE_LIMITE_MAX, Math.max(TAXA_PIX_CLIENTE_LIMITE, m))), ticket: _r2(m), pedidos: vals.length }
+    }
+  } catch {}
+  _taxaPixLimiteCache.set(tenantId, { ts: Date.now(), v })
+  return v
 }
 // Valor da taxa de serviço que está nos itens de um pedido
 function _taxaPixClienteDoPedido(items) {
@@ -714,7 +739,7 @@ function _cobrancaPctManualCobrando(db, tenantId, MP_TOKEN_ENV) {
     if (!(cfg.ligado && cfg.modo === 'percentual')) return false
     if (!_resolveMpForTenant(db, '_global', MP_TOKEN_ENV).mp_token) return false
     _pixTaxaSincronizarPix(db, tenantId, cfg.desde)
-    return _pixTaxaSaldo(db, tenantId) >= _pixTaxaMinimo(cfg) - 0.001
+    return _pixTaxaSaldo(db, tenantId) >= _pixTaxaMinimo(cfg, db, tenantId) - 0.001
   } catch { return false }
 }
 // A loja usava Pix manual? Manual escolhido no botão (pix_ativo=false), ou
@@ -1241,7 +1266,7 @@ function _pixPlatPodeUsar(db, tenantId, cfg, valor) {
     _pixTaxaSincronizarPix(db, tenantId, cfg.desde)
     const falta = _pixTaxaSaldo(db, tenantId)
     // Taxa de serviço: só cobra quando o acumulado chega a R$ 15
-    if (falta < _pixTaxaMinimo(cfg) - 0.001) return false
+    if (falta < _pixTaxaMinimo(cfg, db, tenantId) - 0.001) return false
     if (cfg.base === 'servico') {
       // Só vai Pix com valor PARECIDO com o pendente — nunca mais que R$ 5
       // acima (ex.: R$ 15 pendentes → no máximo R$ 20; um Pix de R$ 50 nunca vai):
@@ -1249,7 +1274,7 @@ function _pixPlatPodeUsar(db, tenantId, cfg, valor) {
       //  - depois de 1 dia sem aparecer: aceita também a partir de 70% do
       //    pendente (quita quase tudo; o resto espera juntar de novo)
       //  - depois de 3 dias: a partir de 50% do pendente
-      const desde = _pixTaxaCobrandoDesde(db, tenantId, _pixTaxaMinimo(cfg))
+      const desde = _pixTaxaCobrandoDesde(db, tenantId, _pixTaxaMinimo(cfg, db, tenantId))
       const horas = desde ? (Date.now() - new Date(String(desde).replace(' ', 'T') + 'Z').getTime()) / 3600e3 : 0
       const minimo = horas < 24 ? falta : horas < 72 ? falta * 0.7 : falta * 0.5
       return v > 0 && v + 0.001 >= minimo && v <= falta + TAXA_PIX_CLIENTE_SOBRA + 0.001
@@ -8251,7 +8276,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
               historico = abertos.concat(historico)
             } catch {}
           }
-          return { valor: v, limite: TAXA_PIX_CLIENTE_LIMITE, acumula: conta, saldo: conta ? _pixTaxaSaldo(db, tid) : 0, historico }
+          return { valor: v, limite: _taxaPixClienteLimite(db, tid).limite, acumula: conta, saldo: conta ? _pixTaxaSaldo(db, tid) : 0, historico }
         })(),
       })
     } catch (e) { log('❌', '/api/carteira erro:', e.message); send(res, 500, { error: e.message }) }
@@ -8833,7 +8858,8 @@ module.exports = async function handleRoutes(req, res, ctx) {
       const cfg = _pixPlatConfig(db, tid)
       const contaDia = cfg.ligado && cfg.modo === 'percentual' && cfg.base === 'servico'
       if (contaDia) { _pixTaxaSincronizarPix(db, tid, cfg.desde); _pixTaxaCobrarDias(db, tid, cfg, log) }
-      send(res, 200, { ok: true, ativo: _taxaPixCliente(db, tid) > 0, valor: TAXA_PIX_CLIENTE, limite: TAXA_PIX_CLIENTE_LIMITE,
+      const _lim = _taxaPixClienteLimite(db, tid)
+      send(res, 200, { ok: true, ativo: _taxaPixCliente(db, tid) > 0, valor: TAXA_PIX_CLIENTE, limite: _lim.limite, ticket_medio: _lim.ticket, pedidos_30d: _lim.pedidos,
         mp_proprio: mpProprio, modo: contaDia ? (mpProprio ? 'proprio' : 'manual') : (_taxaPixCliente(db, tid) ? 'geral' : null),
         saldo: contaDia ? _pixTaxaSaldo(db, tid) : 0 })
     } catch (e) { send(res, 500, { error: e.message }) }
@@ -9036,7 +9062,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
           AND o.status IN ('producao','pronto','saiu','entregue','finalizado') AND o.items LIKE '%taxa_servico_pix%'`).get(t.id)
         const hj = db.prepare(`SELECT COUNT(*) AS q, COALESCE(SUM(${_SQL_TAXA_PIX_CLIENTE}),0) AS v FROM orders o WHERE o.tenant_id=?
           AND o.status IN ('producao','pronto','saiu','entregue','finalizado') AND o.items LIKE '%taxa_servico_pix%' AND o.created_at >= ?`).get(t.id, _pixTaxaJanela(hojeBR)[0])
-        const l = { id: t.id, nome: t.nome || t.slug || t.id, ativo: t.tx === 1, pedidos: ped?.q || 0, contabilizado: _r2(ped?.v), recebido: 0, a_receber: 0, credito: 0 }
+        const l = { id: t.id, nome: t.nome || t.slug || t.id, ativo: t.tx === 1, limite: _taxaPixClienteLimite(db, t.id).limite, pedidos: ped?.q || 0, contabilizado: _r2(ped?.v), recebido: 0, a_receber: 0, credito: 0 }
         if (conta) {
           // Conta do dia (Pix manual / Mercado Pago próprio): o que já fechou
           // + o que ainda não fechou (dias depois do último fechamento)
@@ -9062,7 +9088,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
         out.por_loja.push(l)
       }
       for (const k of ['contabilizado', 'recebido', 'a_receber', 'creditos', 'hoje_valor']) out[k] = _r2(out[k])
-      out.valor = TAXA_PIX_CLIENTE; out.limite = TAXA_PIX_CLIENTE_LIMITE
+      out.valor = TAXA_PIX_CLIENTE; out.limite = TAXA_PIX_CLIENTE_LIMITE; out.limite_max = TAXA_PIX_CLIENTE_LIMITE_MAX
       send(res, 200, { ok: true, ...out })
     } catch (e) { log('❌', '/api/admin/taxa-servico-resumo erro:', e.message); send(res, 500, { error: e.message }) }
     return true
