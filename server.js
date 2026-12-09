@@ -2578,32 +2578,42 @@ function registrarMovimentoFinalizacaoAuto(tid, order) {
 function finalizarPedidosSaiuAntigos() {
   try {
     if (!HAS_ORDERS_UPDATED_AT) return
+    // datetime() devolve NULL para data vazia ou em formato estranho: aí vale a
+    // data de criação (antes, updated_at = '' deixava o pedido preso para sempre).
     const rows = db.prepare(
       `SELECT * FROM orders
        WHERE status='saiu'
-       AND datetime(COALESCE(updated_at, created_at)) < datetime('now','-8 hours')`
+       AND COALESCE(datetime(updated_at), datetime(created_at)) < datetime('now','-8 hours')`
     ).all()
     if (!rows.length) return
 
-    const tx = db.transaction((orders) => {
-      for (const order of orders) {
-        registrarMovimentoFinalizacaoAuto(order.tenant_id, order)
-        db.prepare(
+    // Um pedido por vez: se um der erro, os outros finalizam normalmente
+    // (antes era tudo num bloco só, e um único pedido com problema travava todos).
+    const finalizados = []
+    for (const order of rows) {
+      try {
+        try { registrarMovimentoFinalizacaoAuto(order.tenant_id, order) }
+        catch (e) { log('⚠️', `[CLEANUP saiu] pedido ${order.id}: não lançou no caixa (${e.message})`) }
+        const r = db.prepare(
           "UPDATE orders SET status='finalizado', updated_at=datetime('now') WHERE id=? AND tenant_id=? AND status='saiu'"
         ).run(order.id, order.tenant_id)
-        registrarStatusPedido(order.tenant_id, order.id, 'saiu', 'finalizado', {
-          actor_type: 'system',
-          actor_name: 'Auto finalizacao',
-          origem: 'auto-finalizar-saiu',
-          note: 'Pedido auto-finalizado apos 8h em saiu pra entrega'
-        })
-      }
-    })
-    tx(rows)
+        if (!r.changes) continue
+        try {
+          registrarStatusPedido(order.tenant_id, order.id, 'saiu', 'finalizado', {
+            actor_type: 'system',
+            actor_name: 'Auto finalizacao',
+            origem: 'auto-finalizar-saiu',
+            note: 'Pedido auto-finalizado apos 8h em saiu pra entrega'
+          })
+        } catch (e) { log('⚠️', `[CLEANUP saiu] pedido ${order.id}: histórico não registrado (${e.message})`) }
+        finalizados.push(order)
+      } catch (e) { log('⚠️', `[CLEANUP saiu] pedido ${order.id} (${order.tenant_id}) não finalizou: ${e.message}`) }
+    }
+    if (!finalizados.length) return
 
-    log('🧹', `[CLEANUP] ${rows.length} pedido(s) em "saiu pra entrega" há >8h foram auto-finalizados`)
+    log('🧹', `[CLEANUP] ${finalizados.length} pedido(s) em "saiu pra entrega" há >8h foram auto-finalizados`)
     marcarDirty()
-    for (const order of rows) {
+    for (const order of finalizados) {
       sseBroadcast(`orders-rt:${order.tenant_id}`, 'orders:UPDATE', {
         id: order.id,
         tenant_id: order.tenant_id,
