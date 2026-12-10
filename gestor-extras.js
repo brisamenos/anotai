@@ -292,6 +292,7 @@ function histDetalhe(id) {
       ${taxaServ>0?`<div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:4px"><span>Taxa de serviço</span><span>${_money(taxaServ)}</span></div>`:''}
       <div style="display:flex;justify-content:space-between;font-weight:800;font-size:14px"><span>TOTAL</span><span style="color:var(--success)">${_money(parseFloat(o.total||0)+parseFloat(o.taxa||0))}</span></div>
     </div>
+    ${o.cupom_code ? `<div style="margin-top:10px;padding:8px 12px;border-radius:10px;background:rgba(34,197,94,.10);color:var(--success);font-size:12.5px;font-weight:700">Cupom ${esc(o.cupom_code)}${o.cupom_desc ? ' · ' + esc(o.cupom_desc) : ''}</div>` : ''}
     ${o.taxa_repasse ? `<div style="margin-top:12px;padding:10px 12px;border-radius:10px;background:rgba(37,99,235,.10);border:1px solid rgba(37,99,235,.25);font-size:12.5px;line-height:1.5">
       <b>Este Pix pagou a taxa de serviço</b><br>
       O valor de ${_money(o.taxa_repasse.valor)} foi para a plataforma e abateu da taxa de serviço.

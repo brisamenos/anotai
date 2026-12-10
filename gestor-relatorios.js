@@ -4368,7 +4368,8 @@ function _buildTicketHtml(order, cfg) {
   // Bloco de totais (sempre mostra subtotal + taxa + total)
   const totalBlock = H(
     ROW('Subtotal:', money(subtotal)),
-    desconto > 0 ? ROW('Desconto:', '−' + money(desconto)) : '',
+    desconto > 0 ? ROW(order.cupom_code ? 'Cupom ' + _printHtmlEscape(order.cupom_code) + ':' : 'Desconto:', '−' + money(desconto)) : '',
+    order.cupom_code && order.cupom_desc ? ROW(S('font-size:.92em', (desconto > 0 ? '' : 'Cupom ' + _printHtmlEscape(order.cupom_code) + ': ') + _printHtmlEscape(order.cupom_desc)), '') : '',
     taxa > 0     ? ROW('Taxa de entrega:', money(taxa))    : '',
     _txServPix > 0 ? ROW('Taxa de serviço:', money(_txServPix)) : '',
     ROW(S('font-weight:bold', 'Total:'), S('font-weight:bold', money(total)))
@@ -5040,7 +5041,8 @@ function _buildEscPos(order, cfg, cols = 32) {
   const total = ((_temCancEsc || isNaN(orderTotal)) ? (subtotal + taxa) : (orderTotal + taxa)) + _txServPixEsc;
   if (_escMostraVal) {
   push(cols2('Subtotal:', money(subtotal)) + '\n');
-  if (desconto > 0) push(cols2('Desconto:', '-' + money(desconto)) + '\n');
+  if (desconto > 0) push(cols2(order.cupom_code ? ('Cupom ' + String(order.cupom_code)).slice(0, 20) + ':' : 'Desconto:', '-' + money(desconto)) + '\n');
+  if (order.cupom_code && order.cupom_desc) push(String((desconto > 0 ? '' : 'Cupom ' + order.cupom_code + ': ') + order.cupom_desc).normalize('NFD').replace(/[\u0300-\u036f]/g, '').slice(0, 48) + '\n');
   if (taxa > 0)     push(cols2('Taxa de entrega:', money(taxa)) + '\n');
   if (_txServPixEsc > 0) push(cols2('Taxa de servico:', money(_txServPixEsc)) + '\n');
   bytes(0x1B, 0x45, 0x01);

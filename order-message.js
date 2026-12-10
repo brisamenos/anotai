@@ -146,7 +146,8 @@ function buildOrderTrackingMessage(options) {
   ]
 
   if (subtotal > 0) lines.push(`Subtotal dos itens: R$ ${moneyBR(subtotal)}`)
-  if (desconto > 0.009) lines.push(`Descontos/Cashback: -R$ ${moneyBR(desconto)}`)
+  if (desconto > 0.009) lines.push(order.cupom_code ? `Cupom ${order.cupom_code}${order.cupom_desc ? ' (' + order.cupom_desc + ')' : ''}: -R$ ${moneyBR(desconto)}` : `Descontos/Cashback: -R$ ${moneyBR(desconto)}`)
+  else if (order.cupom_code && order.cupom_desc) lines.push(`Cupom ${order.cupom_code}: ${order.cupom_desc}`)
   if (delivery.kind === 'delivery') lines.push(`Taxa de entrega: R$ ${moneyBR(taxa)}`)
   else if (taxa > 0.009) lines.push(`Taxa: R$ ${moneyBR(taxa)}`)
   if (taxaServ > 0.004) lines.push(`Taxa de serviço: R$ ${moneyBR(taxaServ)}`)

@@ -6170,6 +6170,12 @@ async function _doSubmitOrder(addr, troco) {
       }
     }
 
+    // Nada a cobrar (cupom cobriu tudo, retirada sem taxa): não gera Pix nem
+    // cartão online de R$ 0,00 — o pedido entra direto, sem pagamento pendente.
+    if ((grandTotal() + getTaxa()) <= 0.004 && (selectedPay === 'pix' || selectedPay === 'cartao_mp')) {
+      selectedPay = 'dinheiro';
+    }
+
     const { data: order, error } = await sb.from('orders').insert({
       tenant_id: _tenantId,
       client_request_id: _clientRequestId,
@@ -6202,6 +6208,15 @@ async function _doSubmitOrder(addr, troco) {
                  : 'entrega',
       troco: troco || null,
       customer_id: customerId,
+      // Cupom usado no pedido: o gestor vê no Kanban, na comanda e no WhatsApp
+      ...(_cupomParaGastar ? (() => {
+        const t = appliedCupom.type || appliedCupom.tipo || '', v = parseFloat(appliedCupom.value ?? appliedCupom.val ?? 0) || 0;
+        const desc = t === 'frete' ? 'Entrega grátis'
+          : t === 'produto' ? `${appliedCupom.produto_nome || 'Produto'} grátis`
+          : (t === 'percent' || t === '%') ? `${String(v).replace('.', ',')}% de desconto`
+          : `R$ ${fmt(v)} de desconto`;
+        return { cupom_code: String(_cupomParaGastar).slice(0, 40), cupom_desc: desc.slice(0, 120) };
+      })() : {}),
       // Ponto da entrega marcado no mapa (taxa por distância): o servidor
       // refaz a conta da taxa com ele e recusa endereço fora da área
       ...((deliveryType === 'delivery' && typeof _geoPonto !== 'undefined' && _geoPonto)

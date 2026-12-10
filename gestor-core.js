@@ -821,7 +821,9 @@ function mapOrder(o) {
     garcom_id: o.garcom_id || null,
     garcom_nome: o.garcom_nome || '',
     scheduled_for: o.scheduled_for || null,
-    canal: o.canal || null
+    canal: o.canal || null,
+    cupom_code: o.cupom_code || null,
+    cupom_desc: o.cupom_desc || null
   };
 }
 

@@ -1401,6 +1401,10 @@ const MIGRATIONS = [
     `ALTER TABLE cupons ADD COLUMN cliente_phone TEXT`,
     `ALTER TABLE cupons ADD COLUMN cliente_nome TEXT`
   ]},
+  { version:112, description:'pedido guarda o cupom usado (código e o que ele deu)', up:[
+    `ALTER TABLE orders ADD COLUMN cupom_code TEXT`,
+    `ALTER TABLE orders ADD COLUMN cupom_desc TEXT`
+  ]},
 ]
 
 function runMigrations() {
@@ -3100,7 +3104,7 @@ const TABLE_COLS = {
   cupons:       ['id','tenant_id','code','type','value','min_order','uses_left','ativo','expires_at','vitrine','produto_id','produto_nome','cliente_phone','cliente_nome'],
   mesas:        ['id','tenant_id','num','status','guests','opened_at','total','pag_forma','taxa_servico','clientes_json','pagamentos_json','nome','updated_at'],
   garcons:      ['id','tenant_id','nome','usuario','senha','ativo'],
-  orders:       ['id','tenant_id','client','phone','addr','items','total','taxa','pag','pag_momento','troco','time','status','mesa_num','session_ref','garcom_id','garcom_nome','customer_id','client_request_id','order_num','wa_track','scheduled_for','canal','entrega_lat','entrega_lng','created_at'],
+  orders:       ['id','tenant_id','client','phone','addr','items','total','taxa','pag','pag_momento','troco','time','status','mesa_num','session_ref','garcom_id','garcom_nome','customer_id','client_request_id','order_num','wa_track','scheduled_for','canal','entrega_lat','entrega_lng','cupom_code','cupom_desc','created_at'],
   movimentos:   ['id','tenant_id','description','tipo','val','pag','time','created_at'],
   estoque:      ['id','tenant_id','name','qty','unit','min_qty','cost','fornecedor_id','updated_at'],
   estoque_receitas: ['id','tenant_id','item_id','estoque_id','qty','unit','ativo','created_at','updated_at'],
@@ -10621,7 +10625,7 @@ const server = http.createServer(async (req,res) => {
     if(_ate){where+=' AND created_at<?';vals.push(_ate)}
     if(q){where+=' AND (client LIKE ? OR phone LIKE ? OR id=? OR order_num=?)';vals.push(`%${q}%`,`%${q}%`,parseInt(q)||0,parseInt(q)||0)}
     const total=db.prepare(`SELECT COUNT(*) as cnt FROM orders WHERE ${where}`).get(...vals)?.cnt||0
-    const rows=db.prepare(`SELECT id,order_num,client,phone,addr,items,total,taxa,pag,troco,status,mesa_num,garcom_nome,created_at FROM orders WHERE ${where} ORDER BY created_at DESC LIMIT ? OFFSET ?`).all(...vals,limit,(page-1)*limit)
+    const rows=db.prepare(`SELECT id,order_num,client,phone,addr,items,total,taxa,pag,troco,status,mesa_num,garcom_nome,cupom_code,cupom_desc,created_at FROM orders WHERE ${where} ORDER BY created_at DESC LIMIT ? OFFSET ?`).all(...vals,limit,(page-1)*limit)
     rows.forEach(r=>{try{r.items=JSON.parse(r.items)}catch{}})
     // Pedido cujo Pix foi usado para pagar a taxa de serviço: quanto abateu e quanto ficou faltando
     if(rows.some(r=>String(r.pag||'').toLowerCase().startsWith('pix'))&&handleRoutes.taxaServicoRepasses){

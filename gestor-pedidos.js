@@ -509,6 +509,10 @@ function renderKanban() {
         const _vozBadge = o.canal === 'voz_whatsapp'
           ? '<div class="oc-voz-badge">🎙️ Pedido por Voz</div>'
           : '';
+        // Selo do cupom usado (ex.: "Cupom CRISTINA · Açaí 300ml grátis")
+        const _cupomBadge = o.cupom_code
+          ? '<div style="display:inline-flex;align-items:center;gap:5px;margin:0 0 6px;padding:3px 9px;border-radius:99px;font-size:11px;font-weight:700;background:rgba(34,197,94,.12);color:var(--success)">Cupom ' + _escHtml(o.cupom_code) + (o.cupom_desc ? ' · ' + _escHtml(o.cupom_desc) : '') + '</div>'
+          : '';
 
         const _tipoClass = isMesa ? ' card-mesa' : isRetirada ? ' card-retirada' : ' card-delivery';
 
@@ -524,6 +528,7 @@ function renderKanban() {
           _agendadoBadge +
           _tabletBadge +
           _vozBadge +
+          _cupomBadge +
           '<div class="oc-top"><span class="oc-id">#' + o.num + '</span>' + _tipoBadge + '<span class="oc-time">⏱ ' + o.time + '</span>' + _acougueBtn + '</div>' +
           _waNotif +
           '<div class="oc-client">' + _escHtml(o.client) + (o.phone ? ' · ' + _escHtml(o.phone) : '') + '</div>' +
@@ -1009,7 +1014,11 @@ function openOrderDetail(id) {
   }
   if (desconto > 0.009) {
     descontoRow.style.display = '';
-    descontoRow.innerHTML = '<span style="color:var(--success)">Desconto / Cashback</span><span style="color:var(--success)">− ' + fmt(desconto) + '</span>';
+    descontoRow.innerHTML = '<span style="color:var(--success)">' + (o.cupom_code ? 'Cupom ' + _escHtml(o.cupom_code) + (o.cupom_desc ? ' <small style="opacity:.85">(' + _escHtml(o.cupom_desc) + ')</small>' : '') : 'Desconto / Cashback') + '</span><span style="color:var(--success)">− ' + fmt(desconto) + '</span>';
+  } else if (o.cupom_code) {
+    // Cupom que não mexe no valor dos itens (ex.: entrega grátis)
+    descontoRow.style.display = '';
+    descontoRow.innerHTML = '<span style="color:var(--success)">Cupom ' + _escHtml(o.cupom_code) + '</span><span style="color:var(--success)">' + _escHtml(o.cupom_desc || 'aplicado') + '</span>';
   } else {
     descontoRow.style.display = 'none';
   }
