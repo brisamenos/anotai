@@ -11048,6 +11048,31 @@ module.exports = async function handleRoutes(req, res, ctx) {
   }
 
   // ── Gestor cria job na fila ───────────────────────────
+  // Impressão por computador: a conta da mesa (job "caixa" da fila) vai
+  // endereçada a UM computador ("pc:<id>"). Sem isso, o EstimaFood Print de
+  // qualquer computador com impressora de mesmo nome pegava da fila.
+  // Mesma regra da tela: nome de impressora que só um computador tem → ele;
+  // senão quem imprime o pedido completo de mesa; senão o primeiro de mesa.
+  const _printPCDonoContaServidor = (tid, printerName) => {
+    try {
+      const row = db.prepare('SELECT print_config FROM store_config WHERE tenant_id=?').get(tid)
+      const cfg = row && row.print_config ? JSON.parse(row.print_config) : null
+      if (!cfg || cfg.printModoPC !== true) return null
+      const pcs = db.prepare(`SELECT pc_id, printer, recibo, tipos, recibo_desde FROM print_pcs WHERE tenant_id=? AND updated_at > datetime('now','-30 days')`).all(tid)
+      if (!pcs.length) return null
+      const aceitaMesa = r => { try { return (r.tipos ? JSON.parse(r.tipos) : {}).mesa !== false } catch (_) { return true } }
+      const porId = (a, b) => String(a.pc_id).localeCompare(String(b.pc_id))
+      const norm = v => String(v || '').trim().toLowerCase()
+      const nome = norm(printerName)
+      const comEsse = nome ? pcs.filter(p => p.printer && norm(p.printer) === nome) : []
+      if (comEsse.length === 1) return comEsse[0].pc_id
+      const rec = pcs.filter(p => p.recibo && aceitaMesa(p)).sort((a, b) => ((b.recibo_desde || 0) - (a.recibo_desde || 0)) || porId(a, b))
+      if (rec.length) return rec[0].pc_id
+      const mesa = pcs.filter(aceitaMesa).sort(porId)
+      return (mesa[0] || pcs.sort(porId)[0]).pc_id
+    } catch (_) { return null }
+  }
+
   if (req.method === 'POST' && upath === '/api/print-queue/job') {
     const tid  = req.headers['x-tenant-id']
     const body = await readBody(req)
@@ -11077,6 +11102,10 @@ module.exports = async function handleRoutes(req, res, ctx) {
       }
       // status 'done' = computador já imprimiu localmente, só registra a chave
       const jobStatus = body.status === 'done' ? 'done' : 'pending'
+      if (jobStatus === 'pending' && body.tipo === 'caixa' && !String(body.printer || '').startsWith('pc:')) {
+        const dono = _printPCDonoContaServidor(tid, body.printer)
+        if (dono) body.printer = 'pc:' + dono
+      }
       const info = db.prepare(
         `INSERT INTO print_jobs (tenant_id, html, format, printer, tipo, dedupe_key, status) VALUES (?, ?, ?, ?, ?, ?, ?)`
       ).run(tid, body.html, body.format || 'A4', body.printer || null, body.tipo || null, dedupeKey, jobStatus)
@@ -11133,7 +11162,13 @@ module.exports = async function handleRoutes(req, res, ctx) {
       // receber de uma vez comandas velhas que ficaram paradas na fila)
       try { db.exec(`UPDATE print_jobs SET status='expirado' WHERE status='pending' AND created_at < datetime('now','-10 minutes')`) } catch (_) {}
       let jobs
-      if (printersList.length && !tipoFilter && !printerFilter) {
+      const pcFilter = String(parsedUrl.searchParams.get('pc') || '').slice(0, 64)
+      if (pcFilter) {
+        // Gestor (impressão por computador) buscando a conta endereçada a ele
+        jobs = db.prepare(
+          `SELECT id, html, format, printer, tipo FROM print_jobs WHERE tenant_id=? AND status='pending' AND printer=? ORDER BY id ASC LIMIT 5`
+        ).all(tid, 'pc:' + pcFilter)
+      } else if (printersList.length && !tipoFilter && !printerFilter) {
         // Só jobs das impressoras deste computador, ou sem impressora definida
         const ph = printersList.map(() => '?').join(',')
         jobs = db.prepare(

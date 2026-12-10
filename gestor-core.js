@@ -1356,6 +1356,11 @@ async function _gestorImprimirJobCaixa(job) {
   if (!job?.id || !job?.html) return;
   const tipo = String(job.tipo || 'caixa').toLowerCase();
   if (tipo !== 'caixa') return;
+  // Impressão por computador: o servidor endereça a conta a UM computador
+  // ("pc:<id>"). Só o gestor desse computador (no EstimaFood Print) imprime;
+  // o EstimaFood Print não pega esse job da fila.
+  const _pcAlvo = String(job.printer || '').startsWith('pc:') ? String(job.printer).slice(3) : '';
+  if (_pcAlvo && (!window.ElectronPrint?.printHtml || _pcAlvo !== localStorage.getItem('printPcId'))) return;
   if (_printJobsEmProcesso.has(job.id)) return;
 
   _printJobsEmProcesso.add(job.id);
@@ -1364,18 +1369,20 @@ async function _gestorImprimirJobCaixa(job) {
     if (!tid) return;
 
     // Se o Print Agent está ativo, ele é o dono da fila e evita impressão duplicada no gestor.
-    try {
+    if (!_pcAlvo) try {
       const st = await fetch('/api/print-queue/status', { headers: { 'x-tenant-id': tid } }).then(r => r.json());
       if (st?.active) return;
     } catch (_) {}
 
     const fmt = job.format || localStorage.getItem('printFormat') || '80mm';
     const pw  = fmt === '58mm' ? 58 : 80;
-    let printer = job.printer || localStorage.getItem('printPrinter') || '';
+    let printer = _pcAlvo ? ((window._printPCGetConfig?.() || {}).printer || '') : (job.printer || localStorage.getItem('printPrinter') || '');
     let impresso = false;
 
     if (window.ElectronPrint?.printHtml) {
-      if (window._printModoPCAtivo?.() && typeof window._printPCImpressoraDaConta === 'function') {
+      if (_pcAlvo) {
+        // já sabemos que é deste computador: imprime na impressora dele
+      } else if (window._printModoPCAtivo?.() && typeof window._printPCImpressoraDaConta === 'function') {
         // Impressão por computador: a conta sai em UM computador só — o que
         // tem essa impressora (se o nome não se repete) ou o dono das mesas.
         const minha = await window._printPCImpressoraDaConta(job.printer || '');
@@ -1675,6 +1682,25 @@ function subscribeOrders() {
       _gestorImprimirJobCaixa(p.new).catch(e => console.warn('[PRINT JOB CAIXA]', e?.message || e));
     })
     .subscribe();
+  // Impressão por computador: busca também, a cada 5 s, a conta endereçada a
+  // este computador — caso o aviso em tempo real tenha se perdido (internet
+  // caiu, tela recarregando). Só roda no EstimaFood Print com o modo ligado.
+  if (!window._printPCContaTimer) {
+    window._printPCContaTimer = setInterval(async () => {
+      try {
+        if (!window.ElectronPrint?.printHtml || !window._printModoPCAtivo?.()) return;
+        const pcId = localStorage.getItem('printPcId');
+        const tid = (() => { try { return JSON.parse(sessionStorage.getItem('sys_session') || '{}').tenant_id || ''; } catch { return ''; } })();
+        if (!pcId || !tid) return;
+        const r = await fetch('/api/print-queue/pending?pc=' + encodeURIComponent(pcId), { headers: { 'x-tenant-id': tid } });
+        const jobs = await r.json().catch(() => []);
+        for (const job of (Array.isArray(jobs) ? jobs : [])) {
+          // Se o aviso em tempo real já está imprimindo este job, não repete
+          await _gestorImprimirJobCaixa({ ...job, tipo: job.tipo || 'caixa' });
+        }
+      } catch (_) {}
+    }, 5000);
+  }
 
   const chConfig = sb.channel('store-config-rt')
     .on('postgres_changes', {event:'UPDATE', schema:'public', table:'store_config'}, p => {
