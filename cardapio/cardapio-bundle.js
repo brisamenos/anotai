@@ -1579,6 +1579,15 @@ function getDescontoPromoAutomatica() {
   return promoAutomatica.tipo === 'valor' ? Math.min(val, baseElegivel) : baseElegivel * val / 100;
 }
 
+// Cupom de produto grátis: vale 1 unidade (a mais barata, se tiver mais de
+// uma linha) do produto escolhido pelo gestor, se estiver no carrinho
+function _cupomProdutoValor() {
+  if (!appliedCupom || (appliedCupom.type || appliedCupom.tipo) !== 'produto') return 0;
+  const pid = Number(appliedCupom.produto_id);
+  if (!pid) return 0;
+  const precos = cart.filter(i => Number(i.id) === pid && (parseFloat(i.qty) || 0) > 0).map(i => parseFloat(i.price) || 0);
+  return precos.length ? Math.min(...precos) : 0;
+}
 function getDiscount() {
   const descPromo = getDescontoPromoAutomatica();
   if (!appliedCupom) return descPromo;
@@ -1592,6 +1601,7 @@ function getDiscount() {
   const val  = parseFloat(appliedCupom.value ?? appliedCupom.val ?? 0);
   // Não empilha promoção automática com cupom — usa o que for melhor pro
   // cliente, pra loja nunca dar os dois descontos juntos sem querer.
+  if (tipo === 'produto') return Math.max(_cupomProdutoValor(), descPromo);
   if (tipo === 'percent' || tipo === '%') return Math.max(sub * val / 100, descPromo);
   // Cupom de frete: zera a taxa (via lógica em getTaxa). Aqui retorna 0 pra evitar dupla contagem.
   if (tipo === 'frete') return descPromo;
@@ -2268,7 +2278,10 @@ function renderTotals() {
   // loja (sem código) — mostra o rótulo certo conforme qual das duas é
   // realmente a fonte do valor aplicado agora.
   const descPromoAuto = getDescontoPromoAutomatica();
-  const discLabel = (appliedCupom && disc > descPromoAuto) ? `Desconto (${appliedCupom.code})` : '🎉 Desconto promocional';
+  const _ehProduto = appliedCupom && (appliedCupom.type || appliedCupom.tipo) === 'produto';
+  const _prodNome = String(appliedCupom?.produto_nome || 'Produto').replace(/[<>&"]/g, '');
+  const discLabel = (appliedCupom && disc > descPromoAuto) ? (_ehProduto ? `${_prodNome} grátis (${appliedCupom.code})` : `Desconto (${appliedCupom.code})`) : '🎉 Desconto promocional';
+  const _faltaProduto = _ehProduto && _cupomProdutoValor() <= 0;
   document.getElementById('totals-wrap').innerHTML = `
     ${minimoFalta > 0 ? `<div style="padding:8px 12px;margin-bottom:8px;background:rgba(245,158,11,.10);border:1px solid rgba(245,158,11,.3);border-radius:8px;font-size:12px;color:#92400e;display:flex;align-items:center;gap:7px">
       <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.4"/><path d="M8 5v3M8 10v1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
@@ -2276,6 +2289,7 @@ function renderTotals() {
     </div>` : ''}
     <div class="total-row"><span>Subtotal</span><span>R$ ${fmt(sub)}</span></div>
     ${deliveryType === 'delivery' ? `<div class="total-row ${isCupomFrete?'total-disc':''}"><span>${taxaLabel}</span><span>${taxaTxt}</span></div>` : ''}
+    ${_faltaProduto ? `<div style="padding:8px 12px;margin-bottom:8px;background:rgba(124,58,237,.08);border:1px solid rgba(124,58,237,.28);border-radius:8px;font-size:12px;color:#5b21b6">Seu cupom ${String(appliedCupom.code).replace(/[<>&"]/g, '')} dá <b>${_prodNome}</b> grátis. Adicione ao carrinho para ganhar.</div>` : ''}
     ${disc > 0 ? `<div class="total-row total-disc"><span>${discLabel}</span><span>− R$ ${fmt(disc)}</span></div>` : ''}
     ${stDesc > 0 ? `<div class="total-row total-disc"><span>Cartão fidelidade</span><span>− R$ ${fmt(stDesc)}</span></div>` : ''}
     ${getFidDesconto() > 0 ? `<div class="total-row total-disc"><span>Pontos de fidelidade</span><span>− R$ ${fmt(getFidDesconto())}</span></div>` : ''}
@@ -2368,7 +2382,7 @@ async function applyCupom() {
     const r = await fetch('/api/cupom/validar', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-tenant-id': window._tenantId || '' },
-      body: JSON.stringify({ code, subtotal: cartSubtotal(), consume: false })
+      body: JSON.stringify({ code, subtotal: cartSubtotal(), consume: false, phone: (document.getElementById('f-phone')?.value || '') })
     });
     const d = await r.json();
     if (!d.ok) {
@@ -2381,8 +2395,15 @@ async function applyCupom() {
         type: d.type,
         value: d.value,
         min_order: d.min_order,
+        produto_id: d.produto_id || null,
+        produto_nome: d.produto_nome || null,
+        exclusivo: !!d.exclusivo,
       };
-      msg.innerHTML = `<div class="cupom-ok">Cupom "${d.code}" aplicado</div>`;
+      const _pn = String(d.produto_nome || '').replace(/[<>&"]/g, '');
+      const _quem = d.exclusivo && d.cliente_nome ? ` (exclusivo para ${String(d.cliente_nome).replace(/[<>&"]/g, '')})` : '';
+      msg.innerHTML = d.type === 'produto'
+        ? `<div class="cupom-ok">Cupom "${d.code}" aplicado: ${_pn} grátis${_quem}</div>`
+        : `<div class="cupom-ok">Cupom "${d.code}" aplicado${_quem}</div>`;
     }
   } catch (e) {
     // Fallback offline: valida só com os dados do client (cupons já carregados)
@@ -2408,8 +2429,9 @@ async function applyCupom() {
   if (appliedCupom && (appliedCupom.code || '') !== _cupomAntes) {
     const economia = Math.max(0, _totalAntes - displayTotal());
     const ehFrete = appliedCupom.type === 'frete' || appliedCupom.tipo === 'frete';
+    const ehProd = (appliedCupom.type || appliedCupom.tipo) === 'produto';
     _celebrarDesconto(document.querySelector('.cupom-btn'), 'Cupom aplicado', economia,
-      ehFrete ? 'Frete grátis na entrega' : 'O desconto entra no total');
+      ehFrete ? 'Frete grátis na entrega' : ehProd ? `${appliedCupom.produto_nome || 'Produto'} grátis` : 'O desconto entra no total');
   }
 }
 
@@ -3607,18 +3629,19 @@ function itemCardVideoFallback(videoEl, imgUrl, name) {
 // Tocar na faixa guarda o cupom: ele entra sozinho quando o cliente abre o
 // carrinho (o desconto é validado no servidor, como sempre).
 function _cupomVitrineLista() {
-  return (allCupons || []).filter(c => c && c.code && c.vitrine !== false && Number(c.vitrine ?? 1) !== 0);
+  return (allCupons || []).filter(c => c && c.code && c.vitrine !== false && Number(c.vitrine ?? 1) !== 0 && !String(c.cliente_phone || '').trim());
 }
 function _cupomOffTexto(c) {
   const t = c.type || c.tipo || '';
   const v = parseFloat(c.value ?? c.val ?? 0) || 0;
   if (t === 'percent' || t === '%') return `${String(v).replace('.', ',')}% OFF`;
   if (t === 'frete') return 'FRETE GRÁTIS';
+  if (t === 'produto') return `${String(c.produto_nome || 'PRODUTO').toUpperCase()} GRÁTIS`;
   return v > 0 ? `R$ ${fmt(v)} OFF` : '';
 }
 // O melhor cupom de desconto para o selo dos produtos (porcentagem primeiro)
 function _cupomVitrineSelo() {
-  const l = _cupomVitrineLista().filter(c => _cupomOffTexto(c) && (c.type || c.tipo) !== 'frete');
+  const l = _cupomVitrineLista().filter(c => _cupomOffTexto(c) && (c.type || c.tipo) !== 'frete' && (c.type || c.tipo) !== 'produto');
   if (!l.length) return null;
   const pct = l.filter(c => (c.type || c.tipo) === 'percent' || (c.type || c.tipo) === '%');
   const base = pct.length ? pct : l;
@@ -6133,7 +6156,7 @@ async function _doSubmitOrder(addr, troco) {
         const r = await fetch('/api/cupom/validar', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-tenant-id': _tenantId },
-          body: JSON.stringify({ code: _cupomParaGastar, subtotal: cartSubtotal(), consume: false })
+          body: JSON.stringify({ code: _cupomParaGastar, subtotal: cartSubtotal(), consume: false, checkout: true, phone })
         });
         const d = await r.json();
         if (!d.ok) {
@@ -6192,7 +6215,7 @@ async function _doSubmitOrder(addr, troco) {
       fetch('/api/cupom/validar', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-tenant-id': _tenantId },
-        body: JSON.stringify({ code: _cupomParaGastar, subtotal: cartSubtotal(), consume: true })
+        body: JSON.stringify({ code: _cupomParaGastar, subtotal: cartSubtotal(), consume: true, phone })
       }).catch(e => console.warn('[cupom] não registrou o uso:', e.message));
     }
 

@@ -5777,8 +5777,27 @@ Use no seu próximo pedido.</textarea>
     <h2><svg width="16" height="16" viewBox="0 0 16 16" fill="none" style="display:inline-block;vertical-align:middle;flex-shrink:0" xmlns="http://www.w3.org/2000/svg"><path d="M2 6a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1a2 2 0 0 0 0 4v1a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-1a2 2 0 0 0 0-4V6z" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M10 4v2M10 10v2" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg> Criar Cupom</h2>
     <div class="form-row"><label class="form-label">Código do cupom</label><input class="form-input" id="cupom-code" placeholder="Ex: PROMO10" style="text-transform:uppercase"></div>
     <div class="form-row-2">
-      <div class="form-row"><label class="form-label">Tipo de desconto</label><div class="sw" style="width:100%"><select id="cupom-tipo" class="form-input" style="width:100%"><option>Percentual (%)</option><option>Valor fixo (R$)</option></select></div></div>
-      <div class="form-row"><label class="form-label">Valor</label><input class="form-input" id="cupom-val" type="number" placeholder="10"></div>
+      <div class="form-row"><label class="form-label" for="cupom-tipo">O que o cupom dá</label><div class="sw" style="width:100%"><select id="cupom-tipo" class="form-input" style="width:100%" onchange="_cupomTipoMudou()">
+        <option value="percent">Desconto em % (porcentagem)</option>
+        <option value="fixed">Desconto em R$ (valor fixo)</option>
+        <option value="frete">Entrega grátis</option>
+        <option value="produto">Produto grátis</option>
+      </select></div></div>
+      <div class="form-row" id="cupom-val-row"><label class="form-label" for="cupom-val">Valor</label><input class="form-input" id="cupom-val" type="number" placeholder="10"></div>
+    </div>
+    <div class="form-row" id="cupom-produto-row" style="display:none">
+      <label class="form-label" for="cupom-produto">Produto que sai de graça</label>
+      <div class="sw" style="width:100%"><select id="cupom-produto" class="form-input" style="width:100%"><option value="">Carregando produtos…</option></select></div>
+      <div style="font-size:12px;color:var(--muted);margin-top:4px">O cliente coloca o produto no carrinho e o valor de 1 unidade sai do total.</div>
+    </div>
+    <div class="form-row" id="cupom-frete-dica" style="display:none;font-size:12px;color:var(--muted);margin-top:-4px">A taxa de entrega fica zerada quando o cliente usa o cupom.</div>
+    <label style="display:flex;gap:10px;align-items:flex-start;margin:2px 0 10px;cursor:pointer;font-size:13px;line-height:1.4">
+      <input type="checkbox" id="cupom-so-cliente" style="width:16px;height:16px;margin-top:2px;flex:none" onchange="_cupomTipoMudou()">
+      <span><b>Só para um cliente (voucher)</b><br><span style="color:var(--muted)">Só funciona no telefone que você informar. Bom para prêmio de sorteio, desculpa por atraso ou cliente especial.</span></span>
+    </label>
+    <div class="form-row-2" id="cupom-cliente-row" style="display:none">
+      <div class="form-row"><label class="form-label" for="cupom-cli-nome">Nome do cliente</label><input class="form-input" id="cupom-cli-nome" placeholder="Ex: Cristina"></div>
+      <div class="form-row"><label class="form-label" for="cupom-cli-tel">WhatsApp do cliente</label><input class="form-input" id="cupom-cli-tel" type="tel" inputmode="tel" placeholder="(88) 99999-9999"></div>
     </div>
     <div class="form-row-2">
       <div class="form-row"><label class="form-label">Pedido mínimo (R$)</label><input class="form-input" id="cupom-minimo" type="number" step="0.01" placeholder="0,00"></div>

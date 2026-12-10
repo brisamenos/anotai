@@ -907,7 +907,7 @@ async function loadAllData(silent = false) {
     }));
     if (cuponsRes.data?.length)   cupons        = cuponsRes.data.map(c => ({
       id:c.id, code:c.code, tipo:c.type||'percent', val:parseFloat(c.value)||0,
-      minimo:parseFloat(c.min_order)||0, usos:(c.uses_left === null || c.uses_left === undefined) ? -1 : parseInt(c.uses_left), ativo:!!c.ativo, vitrine: Number(c.vitrine ?? 1) !== 0
+      minimo:parseFloat(c.min_order)||0, usos:(c.uses_left === null || c.uses_left === undefined) ? -1 : parseInt(c.uses_left), ativo:!!c.ativo, vitrine: Number(c.vitrine ?? 1) !== 0, produtoNome: c.produto_nome || '', cliNome: c.cliente_nome || '', cliTel: c.cliente_phone || ''
     }));
     if (mesasRes.data?.length)    tables        = mesasRes.data.map(t => ({
       id: t.id, num: t.num, status: t.status, guests: t.guests||0,
@@ -1802,7 +1802,7 @@ const _GS_PAGINAS = {
     const r = await sb.from('cupons').select('*').order('id');
     if (Array.isArray(r?.data)) cupons = r.data.map(c => ({
       id: c.id, code: c.code, tipo: c.type || 'percent', val: parseFloat(c.value) || 0,
-      minimo: parseFloat(c.min_order) || 0, usos: (c.uses_left === null || c.uses_left === undefined) ? -1 : parseInt(c.uses_left), ativo: !!c.ativo, vitrine: Number(c.vitrine ?? 1) !== 0
+      minimo: parseFloat(c.min_order) || 0, usos: (c.uses_left === null || c.uses_left === undefined) ? -1 : parseInt(c.uses_left), ativo: !!c.ativo, vitrine: Number(c.vitrine ?? 1) !== 0, produtoNome: c.produto_nome || '', cliNome: c.cliente_nome || '', cliTel: c.cliente_phone || ''
     }));
     renderCupons(); loadCashbackConfig(); loadStampConfig(); loadPromoAutoConfig();
   },

@@ -1030,6 +1030,8 @@ async function mesaCancelOrder(id) {
 // ─────────────────────────────────────────
 // CUPONS
 // ─────────────────────────────────────────
+function _escCup(t) { return String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function _fmtTelCup(t) { const d = String(t || '').replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, ''); return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : d; }
 function renderCupons() {
   const el = document.getElementById('cupom-list');
   if (!el) return;
@@ -1043,7 +1045,7 @@ function renderCupons() {
       <div class="coupon-icon" style="background:${c.ativo ? 'rgba(34,197,94,.12)' : 'rgba(100,116,139,.1)'}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" style="display:inline-block;vertical-align:middle;flex-shrink:0" xmlns="http://www.w3.org/2000/svg"><path d="M2 6a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1a2 2 0 0 0 0 4v1a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-1a2 2 0 0 0 0-4V6z" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M10 4v2M10 10v2" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
       <div style="flex:1">
         <div class="coupon-code">${c.code}</div>
-        <div class="coupon-desc">${(c.tipo === '%' || c.tipo === 'percent') ? c.val + '% de desconto' : 'R$ ' + Number(c.val).toFixed(2).replace('.', ',') + ' de desconto'}</div>
+        <div class="coupon-desc">${(c.tipo === '%' || c.tipo === 'percent') ? c.val + '% de desconto' : c.tipo === 'frete' ? 'Entrega grátis' : c.tipo === 'produto' ? _escCup(c.produtoNome || 'Produto') + ' grátis' : 'R$ ' + Number(c.val).toFixed(2).replace('.', ',') + ' de desconto'}${c.cliTel ? ` <span class="pf-chip" style="margin-left:6px">só para ${_escCup(c.cliNome || 'cliente')} · ${_escCup(_fmtTelCup(c.cliTel))}</span>` : ''}</div>
         <div class="coupon-use">${c.usos === -1 ? 'Usos ilimitados' : c.usos <= 0 ? 'Esgotado' : 'Restam ' + c.usos + (c.usos === 1 ? ' uso' : ' usos')}, ${c.minimo > 0 ? 'pedido mínimo de R$ ' + Number(c.minimo).toFixed(2).replace('.', ',') : 'sem pedido mínimo'}</div>
       </div>
       <span class="pf-chip ${c.ativo ? 'ok' : ''}"><span class="pf-dot"></span>${c.ativo ? 'Ativo' : 'Pausado'}</span>
@@ -1082,10 +1084,44 @@ async function deleteCupom(idx) {
   renderCupons();
   showToast(_ICON_TRS, 'Cupom removido');
 }
+// Modal "Criar cupom": mostra só os campos do tipo escolhido
+async function _cupomTipoMudou() {
+  const tipo = document.getElementById('cupom-tipo')?.value || 'percent';
+  const $ = id => document.getElementById(id);
+  if ($('cupom-val-row')) $('cupom-val-row').style.visibility = (tipo === 'percent' || tipo === 'fixed') ? '' : 'hidden';
+  if ($('cupom-produto-row')) $('cupom-produto-row').style.display = tipo === 'produto' ? '' : 'none';
+  if ($('cupom-frete-dica')) $('cupom-frete-dica').style.display = tipo === 'frete' ? '' : 'none';
+  const soCli = !!$('cupom-so-cliente')?.checked;
+  if ($('cupom-cliente-row')) $('cupom-cliente-row').style.display = soCli ? '' : 'none';
+  const vit = $('cupom-vitrine');
+  if (vit) { if (soCli) vit.checked = false; vit.disabled = soCli; }
+  if (soCli && $('cupom-usos') && !$('cupom-usos').value) $('cupom-usos').value = '1';
+  // Lista de produtos (carrega uma vez)
+  const sel = $('cupom-produto');
+  if (tipo === 'produto' && sel && !sel.dataset.ok) {
+    let lista = (typeof items !== 'undefined' && Array.isArray(items) && items.length) ? items : null;
+    if (!lista) { try { const r = await sb.from('menu_items').select('id,name,price,status').order('name'); lista = r?.data || []; } catch (e) { lista = []; } }
+    const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const ord = lista.filter(i => i && i.id && i.name).slice().sort((a, b) => String(a.name).localeCompare(String(b.name), 'pt-BR'));
+    sel.innerHTML = '<option value="">Escolha o produto</option>' + ord.map(i => `<option value="${i.id}" data-nome="${esc(i.name)}">${esc(i.name)}${parseFloat(i.price) > 0 ? ' · R$ ' + Number(i.price).toFixed(2).replace('.', ',') : ''}</option>`).join('');
+    sel.dataset.ok = '1';
+  }
+}
 async function addCupom() {
   const code = (document.getElementById('cupom-code').value || '').toUpperCase().trim();
   const val = parseFloat(document.getElementById('cupom-val').value) || 0;
-  const tipo = document.getElementById('cupom-tipo').value.includes('%') ? '%' : 'frete';
+  const tipoSel = document.getElementById('cupom-tipo').value || 'percent';
+  const tipo = tipoSel === 'percent' ? '%' : tipoSel;
+  const prodSel = document.getElementById('cupom-produto');
+  const produtoId = tipoSel === 'produto' ? (parseInt(prodSel?.value) || 0) : 0;
+  const produtoNome = produtoId ? (prodSel.selectedOptions[0]?.dataset.nome || '') : '';
+  const soCli = !!document.getElementById('cupom-so-cliente')?.checked;
+  const cliNome = soCli ? (document.getElementById('cupom-cli-nome')?.value || '').trim() : '';
+  const cliTel = soCli ? (document.getElementById('cupom-cli-tel')?.value || '').replace(/\D/g, '') : '';
+  if (tipoSel === 'produto' && !produtoId) { sbToast('err', 'Escolha o produto que sai de graça'); return; }
+  if ((tipoSel === 'percent' || tipoSel === 'fixed') && val <= 0) { sbToast('err', 'Informe o valor do desconto'); return; }
+  if (tipoSel === 'percent' && val > 100) { sbToast('err', 'A porcentagem vai até 100%'); return; }
+  if (soCli && cliTel.length < 10) { sbToast('err', 'Informe o WhatsApp do cliente com DDD'); return; }
   const minimo = parseFloat(document.getElementById('cupom-minimo')?.value) || 0;
   const usosInput = document.getElementById('cupom-usos')?.value;
   const usesLeft = (usosInput === '' || usosInput === undefined || usosInput === null) ? -1 : (parseInt(usosInput) || 0);
@@ -1093,16 +1129,23 @@ async function addCupom() {
   if (!code) { sbToast('err', 'Informe o código'); return; }
   sbLoading(true);
   if (!_sessao?.tenant_id) { sbLoading(false); sbToast('err', 'Sessão sem tenant'); return; }
+  const typeDb = tipo === '%' ? 'percent' : tipo;
+  const valDb = (typeDb === 'frete' || typeDb === 'produto') ? 0 : val;
   const { data, error } = await sb.from('cupons').insert({
-    tenant_id: _sessao.tenant_id, code, type: tipo === '%' ? 'percent' : 'fixed', value: val, min_order: minimo, uses_left: usesLeft, ativo: true, vitrine: vitrine ? 1 : 0
+    tenant_id: _sessao.tenant_id, code, type: typeDb, value: valDb, min_order: minimo, uses_left: usesLeft, ativo: true, vitrine: (vitrine && !soCli) ? 1 : 0,
+    produto_id: produtoId || null, produto_nome: produtoNome || null, cliente_phone: cliTel || null, cliente_nome: cliNome || null
   }).select().single();
   sbLoading(false);
   if (error) { sbToast('err', error.code === '23505' ? 'Código já existe' : 'Erro ao criar cupom'); return; }
-  cupons.push({ id: data.id, code, tipo: tipo === '%' ? 'percent' : 'fixed', val, minimo, usos: usesLeft, ativo: true, vitrine });
+  cupons.push({ id: data.id, code, tipo: typeDb, val: valDb, minimo, usos: usesLeft, ativo: true, vitrine: vitrine && !soCli, produtoNome, cliNome, cliTel });
   closeModal('modal-add-cupom');
   document.getElementById('cupom-code').value = '';
   if (document.getElementById('cupom-minimo')) document.getElementById('cupom-minimo').value = '';
   if (document.getElementById('cupom-usos')) document.getElementById('cupom-usos').value = '';
+  ['cupom-cli-nome', 'cupom-cli-tel', 'cupom-val'].forEach(id => { const e = document.getElementById(id); if (e) e.value = ''; });
+  if (document.getElementById('cupom-so-cliente')) document.getElementById('cupom-so-cliente').checked = false;
+  if (document.getElementById('cupom-vitrine')) document.getElementById('cupom-vitrine').checked = true;
+  _cupomTipoMudou();
   renderCupons();
   sbToast('ok', 'Cupom criado!');
 }

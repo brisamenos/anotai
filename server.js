@@ -1395,6 +1395,12 @@ const MIGRATIONS = [
   { version:110, description:'taxa de serviço: mínimo para repassar escolhido pelo admin (vazio = automático)', up:[
     `ALTER TABLE tenants ADD COLUMN taxa_pix_minimo REAL`
   ]},
+  { version:111, description:'cupons: produto grátis e cupom só para um cliente (voucher)', up:[
+    `ALTER TABLE cupons ADD COLUMN produto_id INTEGER`,
+    `ALTER TABLE cupons ADD COLUMN produto_nome TEXT`,
+    `ALTER TABLE cupons ADD COLUMN cliente_phone TEXT`,
+    `ALTER TABLE cupons ADD COLUMN cliente_nome TEXT`
+  ]},
 ]
 
 function runMigrations() {
@@ -3091,7 +3097,7 @@ const TABLE_COLS = {
   store_config: ['id','tenant_id','store_open','caixa_open','delivery_fee_config','fid_config','evo_automacoes','evo_aniv_last','wa_server_url','sidebar_state','evo_instance','store_name','store_descricao','store_logo_url','store_banner_url','store_banners','store_cor','store_cor_texto','store_tema','cats_carrossel','store_tempo_entrega','store_tempo_retirada','store_avaliacao','store_whatsapp','gestor_tema','ia_config','horarios_config','order_num_offset','order_auto_reset_daily','order_auto_reset_last_date','cashback_config','pedido_minimo','pedido_minimo_retirada','store_address','store_lat','store_lng','tipos_entrega','print_config','taxa_servico_pct','stamp_config','pickup_addresses','telegram_backup_config','promo_banner_ativo','promo_banner_titulo','promo_banner_destaque','promo_banner_subtitulo','promo_banner_cta_texto','promo_banner_image_url','promo_banner_selo','promo_banner_categoria','promo_banners','mostrar_indicacao_preparo','permitir_agendamento','tablet_splash_bg_url','promo_automatica','agendamento_config','ofertas_programadas'],
   categories:   ['id','tenant_id','name','label','type','promo','emoji','image_url','sort_order','ativo','garcom_oculto','cardapio_oculto'],
   menu_items:   ['id','tenant_id','name','description','price','price_old','price_mesa','category_id','cat','cat_key','emoji','image_url','video_url','promo','status','item_type','allow_half','max_flavors','days','ingredients','custom_groups','destaque','sort_order','hide_price','garcom_oculto','cardapio_oculto','fiscal_ncm','fiscal_cfop','fiscal_icms_origem','fiscal_icms_situacao','fiscal_cest','fiscal_unidade','fiscal_codigo_produto','fiscal_pis_situacao','fiscal_cofins_situacao','created_at','oferta_id','oferta_ate','oferta_preco','oferta_preco_original','oferta_price_old_original'],
-  cupons:       ['id','tenant_id','code','type','value','min_order','uses_left','ativo','expires_at','vitrine'],
+  cupons:       ['id','tenant_id','code','type','value','min_order','uses_left','ativo','expires_at','vitrine','produto_id','produto_nome','cliente_phone','cliente_nome'],
   mesas:        ['id','tenant_id','num','status','guests','opened_at','total','pag_forma','taxa_servico','clientes_json','pagamentos_json','nome','updated_at'],
   garcons:      ['id','tenant_id','nome','usuario','senha','ativo'],
   orders:       ['id','tenant_id','client','phone','addr','items','total','taxa','pag','pag_momento','troco','time','status','mesa_num','session_ref','garcom_id','garcom_nome','customer_id','client_request_id','order_num','wa_track','scheduled_for','canal','entrega_lat','entrega_lng','created_at'],
@@ -10971,9 +10977,26 @@ const server = http.createServer(async (req,res) => {
     const subtotal = parseFloat(body.subtotal || 0)
     if (!tid || !code) { send(res, 400, { ok:false, error:'tenant_id e code obrigatórios' }); return }
     try {
-      const cup = db.prepare(`SELECT id, code, type, value, min_order, uses_left, ativo, expires_at FROM cupons
+      const cup = db.prepare(`SELECT * FROM cupons
         WHERE tenant_id=? AND UPPER(code)=? AND ativo=1`).get(tid, code)
       if (!cup) { send(res, 200, { ok:false, error:'Cupom inválido' }); return }
+      // Cupom só de um cliente (voucher): confere o telefone. Sem telefone
+      // ainda (cliente só aplicou no carrinho), deixa aplicar e confere de
+      // novo no fechamento do pedido, quando o telefone já foi digitado.
+      const _soDig = v => { const d = String(v || '').replace(/\D/g, ''); return d.startsWith('55') && d.length > 11 ? d.slice(2) : d }
+      const _telCupom = _soDig(cup.cliente_phone)
+      const _telCli = _soDig(body.phone)
+      if (_telCupom) {
+        const bate = _telCli && (_telCli === _telCupom || _telCli.slice(-8) === _telCupom.slice(-8))
+        if (_telCli && !bate) { send(res, 200, { ok:false, error:'Este cupom é exclusivo de outro cliente' }); return }
+        if (!_telCli && (consume || body.checkout)) { send(res, 200, { ok:false, error:'Informe seu telefone para usar este cupom' }); return }
+      }
+      // Produto grátis: confere se o produto ainda existe
+      if (cup.type === 'produto' && cup.produto_id) {
+        const it = db.prepare('SELECT id, name FROM menu_items WHERE id=? AND tenant_id=?').get(cup.produto_id, tid)
+        if (!it) { send(res, 200, { ok:false, error:'O produto deste cupom não está mais no cardápio' }); return }
+        if (!cup.produto_nome) cup.produto_nome = it.name
+      }
       // Expiração
       if (cup.expires_at && String(cup.expires_at).trim()) {
         const exp = new Date(String(cup.expires_at).replace(' ', 'T') + (String(cup.expires_at).includes('Z') ? '' : 'Z'))
@@ -11006,7 +11029,11 @@ const server = http.createServer(async (req,res) => {
         type: cup.type,
         value: parseFloat(cup.value || 0),
         min_order: parseFloat(cup.min_order || 0),
-        uses_left: usesLeft === -1 ? -1 : (consume ? usesLeft - 1 : usesLeft)
+        uses_left: usesLeft === -1 ? -1 : (consume ? usesLeft - 1 : usesLeft),
+        produto_id: cup.produto_id || null,
+        produto_nome: cup.produto_nome || null,
+        exclusivo: !!_telCupom,
+        cliente_nome: _telCupom ? (cup.cliente_nome || null) : null
       })
       return
     } catch(e) {

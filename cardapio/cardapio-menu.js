@@ -846,18 +846,19 @@ function itemCardVideoFallback(videoEl, imgUrl, name) {
 // Tocar na faixa guarda o cupom: ele entra sozinho quando o cliente abre o
 // carrinho (o desconto é validado no servidor, como sempre).
 function _cupomVitrineLista() {
-  return (allCupons || []).filter(c => c && c.code && c.vitrine !== false && Number(c.vitrine ?? 1) !== 0);
+  return (allCupons || []).filter(c => c && c.code && c.vitrine !== false && Number(c.vitrine ?? 1) !== 0 && !String(c.cliente_phone || '').trim());
 }
 function _cupomOffTexto(c) {
   const t = c.type || c.tipo || '';
   const v = parseFloat(c.value ?? c.val ?? 0) || 0;
   if (t === 'percent' || t === '%') return `${String(v).replace('.', ',')}% OFF`;
   if (t === 'frete') return 'FRETE GRÁTIS';
+  if (t === 'produto') return `${String(c.produto_nome || 'PRODUTO').toUpperCase()} GRÁTIS`;
   return v > 0 ? `R$ ${fmt(v)} OFF` : '';
 }
 // O melhor cupom de desconto para o selo dos produtos (porcentagem primeiro)
 function _cupomVitrineSelo() {
-  const l = _cupomVitrineLista().filter(c => _cupomOffTexto(c) && (c.type || c.tipo) !== 'frete');
+  const l = _cupomVitrineLista().filter(c => _cupomOffTexto(c) && (c.type || c.tipo) !== 'frete' && (c.type || c.tipo) !== 'produto');
   if (!l.length) return null;
   const pct = l.filter(c => (c.type || c.tipo) === 'percent' || (c.type || c.tipo) === '%');
   const base = pct.length ? pct : l;

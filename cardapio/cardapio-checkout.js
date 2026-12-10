@@ -572,7 +572,7 @@ async function _doSubmitOrder(addr, troco) {
         const r = await fetch('/api/cupom/validar', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-tenant-id': _tenantId },
-          body: JSON.stringify({ code: _cupomParaGastar, subtotal: cartSubtotal(), consume: false })
+          body: JSON.stringify({ code: _cupomParaGastar, subtotal: cartSubtotal(), consume: false, checkout: true, phone })
         });
         const d = await r.json();
         if (!d.ok) {
@@ -631,7 +631,7 @@ async function _doSubmitOrder(addr, troco) {
       fetch('/api/cupom/validar', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-tenant-id': _tenantId },
-        body: JSON.stringify({ code: _cupomParaGastar, subtotal: cartSubtotal(), consume: true })
+        body: JSON.stringify({ code: _cupomParaGastar, subtotal: cartSubtotal(), consume: true, phone })
       }).catch(e => console.warn('[cupom] não registrou o uso:', e.message));
     }
 
