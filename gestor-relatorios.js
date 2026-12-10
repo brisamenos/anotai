@@ -3558,9 +3558,17 @@ function _buildSetorHtml(order, cfg, titulo, lista) {
     const cat = String(item.cat || item.cat_key || item.catKey || 'Outros').trim() || 'Outros';
     if (!idx.has(cat)) {
       idx.set(cat, groups.length);
-      groups.push({ cat, items: [] });
+      groups.push({ cat, items: [], porChave: new Map() });
     }
-    groups[idx.get(cat)].items.push(item);
+    // Itens iguais (mesmo nome e mesma observação/adicionais) saem numa
+    // linha só com a quantidade somada: o garçom lança cada unidade
+    // separada e a via saía "1x BOI / 1x BOI" em vez de "2x BOI".
+    // Observação diferente (ex.: "sem cebola") continua em linha própria.
+    const g = groups[idx.get(cat)];
+    const chave = String(item.name || '').trim().toLowerCase() + '|' + String(item.obs || '').trim().toLowerCase();
+    const qtd = parseFloat(item.qty) || 1;
+    if (g.porChave.has(chave)) g.porChave.get(chave).qty += qtd;
+    else { const c = { ...item, qty: qtd }; g.porChave.set(chave, c); g.items.push(c); }
   });
   const showCats = groups.length > 0; // sempre mostra a categoria (ex.: PIZZA GRANDE)
   const itemHtml = groups.map(g => {
