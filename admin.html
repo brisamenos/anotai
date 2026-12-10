@@ -2948,6 +2948,11 @@ body.theme-light ::-webkit-scrollbar-thumb{background:#cbd5e1}
         <label class="mlabel" for="cli-taxa-pix-cliente" style="margin:0;cursor:pointer">Taxa de serviço no Pix <span style="color:var(--muted);font-weight:400;text-transform:none;letter-spacing:0">· o cliente paga R$ 0,99 a mais em cada pedido no Pix</span></label>
         <span id="cli-taxa-pix-info" style="font-size:11.5px;color:var(--muted)"></span>
       </div>
+      <div style="grid-column:1/-1;display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:2px 0">
+        <label class="mlabel" for="cli-taxa-pix-min" style="margin:0;text-transform:none;letter-spacing:0">Mínimo para vir para você (R$)</label>
+        <input type="text" inputmode="decimal" id="cli-taxa-pix-min" class="minput" style="width:110px" placeholder="Automático" data-orig="">
+        <span id="cli-taxa-pix-min-dica" style="font-size:11.5px;color:var(--muted)">Vazio = automático</span>
+      </div>
       <span style="grid-column:1/-1;font-size:11.5px;color:var(--muted)">A loja continua com a mensalidade. Quem paga no Pix paga R$ 0,99 a mais. Esses valores vão juntando e vêm para o seu Pix geral junto com um pedido da loja (nunca mais do que ela deve). Não liga junto com a porcentagem. Acompanhe em Receitas.</span>
     </div>
     <div class="mrow2" style="margin-top:12px" id="cli-voz-row">
@@ -4632,6 +4637,7 @@ async function _abrirModalClienteAsync(id) {
   document.getElementById('cli-cobranca-pct').dataset.orig = '0';
   document.getElementById('cli-taxa-pix-cliente').checked = false;
   document.getElementById('cli-taxa-pix-cliente').dataset.orig = '0';
+  { const m = document.getElementById('cli-taxa-pix-min'); if (m) { m.value = ''; m.dataset.orig = ''; m.placeholder = 'Automático'; } const md = document.getElementById('cli-taxa-pix-min-dica'); if (md) md.textContent = 'Vazio = automático'; }
   document.getElementById('cli-taxa-pix-info').textContent = '';
   { const _ex = document.getElementById('cli-expira'); _ex.dataset.antes = ''; _ex.dataset.antesOrigem = ''; _ex.disabled = false; }
   document.getElementById('cli-expira-antes').style.display = 'none';
@@ -4673,7 +4679,7 @@ async function _abrirModalClienteAsync(id) {
       document.getElementById('cli-cobranca-pct').dataset.orig = Number(c.cobranca_pct) === 1 ? '1' : '0';
       document.getElementById('cli-taxa-pix-cliente').checked = Number(c.taxa_pix_cliente) === 1;
       document.getElementById('cli-taxa-pix-cliente').dataset.orig = Number(c.taxa_pix_cliente) === 1 ? '1' : '0';
-      if (Number(c.taxa_pix_cliente) === 1) _cliTaxaPixInfo(id);
+      _cliTaxaPixInfo(id);
       document.getElementById('cli-aviso-pct').checked = Number(c.aviso_pct) === 1;
       document.getElementById('cli-aviso-pct').dataset.orig = Number(c.aviso_pct) === 1 ? '1' : '0';
       document.getElementById('cli-aviso-pct-status').innerHTML = _avisoPctBadge(c, true);
@@ -4757,8 +4763,16 @@ async function _cliTaxaPixInfo(id) {
   try {
     const r = await fetch('/api/admin/taxa-pix-cliente?tenant_id=' + encodeURIComponent(id), { headers: adminAuthHeader() });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok || !d.ativo || document.getElementById('cli-id').value !== id) return;
+    if (!r.ok || document.getElementById('cli-id').value !== id) return;
     const f = v => 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',');
+    const mi = document.getElementById('cli-taxa-pix-min'), md = document.getElementById('cli-taxa-pix-min-dica');
+    if (mi) {
+      mi.value = d.minimo_manual ? String(d.minimo_manual).replace('.', ',') : '';
+      mi.dataset.orig = mi.value;
+      mi.placeholder = 'Automático';
+      if (md) md.textContent = `Vazio = automático (hoje seria ${f(d.limite_automatico ?? d.limite)}, pelo pedido típico no Pix da loja)`;
+    }
+    if (!d.ativo) return;
     el.textContent = d.modo === 'geral' ? 'Pix geral: sai de cada Pix na carteira'
       : (d.saldo + (d.aberto || 0)) > 0.009 ? `Juntou ${f(d.saldo + (d.aberto || 0))} (com hoje) · vem quando passar de ${f(d.limite)}`
       : (d.saldo + (d.aberto || 0)) < -0.009 ? `Crédito da loja: ${f(-(d.saldo + (d.aberto || 0)))}` : 'Nada juntado ainda';
@@ -4935,6 +4949,16 @@ async function salvarCliente() {
         if (i >= 0) _clientes[i] = { ..._clientes[i], taxa_pix_cliente: txEl.checked ? 1 : 0, cobranca_pct: dt.cobranca_pct ?? _clientes[i].cobranca_pct, expires_at: dt.expires_at || _clientes[i].expires_at };
         if (dt.aviso) toast('err', dt.aviso);
       } catch (e) { toast('err', 'Cliente salvo, mas a taxa de serviço do Pix não: ' + e.message); return; }
+    }
+    // Mínimo para a taxa de serviço vir para você (vazio = automático)
+    const minEl = document.getElementById('cli-taxa-pix-min');
+    if (!error && minEl && minEl.value.trim() !== (minEl.dataset.orig || '')) {
+      try {
+        const rm = await fetch('/api/admin/taxa-pix-cliente-minimo', { method: 'POST', headers: adminAuthHeader(), body: JSON.stringify({ tenant_id: id, minimo: minEl.value.trim() || null }) });
+        const dm = await rm.json().catch(() => ({}));
+        if (!rm.ok) { toast('err', 'Cliente salvo, mas o mínimo da taxa de serviço não: ' + (dm.error || 'erro')); return; }
+        minEl.dataset.orig = minEl.value.trim();
+      } catch (e) { toast('err', 'Cliente salvo, mas o mínimo da taxa de serviço não: ' + e.message); return; }
     }
     const iaKeyVal = (document.getElementById('cli-ia-key')?.value || '').trim();
     if (!error && iaKeyVal && !iaKeyVal.startsWith('•')) {

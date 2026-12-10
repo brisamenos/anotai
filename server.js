@@ -1392,6 +1392,9 @@ const MIGRATIONS = [
   { version:109, description:'cupom: divulgar no cardápio (faixa animada e selo nos produtos)', up:[
     `ALTER TABLE cupons ADD COLUMN vitrine INTEGER DEFAULT 1`
   ]},
+  { version:110, description:'taxa de serviço: mínimo para repassar escolhido pelo admin (vazio = automático)', up:[
+    `ALTER TABLE tenants ADD COLUMN taxa_pix_minimo REAL`
+  ]},
 ]
 
 function runMigrations() {

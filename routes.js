@@ -679,6 +679,9 @@ function _taxaPixClienteLimite(db, tenantId) {
   const c = _taxaPixLimiteCache.get(tenantId)
   if (c && Date.now() - c.ts < 3600e3) return c.v
   let v = { limite: TAXA_PIX_CLIENTE_LIMITE, ticket: null, pedidos: 0 }
+  // Mínimo escolhido pelo admin em Editar cliente (vazio = automático)
+  let manual = 0
+  try { manual = Number(db.prepare('SELECT taxa_pix_minimo AS m FROM tenants WHERE id=?').get(tenantId)?.m) || 0 } catch {}
   try {
     const vals = db.prepare(`SELECT COALESCE(total,0) + COALESCE(taxa,0) AS v FROM orders WHERE tenant_id=?
       AND pag IN ('pix','pix_mp','pix_manual') AND status IN ('producao','pronto','saiu','entregue','finalizado')
@@ -689,6 +692,8 @@ function _taxaPixClienteLimite(db, tenantId) {
       v = { limite: _r2(Math.min(TAXA_PIX_CLIENTE_LIMITE_MAX, Math.max(TAXA_PIX_CLIENTE_LIMITE, m))), ticket: _r2(m), pedidos: vals.length }
     }
   } catch {}
+  v.automatico = v.limite
+  if (manual > 0) { v.limite = _r2(manual); v.manual = true }
   _taxaPixLimiteCache.set(tenantId, { ts: Date.now(), v })
   return v
 }
@@ -1287,9 +1292,13 @@ function _pixPlatPodeUsar(db, tenantId, cfg, valor) {
       //  - 1º dia depois de chegar ao limite: Pix entre 80% e 100% do pendente
       //  - depois de 1 dia sem aparecer: entre 60% e 100%
       //  - depois de 3 dias: entre 40% e 100%
-      const desde = _pixTaxaCobrandoDesde(db, tenantId, _pixTaxaMinimo(cfg, db, tenantId))
+      // Quando o pendente passou muito do mínimo da loja (ex.: R$ 60 com
+      // mínimo de R$ 15), a conta usa o mínimo: pedidos normais (R$ 20, R$ 20,
+      // R$ 20) vão quitando aos poucos, sem esperar um Pix de R$ 60.
+      const lim = _pixTaxaMinimo(cfg, db, tenantId)
+      const desde = _pixTaxaCobrandoDesde(db, tenantId, lim)
       const horas = desde ? (Date.now() - new Date(String(desde).replace(' ', 'T') + 'Z').getTime()) / 3600e3 : 0
-      const minimo = falta * (horas < 24 ? 0.8 : horas < 72 ? 0.6 : 0.4)
+      const minimo = Math.min(falta, lim) * (horas < 24 ? 0.8 : horas < 72 ? 0.6 : 0.4)
       return v > 0 && v + 0.001 >= minimo && v <= falta + 0.001
     }
     return v > 0 && v <= falta + cfg.sobra + 0.001
@@ -8872,9 +8881,32 @@ module.exports = async function handleRoutes(req, res, ctx) {
       const contaDia = cfg.ligado && cfg.modo === 'percentual' && cfg.base === 'servico'
       if (contaDia) { _pixTaxaSincronizarPix(db, tid, cfg.desde); _pixTaxaCobrarDias(db, tid, cfg, log) }
       const _lim = _taxaPixClienteLimite(db, tid)
-      send(res, 200, { ok: true, ativo: _taxaPixCliente(db, tid) > 0, valor: TAXA_PIX_CLIENTE, limite: _lim.limite, ticket_medio: _lim.ticket, pedidos_30d: _lim.pedidos,
+      send(res, 200, { ok: true, ativo: _taxaPixCliente(db, tid) > 0, valor: TAXA_PIX_CLIENTE, limite: _lim.limite, limite_automatico: _lim.automatico, minimo_manual: _lim.manual ? _lim.limite : null, ticket_medio: _lim.ticket, pedidos_30d: _lim.pedidos,
         mp_proprio: mpProprio, modo: contaDia ? (mpProprio ? 'proprio' : 'manual') : (_taxaPixCliente(db, tid) ? 'geral' : null),
         saldo: contaDia ? _pixTaxaSaldo(db, tid) : 0, aberto: contaDia ? _pixTaxaAberto(db, tid, cfg) : 0 })
+    } catch (e) { send(res, 500, { error: e.message }) }
+    return true
+  }
+  // Mínimo para repassar a taxa de serviço (por loja). Vazio = automático.
+  if (req.method === 'POST' && upath === '/api/admin/taxa-pix-cliente-minimo') {
+    const adm = validarSessaoAdmin(req)
+    if (!adm) { send(res, 401, { error: 'Não autorizado' }); return true }
+    const body = await readBody(req)
+    const tid = String(body?.tenant_id || '')
+    if (!tid) { send(res, 400, { error: 'tenant_id obrigatório' }); return true }
+    const bruto = body?.minimo
+    const m = bruto === null || bruto === '' || bruto === undefined ? null : _r2(parseFloat(String(bruto).replace(',', '.')))
+    if (m !== null && !(m >= 1 && m <= 1000)) { send(res, 400, { error: 'O mínimo tem que ficar entre R$ 1 e R$ 1.000 (ou vazio para automático)' }); return true }
+    try {
+      const t = db.prepare('SELECT id, nome, slug FROM tenants WHERE id=?').get(tid)
+      if (!t) { send(res, 404, { error: 'Loja não encontrada' }); return true }
+      db.prepare('UPDATE tenants SET taxa_pix_minimo=? WHERE id=?').run(m, tid)
+      _taxaPixLimiteCache.delete(tid)
+      marcarDirty()
+      _registrarAudit(adm, { acao: 'taxa_pix_cliente_minimo', alvo_tipo: 'tenant', alvo_id: tid, alvo_nome: t.nome || t.slug || tid, detalhes: { minimo: m } }, req.headers)
+      log('💳', `[ADMIN] ${t.nome || tid}: mínimo da taxa de serviço = ${m === null ? 'automático' : 'R$' + m.toFixed(2)}`)
+      const lim = _taxaPixClienteLimite(db, tid)
+      send(res, 200, { ok: true, limite: lim.limite, limite_automatico: lim.automatico, minimo_manual: lim.manual ? lim.limite : null })
     } catch (e) { send(res, 500, { error: e.message }) }
     return true
   }
