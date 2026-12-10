@@ -85,7 +85,7 @@ async function _histBuscar() {
     };
     const pagNome = v => {
       const k = String(v || '').toLowerCase().trim();
-      const mapa = { pix:'PIX', pix_manual:'PIX (manual)', pix_online:'PIX online', dinheiro:'Dinheiro', cartao:'Cartão', credito:'Crédito', debito:'Débito', mesa:'Na mesa', cartao_online:'Cartão online' };
+      const mapa = { pix:'PIX', pix_manual:'PIX (manual)', pix_online:'PIX online', pix_mp:'PIX online', cartao_mp:'Cartão online', dinheiro:'Dinheiro', cartao:'Cartão', credito:'Crédito', debito:'Débito', mesa:'Na mesa', cartao_online:'Cartão online' };
       if (!k) return '—';
       return mapa[k] || (String(v).charAt(0).toUpperCase() + String(v).slice(1));
     };
@@ -106,7 +106,7 @@ async function _histBuscar() {
         <th></th>
       </tr></thead><tbody>
       ${_histData.map(o => {
-        const items = Array.isArray(o.items) ? o.items : [];
+        const items = (Array.isArray(o.items) ? o.items : []).filter(i => !(i && i.taxa_servico_pix));
         const itensStr = items.map(i => `${i.qty}x ${i.name}`).join(', ');
         // created_at vem do SQLite como "YYYY-MM-DD HH:MM:SS" em UTC, sem
         // indicação de fuso. Sem o "Z", o navegador interpretava como
@@ -120,7 +120,7 @@ async function _histBuscar() {
           <td><div style="font-weight:650">${esc(o.client||'—')}</div><div style="font-size:12.5px;color:var(--muted)">${o.mesa_num ? 'Mesa ' + esc(o.mesa_num) : esc(o.phone||'')}</div></td>
           <td style="max-width:260px"><div style="font-size:13px;color:var(--muted2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${esc(itensStr)}">${esc(itensStr)||'—'}</div></td>
           <td class="pf-num" style="font-weight:750;white-space:nowrap">${_money(parseFloat(o.total||0)+parseFloat(o.taxa||0))}</td>
-          <td style="white-space:nowrap">${esc(pagNome(o.pag))}</td>
+          <td style="white-space:nowrap">${esc(pagNome(o.pag))}${o.taxa_repasse ? `<div style="font-size:11.5px;color:var(--accent);font-weight:650" title="O Pix deste pedido foi para a plataforma e abateu ${_money(o.taxa_repasse.valor)} da taxa de serviço">pagou a taxa de serviço</div>` : ''}</td>
           <td><span class="pf-chip ${statusTom[o.status]||''}">${statusMap[o.status]||esc(o.status)}</span></td>
           <td style="color:var(--muted);white-space:nowrap">${dt}</td>
           <td style="white-space:nowrap;text-align:right">
@@ -224,7 +224,10 @@ async function histReimprimir(id) {
 function histDetalhe(id) {
   const o = _histData.find(x => x.id === id);
   if (!o) return;
-  const items = Array.isArray(o.items) ? o.items : [];
+  // Taxa de serviço do Pix não é produto: sai da lista de itens e vai para os totais
+  const _todos = Array.isArray(o.items) ? o.items : [];
+  const items = _todos.filter(i => !(i && i.taxa_servico_pix));
+  const taxaServ = _todos.filter(i => i && i.taxa_servico_pix && (i.item_status || 'active') !== 'cancelado').reduce((s, i) => s + (parseFloat(i.price) || 0) * (parseFloat(i.qty) || 1), 0);
   const num = o.order_num || o.id;
   // Mesmo motivo do fix na listagem: "Z" garante interpretação como UTC,
   // e timeZone força exibição em Brasília independente do dispositivo.
@@ -277,16 +280,23 @@ function histDetalhe(id) {
       <div><div style="font-size:11px;color:var(--muted)">Cliente</div><div style="font-weight:600">${o.client||'—'}</div></div>
       <div><div style="font-size:11px;color:var(--muted)">Telefone</div><div>${o.phone||'—'}</div></div>
       <div><div style="font-size:11px;color:var(--muted)">Endereço</div><div style="font-size:12px">${o.addr||'—'}</div></div>
-      <div><div style="font-size:11px;color:var(--muted)">Pagamento</div><div>${o.pag||'—'}</div></div>
+      <div><div style="font-size:11px;color:var(--muted)">Pagamento</div><div>${({ pix:'PIX', pix_manual:'PIX (manual)', pix_mp:'PIX online', pix_online:'PIX online', cartao_mp:'Cartão online', dinheiro:'Dinheiro', cartao:'Cartão' })[String(o.pag||'').toLowerCase()] || o.pag || '—'}</div></div>
       ${o.mesa_num?`<div><div style="font-size:11px;color:var(--muted)">Mesa</div><div>${o.mesa_num}</div></div>`:''}
       ${o.garcom_nome?`<div><div style="font-size:11px;color:var(--muted)">Garçom</div><div>${o.garcom_nome}</div></div>`:''}
     </div>
     <div style="font-size:12px;font-weight:700;margin-bottom:8px">Itens</div>
     ${itensHtml}
     <div style="margin-top:12px;padding-top:10px;border-top:2px solid var(--border)">
-      ${parseFloat(o.taxa||0)>0?`<div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:4px"><span>Subtotal</span><span>${_money(subtotal)}</span></div><div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:4px"><span>Taxa</span><span>${_money(o.taxa)}</span></div>`:''}
+      ${(parseFloat(o.taxa||0)>0||taxaServ>0)?`<div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:4px"><span>Subtotal</span><span>${_money(subtotal)}</span></div>`:''}
+      ${parseFloat(o.taxa||0)>0?`<div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:4px"><span>Taxa de entrega</span><span>${_money(o.taxa)}</span></div>`:''}
+      ${taxaServ>0?`<div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:4px"><span>Taxa de serviço</span><span>${_money(taxaServ)}</span></div>`:''}
       <div style="display:flex;justify-content:space-between;font-weight:800;font-size:14px"><span>TOTAL</span><span style="color:var(--success)">${_money(parseFloat(o.total||0)+parseFloat(o.taxa||0))}</span></div>
     </div>
+    ${o.taxa_repasse ? `<div style="margin-top:12px;padding:10px 12px;border-radius:10px;background:rgba(37,99,235,.10);border:1px solid rgba(37,99,235,.25);font-size:12.5px;line-height:1.5">
+      <b>Este Pix pagou a taxa de serviço</b><br>
+      O valor de ${_money(o.taxa_repasse.valor)} foi para a plataforma e abateu da taxa de serviço.
+      Faltava ${_money(o.taxa_repasse.faltava)}; ${o.taxa_repasse.falta_depois > 0.004 ? 'agora falta ' + _money(o.taxa_repasse.falta_depois) + '.' : 'agora está tudo pago.'}
+    </div>` : ''}
   </div>`;
 
   document.getElementById('modal-hist-body').innerHTML = html;

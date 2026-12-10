@@ -12429,4 +12429,5 @@ module.exports.cobrancaPctManualTenant = (db, tenantId, MP_TOKEN_ENV) => {
 // Usado pelo server.js (criação de pedido do cardápio e do robô do WhatsApp):
 // põe/tira o item "Taxa de serviço (Pix)" conforme a forma de pagamento.
 module.exports.taxaPixClienteAplicar = (db, tenantId, payload) => _taxaPixClienteAplicar(db, tenantId, payload)
+module.exports.taxaServicoRepasses = (db, tenantId) => _taxaServicoRepasses(db, tenantId)
 module.exports.taxaPixCliente = (db, tenantId) => _taxaPixCliente(db, tenantId)

@@ -3438,18 +3438,20 @@ function _validarTokenClienteServer(tid, cid, req) {
 // total de vendas do gestor, e não gera movimento no caixa. Enquanto está em
 // andamento continua no kanban normalmente (a loja ainda prepara e entrega).
 let _temColViaPlat = false
+// O Pix que pagou a TAXA DE SERVIÇO (via_taxa_servico=1) não some: é venda
+// normal da loja, só que o dinheiro abateu a taxa (aparece explicado no gestor).
 function _sqlEscondeTaxaAdm(alias = '') {
   if (!_temColViaPlat) {
     try { db.prepare('SELECT via_plataforma FROM pagamentos_pix LIMIT 0').all(); _temColViaPlat = true } catch { return '' }
   }
   const a = alias ? alias + '.' : ''
   return `NOT (${a}status IN ('finalizado','entregue') AND ${a}id IN (SELECT CAST(pp.order_id AS INTEGER) FROM pagamentos_pix pp
-    WHERE pp.tenant_id=${a}tenant_id AND COALESCE(pp.via_plataforma,0)=1 AND pp.status='aprovado' AND pp.order_id IS NOT NULL))`
+    WHERE pp.tenant_id=${a}tenant_id AND COALESCE(pp.via_plataforma,0)=1 AND COALESCE(pp.via_taxa_servico,0)=0 AND pp.status='aprovado' AND pp.order_id IS NOT NULL))`
 }
 function _pedidoEhTaxaAdm(tid, orderId) {
   if (!tid || !orderId) return false
   try {
-    return !!db.prepare(`SELECT 1 FROM pagamentos_pix WHERE tenant_id=? AND CAST(order_id AS INTEGER)=? AND COALESCE(via_plataforma,0)=1 AND status='aprovado' LIMIT 1`).get(tid, Number(orderId))
+    return !!db.prepare(`SELECT 1 FROM pagamentos_pix WHERE tenant_id=? AND CAST(order_id AS INTEGER)=? AND COALESCE(via_plataforma,0)=1 AND COALESCE(via_taxa_servico,0)=0 AND status='aprovado' LIMIT 1`).get(tid, Number(orderId))
   } catch { return false }
 }
 // Movimento "Pedido #N – Cliente" de um pedido da taxa administrativa? (o gestor
@@ -3459,7 +3461,7 @@ function _movimentoEhTaxaAdm(tid, desc) {
   if (!tid || !m) return false
   try {
     const rows = db.prepare(`SELECT * FROM orders WHERE tenant_id=? AND created_at >= datetime('now','-3 days')
-      AND id IN (SELECT CAST(order_id AS INTEGER) FROM pagamentos_pix WHERE tenant_id=? AND COALESCE(via_plataforma,0)=1 AND status='aprovado' AND order_id IS NOT NULL)`).all(tid, tid)
+      AND id IN (SELECT CAST(order_id AS INTEGER) FROM pagamentos_pix WHERE tenant_id=? AND COALESCE(via_plataforma,0)=1 AND COALESCE(via_taxa_servico,0)=0 AND status='aprovado' AND order_id IS NOT NULL)`).all(tid, tid)
     return rows.some(o => {
       let n = ''
       try { n = String(numeroPedidoServidor(tid, o) || '') } catch {}
@@ -10615,6 +10617,14 @@ const server = http.createServer(async (req,res) => {
     const total=db.prepare(`SELECT COUNT(*) as cnt FROM orders WHERE ${where}`).get(...vals)?.cnt||0
     const rows=db.prepare(`SELECT id,order_num,client,phone,addr,items,total,taxa,pag,troco,status,mesa_num,garcom_nome,created_at FROM orders WHERE ${where} ORDER BY created_at DESC LIMIT ? OFFSET ?`).all(...vals,limit,(page-1)*limit)
     rows.forEach(r=>{try{r.items=JSON.parse(r.items)}catch{}})
+    // Pedido cujo Pix foi usado para pagar a taxa de serviço: quanto abateu e quanto ficou faltando
+    if(rows.some(r=>String(r.pag||'').toLowerCase().startsWith('pix'))&&handleRoutes.taxaServicoRepasses){
+      try{
+        const porPedido=new Map()
+        for(const x of handleRoutes.taxaServicoRepasses(db,tid).values()) if(x.order_id) porPedido.set(Number(x.order_id),x)
+        rows.forEach(r=>{const x=porPedido.get(Number(r.id)); if(x) r.taxa_repasse={valor:x.valor,faltava:x.faltava,falta_depois:x.falta_depois}})
+      }catch{}
+    }
     send(res,200,{orders:rows,total,page,pages:Math.ceil(total/limit)})
     return
   }

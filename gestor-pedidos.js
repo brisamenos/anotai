@@ -1045,7 +1045,7 @@ function openOrderDetail(id) {
   }
   if (repBox) {
     repBox.style.display = 'none'; repBox.innerHTML = '';
-    if (String(o.pag || '').toLowerCase() === 'pix' && o.id) {
+    if (String(o.pag || '').toLowerCase().startsWith('pix') && o.id) {
       const _repOid = o.id;
       (async () => {
         try {
