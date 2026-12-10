@@ -2592,9 +2592,11 @@ function registrarMovimentoFinalizacaoAuto(tid, order) {
   if (!tid || !order) return
   if (_pedidoEhTaxaAdm(tid, order.id)) return // taxa administrativa: não entra no caixa
   const num = numeroPedidoServidor(tid, order)
+  // Só vale lançamento feito depois que ESTE pedido foi criado: a numeração
+  // recomeça todo dia e um "Pedido #3" de outro dia fazia pular o lançamento.
   const existe = db.prepare(
-    "SELECT id FROM movimentos WHERE tenant_id=? AND tipo='entrada' AND description LIKE ? LIMIT 1"
-  ).get(tid, `Pedido #${num} %`)
+    "SELECT id FROM movimentos WHERE tenant_id=? AND tipo='entrada' AND description LIKE ? AND datetime(created_at) >= datetime(?, '-1 minute') LIMIT 1"
+  ).get(tid, `Pedido #${num} %`, order.created_at || '1970-01-01')
   if (existe) return
   const total = (parseFloat(order.total || 0) || 0) + (parseFloat(order.taxa || 0) || 0)
   const time = new Date().toLocaleTimeString('pt-BR', {
@@ -3467,15 +3469,23 @@ function _pedidoEhTaxaAdm(tid, orderId) {
 // Movimento "Pedido #N – Cliente" de um pedido da taxa administrativa? (o gestor
 // grava o movimento ao finalizar; aqui o servidor descarta)
 function _movimentoEhTaxaAdm(tid, desc) {
-  const m = String(desc || '').match(/^Pedido #(\S+)\s/)
+  const m = String(desc || '').match(/^Pedido #(\S+)\s+(?:[–-]\s*)?(.*)$/)
   if (!tid || !m) return false
+  // A numeração do pedido recomeça todo dia: antes bastava o NÚMERO bater
+  // com um pedido da taxa dos últimos 3 dias e a venda normal de hoje com o
+  // mesmo número (ex.: #6) sumia do caixa. Agora: só pedidos da taxa das
+  // últimas 20 h e, quando a descrição traz o nome, o cliente tem que bater.
+  const norm = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase()
+  const cliDesc = norm(m[2])
   try {
-    const rows = db.prepare(`SELECT * FROM orders WHERE tenant_id=? AND created_at >= datetime('now','-3 days')
+    const rows = db.prepare(`SELECT * FROM orders WHERE tenant_id=? AND datetime(created_at) >= datetime('now','-20 hours')
       AND id IN (SELECT CAST(order_id AS INTEGER) FROM pagamentos_pix WHERE tenant_id=? AND COALESCE(via_plataforma,0)=1 AND COALESCE(via_taxa_servico,0)=0 AND status='aprovado' AND order_id IS NOT NULL)`).all(tid, tid)
     return rows.some(o => {
       let n = ''
       try { n = String(numeroPedidoServidor(tid, o) || '') } catch {}
-      return m[1] === n || m[1] === String(o.order_num || '') || m[1] === String(o.id)
+      const numBate = m[1] === n || m[1] === String(o.order_num || '') || m[1] === String(o.id)
+      if (!numBate) return false
+      return !cliDesc || norm(o.client || 'Cliente') === cliDesc
     })
   } catch { return false }
 }
@@ -3513,8 +3523,20 @@ async function handleREST(req, res, table, params, body) {
   // público): POST/PATCH/DELETE exigem sessão de gestor válida do próprio
   // tenant. Antes bastava saber o tenant_id (visível no cardápio público)
   // pra criar/editar/apagar qualquer coisa — cardápio, estoque, mesas, etc.
+  // Garçom fecha a mesa pelo app dele e lança o recebimento no caixa
+  // ("Mesa N - Recebido pelo garcom"). Ele não tem login de gestor, então
+  // esse lançamento era recusado e a venda da mesa nunca entrava no caixa.
+  // Liberado só INSERIR movimento de mesa — ler, editar e apagar continuam
+  // exigindo o gestor.
+  const _garcomLancaCaixa = table === 'movimentos' && req.method === 'POST' &&
+    /^Mesa\s/i.test(String((body && body.description) || '')) &&
+    !!(() => { try {
+      const tk = (req.headers['authorization'] || '').startsWith('Bearer ') ? req.headers['authorization'].slice(7) : ''
+      const gs = tk ? db.prepare('SELECT tenant_id, ts FROM garcom_sessions WHERE token=?').get(tk) : null
+      return gs && (Date.now() - gs.ts <= GARCOM_SESSION_TTL) && (!tenantId || String(gs.tenant_id) === String(tenantId))
+    } catch (_) { return false } })()
   if (!ADMIN_ONLY_TABLES.has(table) && !CUSTOMER_WRITABLE_TABLES.has(table) &&
-      ['POST','PATCH','DELETE'].includes(req.method) &&
+      ['POST','PATCH','DELETE'].includes(req.method) && !_garcomLancaCaixa &&
       !validarSessaoGestor(req, tenantId, table)) {
     return send(res, 401, { error: 'Sessão de gestor inválida ou expirada. Faça login novamente.' })
   }
