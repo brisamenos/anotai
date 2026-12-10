@@ -1375,6 +1375,13 @@ async function _gestorImprimirJobCaixa(job) {
     let impresso = false;
 
     if (window.ElectronPrint?.printHtml) {
+      if (window._printModoPCAtivo?.() && typeof window._printPCImpressoraDaConta === 'function') {
+        // Impressão por computador: a conta sai em UM computador só — o que
+        // tem essa impressora (se o nome não se repete) ou o dono das mesas.
+        const minha = await window._printPCImpressoraDaConta(job.printer || '');
+        if (minha === null) return;
+        printer = minha;
+      } else
       // Multi-computador: só o PC que tem a impressora do caixa imprime.
       if (typeof window._printPrinterEhDesteComputador === 'function' &&
           !(await window._printPrinterEhDesteComputador(printer))) {

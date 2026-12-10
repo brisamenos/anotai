@@ -11178,6 +11178,11 @@ module.exports = async function handleRoutes(req, res, ctx) {
         updated_at TEXT DEFAULT (datetime('now')),
         PRIMARY KEY (tenant_id, pc_id)
       )`)
+      // Tipos de pedido (delivery/mesa/retirada) e desde quando este PC
+      // imprime o pedido completo: com isso todo computador sabe quem é o
+      // dono do pedido completo e só UM imprime (o último que marcou).
+      try { db.exec(`ALTER TABLE print_pcs ADD COLUMN tipos TEXT`) } catch (_) {}
+      try { db.exec(`ALTER TABLE print_pcs ADD COLUMN recibo_desde INTEGER DEFAULT 0`) } catch (_) {}
       if (req.method === 'POST') {
         const body = await readBody(req)
         const pcId = String(body.pc_id || '').slice(0, 64)
@@ -11186,21 +11191,26 @@ module.exports = async function handleRoutes(req, res, ctx) {
           db.prepare(`DELETE FROM print_pcs WHERE tenant_id=? AND pc_id=?`).run(tid, pcId)
         } else {
           const cats = Array.isArray(body.categorias) ? body.categorias.map(String).slice(0, 300) : []
-          db.prepare(`INSERT INTO print_pcs (tenant_id, pc_id, nome, printer, categorias, recibo, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
+          const t = (body.tipos && typeof body.tipos === 'object') ? body.tipos : {}
+          const tipos = JSON.stringify({ delivery: t.delivery !== false, mesa: t.mesa !== false, retirada: t.retirada !== false })
+          const reciboDesde = body.recibo ? (parseInt(body.reciboDesde, 10) || 0) : 0
+          db.prepare(`INSERT INTO print_pcs (tenant_id, pc_id, nome, printer, categorias, recibo, tipos, recibo_desde, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
             ON CONFLICT(tenant_id, pc_id) DO UPDATE SET nome=excluded.nome, printer=excluded.printer,
-              categorias=excluded.categorias, recibo=excluded.recibo, updated_at=excluded.updated_at`
-          ).run(tid, pcId, String(body.nome || '').slice(0, 60), String(body.printer || '').slice(0, 200), JSON.stringify(cats), body.recibo ? 1 : 0)
+              categorias=excluded.categorias, recibo=excluded.recibo, tipos=excluded.tipos,
+              recibo_desde=excluded.recibo_desde, updated_at=excluded.updated_at`
+          ).run(tid, pcId, String(body.nome || '').slice(0, 60), String(body.printer || '').slice(0, 200), JSON.stringify(cats), body.recibo ? 1 : 0, tipos, reciboDesde)
         }
         send(res, 200, { ok: true })
         return true
       }
       const rows = db.prepare(
-        `SELECT pc_id, nome, printer, categorias, recibo, updated_at FROM print_pcs WHERE tenant_id=? AND updated_at > datetime('now','-30 days') ORDER BY nome`
+        `SELECT pc_id, nome, printer, categorias, recibo, tipos, recibo_desde, updated_at FROM print_pcs WHERE tenant_id=? AND updated_at > datetime('now','-30 days') ORDER BY nome`
       ).all(tid).map(r => {
-        let categorias = []
+        let categorias = [], tipos = null
         try { categorias = JSON.parse(r.categorias || '[]') } catch (_) {}
-        return { ...r, categorias, recibo: !!r.recibo }
+        try { tipos = r.tipos ? JSON.parse(r.tipos) : null } catch (_) {}
+        return { ...r, categorias, tipos, recibo: !!r.recibo, reciboDesde: r.recibo_desde || 0 }
       })
       send(res, 200, { pcs: rows })
     } catch (e) { send(res, 500, { error: e.message }) }

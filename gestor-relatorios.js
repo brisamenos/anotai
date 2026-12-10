@@ -3016,8 +3016,24 @@ async function savePrintConfigServer(cfg) {
     const tid = (typeof _sessao !== 'undefined' && _sessao?.tenant_id) || window._tenantId || null
     if (!tid) return
     if (!_garantirLojaImpressao(tid)) { await loadPrintConfigServer(); return }
-    // Flag da loja "impressão por computador" vai junto em qualquer salvamento
-    cfg = { ...(cfg || {}), printModoPC: localStorage.getItem('printModoPC') === '1' }
+    // Flag da loja "impressão por computador" vai junto em qualquer salvamento.
+    // Só muda quando alguém liga/desliga ESSA chave agora; em qualquer outro
+    // ajuste vale o que já está na loja. Antes, um celular ou aba aberta há
+    // dias (com o valor velho) desligava o modo ao salvar outra coisa, e os
+    // computadores voltavam a imprimir tudo.
+    let modoPC = localStorage.getItem('printModoPC') === '1'
+    if (!window._printModoPCMudouAgora) {
+      try {
+        const { data: atualRow } = await window.AppAPI.from('store_config').select('print_config').eq('tenant_id', tid).single()
+        const atual = atualRow && atualRow.print_config ? JSON.parse(atualRow.print_config) : null
+        if (atual && atual.printModoPC !== undefined) {
+          modoPC = !!atual.printModoPC
+          localStorage.setItem('printModoPC', modoPC ? '1' : '0')
+        }
+      } catch (_) {}
+    }
+    window._printModoPCMudouAgora = false
+    cfg = { ...(cfg || {}), printModoPC: modoPC }
     await window.AppAPI.from('store_config').update({ print_config: JSON.stringify(cfg) }).eq('tenant_id', tid)
   } catch {}
 }
@@ -3391,7 +3407,9 @@ function _printPrinterOptionsHtml(currentVal, extraPrinters) {
 
 function _loadSetoresCategorias(extraPrinters) {
   const wrap = document.getElementById('print-setores-wrap');
-  if (wrap) wrap.style.display = ''; // sempre visível — roteamento por categoria/item é independente do "modo das vias"
+  // Sempre visível — roteamento por categoria é independente do "modo das
+  // vias". Só some com a impressão por computador ligada (lá não vale).
+  if (wrap) wrap.style.display = (typeof _printModoPCAtivo === 'function' && _printModoPCAtivo()) ? 'none' : '';
   const list = document.getElementById('print-setores-list');
   if (!list) return;
 
@@ -6075,6 +6093,7 @@ function _loadRoteamento() {
   if (viaSel) viaSel.value = _printViaMode || 'combinado';
   const cozWrap = document.getElementById('print-cozinha-wrap');
   if (cozWrap) cozWrap.style.display = _printViaMode === 'separado' ? '' : 'none';
+  if (typeof _printPCAplicarVisibilidade === 'function') _printPCAplicarVisibilidade();
 
   const _fillSelect = (selId, currentVal) => {
     const sel = document.getElementById(selId);
@@ -6211,9 +6230,14 @@ async function salvarConfigImpressao() {
       return
     }
     if (tid) {
-      await window.AppAPI.from('store_config')
-        .update({ print_config: JSON.stringify(payload) })
-        .eq('tenant_id', tid)
+      // Grava a configuração COMPLETA (com "Imprimir bebidas", impressão por
+      // computador, pagamento na comanda...). Antes este botão gravava só uma
+      // parte e apagava o resto na loja: o garçom voltava a imprimir sozinho
+      // e a regra das bebidas se perdia nos outros aparelhos.
+      localStorage.setItem('printMode', payload.printMode || 'auto')
+      localStorage.setItem('printPrinter', payload.printer_caixa || '')
+      localStorage.setItem('printPrinterCozinha', payload.printer_cozinha || '')
+      await _syncPrintConfigServer()
       sbToast('ok', '✅ Configurações salvas e sincronizadas!')
     } else {
       sbToast('ok', '✅ Configurações salvas localmente!')
@@ -6367,7 +6391,14 @@ function _impTiposPreencher(imp) {
   const ehDestePC = imp && imp.pc_id && imp.pc_id === _printPCId();
   // Impressora deste computador com o modo ligado: a fonte da verdade é a config do computador
   const tipos = (ehDestePC && _printModoPCAtivo()) ? _printPCTiposNorm(pc.tipos) : _printPCTiposNorm(imp && imp.tipos);
-  const recibo = (ehDestePC && _printModoPCAtivo()) ? !!pc.recibo : (imp && imp.recibo !== undefined ? !!imp.recibo : true);
+  // Impressora nova: "pedido completo" só vem marcado se nenhum outro
+  // computador da loja já imprime o pedido completo (senão sairia nos dois).
+  const outroTemRecibo = (_printPCRegistroCache.lista || []).some(o => o && o.pc_id !== _printPCId() && o.recibo);
+  const recibo = (ehDestePC && _printModoPCAtivo()) ? !!pc.recibo
+    : (imp && imp.recibo !== undefined ? !!imp.recibo : !outroTemRecibo);
+  if (!_printPCRegistroCache.lista) _printPCRegistro().then(() => {
+    if (!imp) { const el = document.getElementById('imp-recibo'); if (el) el.checked = !(_printPCRegistroCache.lista || []).some(o => o && o.pc_id !== _printPCId() && o.recibo); }
+  }).catch(() => {});
   const set = (id, v) => { const el = document.getElementById(id); if (el) el.checked = !!v; };
   set('imp-tipo-delivery', tipos.delivery); set('imp-tipo-mesa', tipos.mesa); set('imp-tipo-retirada', tipos.retirada);
   set('imp-recibo', recibo);
@@ -6384,7 +6415,7 @@ function _impTiposAtualizar() {
   const hint = document.getElementById('imp-tipos-hint');
   if (hint) hint.innerHTML = (!t.delivery && !t.mesa && !t.retirada)
     ? '<span style="color:var(--danger,#dc2626)">Marque pelo menos um tipo de pedido.</span>'
-    : 'Cadastre em cada computador a impressora ligada nele. Este computador imprime só os pedidos marcados aqui, de todas as categorias.';
+    : 'Cadastre em cada computador a impressora ligada nele. As categorias que este computador imprime você marca em "Impressão por computador", logo abaixo da lista de impressoras.';
 }
 window._impTiposAtualizar = _impTiposAtualizar;
 
@@ -6537,13 +6568,22 @@ function salvarImpressora() {
     obj.pc_id = _printPCId();
     const restringe = !tipos.delivery || !tipos.mesa || !tipos.retirada;
     if (restringe || _printModoPCAtivo()) {
+      if (!_printModoPCAtivo()) window._printModoPCMudouAgora = true;
       localStorage.setItem('printModoPC', '1');
       const pc = _printPCGetConfig();
       pc.printer = printerName;
       pc.nome = apelido;
       pc.tipos = tipos;
+      if (recibo !== pc.recibo) pc.reciboDesde = recibo ? Date.now() : 0;
       pc.recibo = recibo;
-      if (!pc.categorias.length) pc.categorias = ['*'];
+      // Primeiro computador da loja: todas as categorias. Já tem outro
+      // computador: começa sem nenhuma — antes vinha "todas" e os dois
+      // imprimiam tudo. O aviso "Sem computador" mostra o que falta marcar.
+      if (!pc.categorias.length) {
+        const temOutro = (_printPCRegistroCache.lista || []).some(o => o && o.pc_id !== _printPCId());
+        pc.categorias = temOutro ? [] : ['*'];
+        if (temOutro) setTimeout(() => sbToast('warn', 'Agora marque as categorias deste computador em "Impressão por computador".'), 800);
+      }
       _printPCSaveConfig(pc);
       _pcAtualizado = true;
     }
@@ -6914,11 +6954,14 @@ function _printPCGetConfig() {
       printer: c.printer || '',
       categorias: Array.isArray(c.categorias) ? c.categorias : [],
       recibo: !!c.recibo,
+      // Quando este computador passou a imprimir o pedido completo. Se dois
+      // computadores marcarem, vale o último que marcou (só um imprime).
+      reciboDesde: c.recibo ? (parseInt(c.reciboDesde, 10) || 0) : 0,
       viaPreparo: c.viaPreparo === true,
       tipos: _printPCTiposNorm(c.tipos)
     };
   } catch (_) {
-    return { nome: '', printer: '', categorias: [], recibo: false, tipos: _printPCTiposNorm() };
+    return { nome: '', printer: '', categorias: [], recibo: false, reciboDesde: 0, tipos: _printPCTiposNorm() };
   }
 }
 window._printPCGetConfig = _printPCGetConfig;
@@ -6929,7 +6972,23 @@ function _printPCTenantId() {
 }
 
 function _printPCSaveConfig(pc) {
+  // reciboDesde só muda quando alguém marca/desmarca (setCampo / cadastro).
+  // Quem já tinha marcado antes desta versão fica com 0: empate se resolve
+  // igual em todos os computadores (pelo id), então só um imprime.
+  if (!pc.recibo) pc.reciboDesde = 0;
   localStorage.setItem('printPCConfig', JSON.stringify(pc));
+  // A impressora deste computador na lista "Impressoras" mostra o mesmo que
+  // está aqui (tipos de pedido e pedido completo): uma configuração só.
+  try {
+    const meuId = _printPCId();
+    const lista = (typeof _impressoras !== 'undefined' && Array.isArray(_impressoras)) ? _impressoras : null;
+    const minha = lista && lista.find(i => i && i.pc_id === meuId);
+    if (minha && (JSON.stringify(minha.tipos) !== JSON.stringify(pc.tipos) || !!minha.recibo !== !!pc.recibo)) {
+      minha.tipos = { ...pc.tipos }; minha.recibo = !!pc.recibo;
+      if (typeof _saveImpressoras === 'function') _saveImpressoras();
+    }
+  } catch (_) {}
+  _printPCRegistroCache.ts = 0; // força reler a lista dos computadores
   const tid = _printPCTenantId();
   if (!tid) return Promise.resolve();
   return fetch('/api/print-pcs', {
@@ -6938,6 +6997,73 @@ function _printPCSaveConfig(pc) {
     body: JSON.stringify({ pc_id: _printPCId(), ...pc })
   }).catch(() => {});
 }
+
+// ── Lista dos computadores da loja (cache de 1 min) ──────────────────
+// Usada na hora de imprimir pra saber quem é o dono do pedido completo e
+// da conta da mesa. Este computador entra sempre com a config local (a
+// mais nova), por cima do que estiver no servidor.
+const _printPCRegistroCache = { lista: null, ts: 0, promessa: null };
+async function _printPCRegistro() {
+  const agora = Date.now();
+  // Lista com mais de 15 s: relê do servidor antes de decidir (é rápido).
+  // Se o servidor demorar mais de 2,5 s, decide com a última lista que tem.
+  if (!_printPCRegistroCache.lista || agora - _printPCRegistroCache.ts > 15000) {
+    if (!_printPCRegistroCache.promessa) {
+      _printPCRegistroCache.promessa = _printPCCarregarOutros().then(l => {
+        // Falha de rede: mantém a lista anterior em vez de esvaziar
+        if (Array.isArray(l) && (l.length || !_printPCRegistroCache.lista)) _printPCRegistroCache.lista = l;
+        _printPCRegistroCache.ts = Date.now();
+      }).finally(() => { _printPCRegistroCache.promessa = null; });
+    }
+    await Promise.race([_printPCRegistroCache.promessa, new Promise(r => setTimeout(r, 2500))]);
+  }
+  const meuId = _printPCId();
+  const pc = _printPCGetConfig();
+  const eu = { pc_id: meuId, nome: pc.nome, printer: pc.printer, categorias: pc.categorias,
+    recibo: pc.recibo, reciboDesde: pc.reciboDesde, tipos: pc.tipos, _eu: true };
+  return [eu, ...(_printPCRegistroCache.lista || []).filter(o => o && o.pc_id !== meuId)];
+}
+
+// Quem imprime o pedido completo (com valores) de um tipo de pedido: entre
+// os computadores que marcaram "pedido completo" e aceitam esse tipo, o
+// último que marcou. Só ele imprime — os outros só a via de preparo.
+function _printPCDonoReciboDe(lista, tipo) {
+  const cands = lista.filter(o => o && o.recibo && _printPCTiposNorm(o.tipos)[tipo] !== false);
+  if (!cands.length) return null;
+  cands.sort((a, b) => ((b.reciboDesde || 0) - (a.reciboDesde || 0)) || String(a.pc_id).localeCompare(String(b.pc_id)));
+  return cands[0].pc_id;
+}
+async function _printPCSouDonoDoRecibo(tipo) {
+  try { return _printPCDonoReciboDe(await _printPCRegistro(), tipo) === _printPCId(); }
+  catch (_) { return true; }
+}
+
+// Conta da mesa (vem do garçom com o nome de uma impressora): imprime no
+// computador que tem essa impressora — se só UM computador tem esse nome.
+// Nome repetido em dois computadores (ex.: os dois "POS-80"), nome que
+// nenhum tem, ou sem nome: imprime o dono do pedido completo de mesa, senão
+// o primeiro computador que aceita mesa. Assim a conta sai uma vez só.
+async function _printPCImpressoraDaConta(printerName) {
+  const norm = v => String(v || '').trim().toLowerCase();
+  let lista;
+  try { lista = await _printPCRegistro(); } catch (_) { return _printPCGetConfig().printer || printerName || ''; }
+  const meuId = _printPCId();
+  const minha = _printPCGetConfig().printer || '';
+  const nome = norm(typeof _printResolveDeviceName === 'function' ? _printResolveDeviceName(printerName) : printerName);
+  const comEsse = nome ? lista.filter(o => o.printer && norm(o.printer) === nome) : [];
+  let dono = null;
+  if (comEsse.length === 1) dono = comEsse[0].pc_id;
+  else {
+    dono = _printPCDonoReciboDe(lista, 'mesa');
+    if (!dono) {
+      const mesa = lista.filter(o => _printPCTiposNorm(o.tipos).mesa !== false)
+        .sort((a, b) => String(a.pc_id).localeCompare(String(b.pc_id)));
+      dono = (mesa[0] || lista[0] || {}).pc_id || meuId;
+    }
+  }
+  return dono === meuId ? (minha || printerName || '') : null;
+}
+window._printPCImpressoraDaConta = _printPCImpressoraDaConta;
 
 // Itens já impressos NESTE computador (por item_id) — o mesmo item pode
 // chegar por mais de um caminho (tempo real, lançamento local, update da
@@ -6969,15 +7095,12 @@ function _printTiposDaImpressora(printerName, pcId) {
 }
 
 function _printPCItemEhMeu(item, pc) {
-  // Impressora por categoria / por produto (Roteamento) configurada na loja
-  // manda primeiro: a categoria A só sai na impressora escolhida pra ela,
-  // como funcionava antes da impressão por computador.
-  const dest = _printResolveItemDestino(item);
-  if (dest.blocked) return false;
-  if (dest.printer) {
-    const norm = v => String(v || '').trim().toLowerCase();
-    return !!pc.printer && norm(dest.printer) === norm(pc.printer);
-  }
+  // Regra única: cada computador imprime SÓ as categorias marcadas nele.
+  // (A antiga "impressora por categoria" da loja não decide mais nada aqui:
+  // ela comparava pelo NOME da impressora e, com duas impressoras de mesmo
+  // nome, saía nas duas. Na atualização ela vira marcação dos computadores.)
+  // Produto marcado "Não imprimir (bloquear)" continua não saindo.
+  if (_printResolveItemDestino(item).blocked) return false;
   const sel = new Set(pc.categorias || []);
   if (!sel.size) return false;
   if (sel.has('*')) return true; // todas as categorias, inclusive as criadas depois
@@ -7003,34 +7126,42 @@ async function _printPorComputador(order, ticket, cfg, fmt, opts = {}) {
   } else {
     // Tipo de pedido (delivery, mesa, retirada/balcão) que este computador
     // não imprime: não sai nada aqui. Reimpressão manual (acima) não filtra.
-    if (pc.tipos && pc.tipos[_printOrderType(order)] === false) return;
-    // A impressora deste computador, como está cadastrada na loja (o que
-    // aparece em "Imprime: ..."), também manda: se ela não imprime esse
-    // tipo de pedido, não sai nada aqui.
-    const _tiposImp = _printTiposDaImpressora(pc.printer, _printPCId());
-    if (_tiposImp && _tiposImp[_printOrderType(order)] === false) return;
+    // Vale só a marcação deste computador (a da lista "Impressoras" é a
+    // mesma, sincronizada) — antes eram duas marcações que podiam brigar.
+    const tipoPed = _printOrderType(order);
+    if (pc.tipos && pc.tipos[tipoPed] === false) return;
+    // "Imprimir bebidas" desligado: bebida pronta (refri, cerveja, água...)
+    // não sai em papel nenhum; continua na conta do cliente. Suco e drink
+    // da casa continuam saindo (precisam ser feitos).
+    const semBebida = localStorage.getItem('printBebidaSolo') === '0';
+    const ehBebidaPronta = it => semBebida && _printItemEhIndustrializado(it);
+    // Dono do pedido completo deste tipo (só um computador imprime). Pergunta
+    // antes de marcar os itens, pra não ter await no meio da marcação.
+    const souDonoRecibo = pc.recibo ? await _printPCSouDonoDoRecibo(tipoPed) : false;
     // Automático: só os itens das categorias deste computador. Marca como
     // impresso ANTES de qualquer await pra não sair duas vezes se o mesmo
     // item chegar por dois caminhos ao mesmo tempo.
     const impressos = _printPCImpressosLoad();
     meus = itens.filter(it => {
       if (_printResolveItemDestino(it).blocked) return false;
+      if (ehBebidaPronta(it)) return false;
       if (!_printPCItemEhMeu(it, pc)) return false;
       if (it.item_id && impressos[it.item_id]) return false;
       return true;
     });
     meus.forEach(it => { if (it.item_id) impressos[it.item_id] = Date.now(); });
     if (meus.length) _printPCImpressosSave(impressos);
-    // Recibo com valores: pedidos delivery/balcão.
-    incluirRecibo = pc.recibo && !order.mesa_num;
+    // Pedido completo com valores: delivery/balcão, só no computador dono.
+    incluirRecibo = souDonoRecibo && !order.mesa_num;
 
     // Mesa: o computador que imprime o recibo recebe a rodada que o garçom
     // acabou de lançar no MESMO modelo do pedido feito pelo link (nome da
     // loja, itens com valor e categoria, cliente/garçom, total da rodada).
     // Só os itens novos — a comanda da mesa vai recebendo rodadas.
-    if (pc.recibo && order.mesa_num) {
+    if (souDonoRecibo && order.mesa_num) {
       const rodada = itens.filter(it => {
         if (_printResolveItemDestino(it).blocked) return false;
+        if (ehBebidaPronta(it)) return false;
         return !(it.item_id && impressos['r:' + it.item_id]);
       });
       rodada.forEach(it => { if (it.item_id) impressos['r:' + it.item_id] = Date.now(); });
@@ -7107,6 +7238,7 @@ async function _printPCCarregarOutros() {
 
 function _printPCToggleLoja(ligar) {
   localStorage.setItem('printModoPC', ligar ? '1' : '0');
+  window._printModoPCMudouAgora = true;
   if (typeof _syncPrintConfigServer === 'function') _syncPrintConfigServer();
   _renderPrintPorComputador();
 }
@@ -7114,6 +7246,7 @@ window._printPCToggleLoja = _printPCToggleLoja;
 
 function _printPCSetCampo(campo, valor) {
   const pc = _printPCGetConfig();
+  if (campo === 'recibo') pc.reciboDesde = valor ? Date.now() : 0; // quem marca por último fica com o pedido completo
   pc[campo] = valor;
   _printPCSaveConfig(pc).then(() => _renderPrintPorComputador());
 }
@@ -7159,6 +7292,72 @@ async function _printPCTeste() {
 }
 window._printPCTeste = _printPCTeste;
 
+// Antiga "impressora por categoria" da loja (Setores por categoria) vira
+// marcação dos computadores, uma vez por computador: tira deste computador
+// as categorias mandadas para OUTRA impressora e marca as mandadas para a
+// impressora dele. Assim "categoria A só na impressora 1" continua valendo,
+// agora num lugar só (as marcações de cada computador).
+function _printPCMigrarRoteamento() {
+  try {
+    if (localStorage.getItem('printPCMigrRota1') === '1') return false;
+    if (!_printModoPCAtivo() || !window.ElectronPrint) return false;
+    const cats = _printGetRoutingCategories().filter(c => !c.ghost);
+    if (!cats.length) return false; // cardápio ainda não carregou: tenta depois
+    localStorage.setItem('printPCMigrRota1', '1');
+    const pc = _printPCGetConfig();
+    if (!pc.printer) return false;
+    const rotas = _getPrintSetoresCategoria() || {};
+    const rotasNorm = {};
+    Object.entries(rotas).forEach(([k, v]) => { if (v) rotasNorm[_printNormKey(k)] = v; });
+    if (!Object.keys(rotasNorm).length) return false;
+    const nomeDe = key => {
+      const id = String(key).startsWith('id:') ? String(key).slice(3) : null;
+      const c = id && typeof categories !== 'undefined' && Array.isArray(categories) ? categories.find(x => String(x.id) === id) : null;
+      return c ? [c.name, c.label] : [];
+    };
+    const rotaDe = c => {
+      for (const k of [c.key, c.label, ...nomeDe(c.key)]) {
+        if (!k) continue;
+        if (rotas[k]) return rotas[k];
+        if (rotasNorm[_printNormKey(k)]) return rotasNorm[_printNormKey(k)];
+      }
+      return '';
+    };
+    const norm = v => String(_printResolveDeviceName ? _printResolveDeviceName(v) : v || '').trim().toLowerCase();
+    const minha = norm(pc.printer);
+    const antes = pc.categorias.includes('*') ? cats.map(c => c.key) : pc.categorias.slice();
+    const novo = new Set(antes);
+    cats.forEach(c => {
+      const r = rotaDe(c);
+      if (!r) return;
+      if (norm(r) === minha) novo.add(c.key); else novo.delete(c.key);
+    });
+    const mudou = novo.size !== antes.length || antes.some(k => !novo.has(k));
+    if (!mudou) return false;
+    pc.categorias = [...novo];
+    _printPCSaveConfig(pc);
+    console.log('[PRINT PC] roteamento por categoria convertido em marcações deste computador:', pc.categorias);
+    return true;
+  } catch (e) { console.warn('[PRINT PC] migração do roteamento:', e?.message || e); return false; }
+}
+
+// Com a impressão por computador ligada, as opções antigas de roteamento
+// (modo das vias, impressora do caixa/cozinha, setores por categoria) não
+// valem — ficam escondidas pra não confundir. Desligou: voltam.
+function _printPCAplicarVisibilidade() {
+  const ativo = _printModoPCAtivo();
+  const pai = id => { const el = document.getElementById(id); return el ? el.closest('div') : null; };
+  const via = pai('print-via-mode-select');
+  const caixa = pai('print-rota-caixa');
+  const coz = document.getElementById('print-cozinha-wrap');
+  const set = document.getElementById('print-setores-wrap');
+  if (via) via.style.display = ativo ? 'none' : '';
+  if (caixa) caixa.style.display = ativo ? 'none' : '';
+  if (set) set.style.display = ativo ? 'none' : '';
+  if (coz) coz.style.display = ativo ? 'none' : (_normalizePrintViaMode(_printViaMode) === 'separado' ? '' : 'none');
+}
+window._printPCAplicarVisibilidade = _printPCAplicarVisibilidade;
+
 let _printPCRenderSeq = 0;
 async function _renderPrintPorComputador() {
   let wrap = document.getElementById('print-pc-wrap');
@@ -7174,126 +7373,174 @@ async function _renderPrintPorComputador() {
   const seq = ++_printPCRenderSeq;
   const ativo = _printModoPCAtivo();
   const esc = _printHtmlEscape;
+  _printPCAplicarVisibilidade();
 
   const toggleHtml = `
     <label style="display:flex;align-items:flex-start;gap:10px;padding:12px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;cursor:pointer">
       <input type="checkbox" ${ativo ? 'checked' : ''} onchange="_printPCToggleLoja(this.checked)" style="width:18px;height:18px;flex-shrink:0;margin-top:1px">
       <span>
         <span style="display:block;font-size:13px;font-weight:800">Impressão por computador</span>
-        <span style="display:block;font-size:11px;color:var(--muted);margin-top:2px">Cada computador imprime só as categorias e os tipos de pedido marcados nele, na impressora ligada nele. Ideal pra loja com mais de um computador.</span>
+        <span style="display:block;font-size:11px;color:var(--muted);margin-top:2px">Para loja com mais de um computador. Cada computador imprime só o que está marcado nele, na impressora ligada nele.</span>
       </span>
     </label>`;
 
   if (!ativo) { wrap.innerHTML = toggleHtml; return; }
 
-  if (!window.ElectronPrint) {
-    wrap.innerHTML = toggleHtml + `
-      <div style="margin-top:8px;padding:10px 12px;border-radius:8px;background:rgba(234,179,8,.1);border:1px solid rgba(234,179,8,.35);font-size:11px">
-        Modo ligado. A configuração de cada computador é feita dentro do <b>EstimaFood Print</b> naquele computador. Este aparelho não imprime automático nesse modo.
-      </div>`;
+  if (window.ElectronPrint && _printPCMigrarRoteamento()) {
+    sbToast('ok', 'As impressoras por categoria viraram marcações deste computador. Confira abaixo.');
+  }
+
+  const [printersRaw, todos] = await Promise.all([
+    window.ElectronPrint?.getPrinters ? window.ElectronPrint.getPrinters().catch(() => []) : Promise.resolve([]),
+    (_printPCRegistroCache.ts = 0, _printPCRegistro().catch(() => []))
+  ]);
+  if (seq !== _printPCRenderSeq) return; // render mais novo já começou
+
+  const meuId = _printPCId();
+  const noApp = !!window.ElectronPrint;
+  // Fora do EstimaFood Print este aparelho não é um computador de impressão:
+  // mostra só os computadores que estão no servidor.
+  const lista = noApp ? todos : (_printPCRegistroCache.lista || []).slice();
+  _printPCOutros = lista.filter(o => !o._eu);
+
+  const cats = _printGetRoutingCategories().filter(c => !c.ghost);
+  const labelDe = new Map(cats.map(c => [c.key, c.label]));
+  const temCat = (o, key) => (o.categorias || []).some(k => k === '*' || k === key || _printNormKey(k) === _printNormKey(key));
+  const nomePC = o => o._eu ? (o.nome || 'Este computador') : (o.nome || 'Outro computador');
+
+  // ── Resumo: o que sai em cada computador ──
+  const donoRecibo = {};
+  _PRINT_PC_TIPOS.forEach(t => { donoRecibo[t.key] = _printPCDonoReciboDe(lista, t.key); });
+  const linhas = lista.map(o => {
+    const tipos = _printPCTiposNorm(o.tipos);
+    const ped = _PRINT_PC_TIPOS.filter(t => tipos[t.key]).map(t => t.label);
+    const todas = (o.categorias || []).includes('*');
+    const catsTxt = todas ? 'Todas as categorias'
+      : (o.categorias || []).length ? (o.categorias || []).map(k => labelDe.get(k) || k).join(', ') : 'Nenhuma categoria';
+    const completo = _PRINT_PC_TIPOS.filter(t => donoRecibo[t.key] === o.pc_id).map(t => t.label.toLowerCase());
+    return `<div style="padding:10px 12px;border-bottom:1px solid var(--border);font-size:12px;line-height:1.5">
+      <div style="display:flex;gap:6px;align-items:baseline;flex-wrap:wrap">
+        <b style="font-size:13px">${esc(nomePC(o))}</b>
+        ${o._eu ? '<span style="font-size:10px;font-weight:700;color:var(--accent,#3b82f6)">este computador</span>' : ''}
+        <span style="color:var(--muted)">· ${esc(o.printer || 'impressora padrão')}</span>
+      </div>
+      <div><span style="color:var(--muted)">Pedidos:</span> ${ped.length ? esc(ped.join(', ')) : '<span style="color:var(--danger,#dc2626)">nenhum</span>'}</div>
+      <div><span style="color:var(--muted)">Categorias:</span> ${esc(catsTxt)}</div>
+      ${completo.length ? `<div><span style="color:var(--muted)">Pedido completo com valores:</span> ${esc(completo.join(', '))}</div>` : ''}
+    </div>`;
+  }).join('');
+
+  // ── Avisos ──
+  const avisos = [];
+  const semDono = cats.filter(c => !lista.some(o => temCat(o, c.key))).map(c => c.label);
+  if (semDono.length) avisos.push(['erro', `<b>Não saem em nenhum computador:</b> ${esc(semDono.join(', '))}.`]);
+  const emDois = cats.map(c => ({ c, pcs: lista.filter(o => temCat(o, c.key)) })).filter(x => x.pcs.length > 1);
+  if (emDois.length) avisos.push(['atencao', `<b>Saem em mais de um computador:</b> ${emDois.map(x => `${esc(x.c.label)} (${esc(x.pcs.map(nomePC).join(' e '))})`).join(', ')}. Se não for de propósito, desmarque num deles.`]);
+  const tiposSem = _PRINT_PC_TIPOS.filter(t => lista.length && !lista.some(o => _printPCTiposNorm(o.tipos)[t.key]));
+  if (tiposSem.length) avisos.push(['erro', `<b>Pedidos de ${esc(tiposSem.map(t => t.label.toLowerCase()).join(' e '))} não saem em nenhum computador.</b>`]);
+  const semCompleto = _PRINT_PC_TIPOS.filter(t => lista.some(o => _printPCTiposNorm(o.tipos)[t.key]) && !donoRecibo[t.key]);
+  if (semCompleto.length && lista.length) avisos.push(['atencao', `Nenhum computador imprime o pedido completo com valores de ${esc(semCompleto.map(t => t.label.toLowerCase()).join(' e '))}.`]);
+  const nomesRep = {};
+  lista.forEach(o => { const k = String(o.printer || '').trim().toLowerCase(); if (k) (nomesRep[k] ||= []).push(o); });
+  const rep = Object.values(nomesRep).filter(a => a.length > 1);
+  if (rep.length) avisos.push(['info', `Os computadores ${esc(rep[0].map(nomePC).join(' e '))} têm impressora com o mesmo nome (${esc(rep[0][0].printer)}). Tudo bem: cada um imprime só o que está marcado nele.`]);
+  if (semBebidaAviso()) avisos.push(['info', '"Imprimir bebidas" está desligado: refrigerante, cerveja e água não saem na via de preparo de nenhum computador.']);
+  function semBebidaAviso() { return localStorage.getItem('printBebidaSolo') === '0'; }
+  const corAviso = { erro: ['rgba(239,68,68,.08)', 'rgba(239,68,68,.35)'], atencao: ['rgba(234,179,8,.1)', 'rgba(234,179,8,.35)'], info: ['var(--surface2)', 'var(--border)'] };
+  const avisosHtml = avisos.map(([tipo, txt]) => `<div style="padding:9px 12px;border-radius:8px;background:${corAviso[tipo][0]};border:1px solid ${corAviso[tipo][1]};font-size:11.5px;line-height:1.45">${txt}</div>`).join('');
+
+  const resumoHtml = `
+    <div style="border:1px solid var(--border);border-radius:10px;overflow:hidden">
+      <div style="padding:10px 12px;background:var(--surface2);font-size:12px;font-weight:800;border-bottom:1px solid var(--border)">O que sai em cada computador</div>
+      ${linhas || '<div style="padding:10px 12px;font-size:11.5px;color:var(--muted)">Nenhum computador configurado ainda. Abra o EstimaFood Print em cada computador e configure aqui mesmo, nesta tela.</div>'}
+    </div>`;
+
+  if (!noApp) {
+    wrap.innerHTML = toggleHtml + `<div style="margin-top:10px;display:flex;flex-direction:column;gap:8px">
+      ${resumoHtml}${avisosHtml}
+      <div style="font-size:11px;color:var(--muted)">Para mudar o que cada computador imprime, abra esta tela no <b>EstimaFood Print</b> daquele computador. Este aparelho não imprime sozinho nesse modo.</div>
+    </div>`;
     return;
   }
 
-  const [printersRaw, outros] = await Promise.all([
-    window.ElectronPrint.getPrinters ? window.ElectronPrint.getPrinters().catch(() => []) : Promise.resolve([]),
-    _printPCCarregarOutros()
-  ]);
-  if (seq !== _printPCRenderSeq) return; // render mais novo já começou
-  _printPCOutros = outros;
-
+  // ── Este computador ──
   const pc = _printPCGetConfig();
-  const meuId = _printPCId();
   const printers = (Array.isArray(printersRaw) ? printersRaw : [])
     .map(p => String((p && typeof p === 'object') ? (p.name || '') : (p || '')).trim()).filter(Boolean);
   if (pc.printer && !printers.includes(pc.printer)) printers.unshift(pc.printer);
-
-  const outrosPCs = outros.filter(o => o.pc_id !== meuId);
-  const donosDe = (key) => outrosPCs.filter(o => (o.categorias || []).some(k => k === '*' || k === key || _printNormKey(k) === _printNormKey(key))).map(o => o.nome || 'Outro PC');
+  const outros = lista.filter(o => !o._eu);
   const todasAqui = (pc.categorias || []).includes('*');
-
-  const cats = _printGetRoutingCategories().filter(c => !c.ghost);
-  const semDono = [];
   const catsHtml = todasAqui ? '' : cats.map(c => {
     const marcado = pc.categorias.includes(c.key);
-    const outrosDonos = donosDe(c.key);
-    if (!marcado && !outrosDonos.length) semDono.push(c.label);
-    const tag = outrosDonos.length
-      ? `<span style="font-size:10px;color:var(--muted);margin-left:auto;white-space:nowrap">também: ${esc(outrosDonos.join(', '))}</span>`
-      : '';
+    const outrosDonos = outros.filter(o => temCat(o, c.key)).map(nomePC);
     return `<label style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--border);font-size:12px;cursor:pointer">
       <input type="checkbox" ${marcado ? 'checked' : ''} data-cat="${esc(c.key)}" onchange="_printPCToggleCategoria(this.dataset.cat,this.checked)" style="width:16px;height:16px;flex-shrink:0">
       <span style="font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.label)}</span>
-      ${tag}
+      ${outrosDonos.length ? `<span style="font-size:10px;color:var(--muted);margin-left:auto;white-space:nowrap">também sai em: ${esc(outrosDonos.join(', '))}</span>` : ''}
     </label>`;
   }).join('');
-
-  const reciboOutros = outrosPCs.filter(o => o.recibo).map(o => o.nome || 'Outro PC');
   const tiposPc = _printPCTiposNorm(pc.tipos);
-  const tiposFora = _PRINT_PC_TIPOS.filter(t => !tiposPc[t.key]);
-  const tiposHtml = `
-      <div>
-        <label class="form-label">Pedidos que este computador imprime</label>
-        <div style="display:flex;flex-wrap:wrap;gap:8px">
-          ${_PRINT_PC_TIPOS.map(t => `<label style="display:flex;align-items:center;gap:6px;padding:7px 10px;border:1px solid var(--border);border-radius:8px;font-size:12px;font-weight:700;cursor:pointer">
-            <input type="checkbox" ${tiposPc[t.key] ? 'checked' : ''} onchange="_printPCToggleTipo('${t.key}', this.checked)" style="width:16px;height:16px">
-            ${esc(t.label)}
-          </label>`).join('')}
-        </div>
-        ${tiposFora.length === _PRINT_PC_TIPOS.length
-          ? `<div style="font-size:11px;color:var(--danger,#dc2626);margin-top:6px">Com tudo desmarcado, este computador não imprime nenhum pedido sozinho.</div>`
-          : tiposFora.length
-            ? `<div style="font-size:11px;color:var(--muted);margin-top:6px">Pedidos de ${esc(tiposFora.map(t => t.label.toLowerCase()).join(' e '))} não saem aqui. Marque esse tipo em outro computador, senão eles não imprimem em lugar nenhum.</div>`
-            : ''}
-      </div>`;
-  const avisoSemDono = semDono.length
-    ? `<div style="padding:10px 12px;border-radius:8px;background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.35);font-size:11px">
-        ⚠️ <b>Sem computador:</b> ${esc(semDono.join(', '))}. Itens dessas categorias não vão imprimir em lugar nenhum.
-      </div>` : '';
-  const outrosHtml = outrosPCs.length
-    ? `<div style="font-size:11px;color:var(--muted)">Outros computadores: ${outrosPCs.map(o => `<b>${esc(o.nome || 'Sem nome')}</b> (${esc(o.printer || 'padrão')}, ${(o.categorias || []).includes('*') ? 'todas as categorias' : (o.categorias || []).length + ' categoria(s)'}${o.recibo ? ', recibo' : ''})`).join(' · ')}</div>`
-    : `<div style="font-size:11px;color:var(--muted)">Nenhum outro computador configurado ainda. Configure também no outro computador, dentro do EstimaFood Print dele.</div>`;
+  // Quem tem o pedido completo hoje (outro computador) — marcar aqui tira de lá
+  const reciboOutro = outros.filter(o => o.recibo && _PRINT_PC_TIPOS.some(t => tiposPc[t.key] && donoRecibo[t.key] === o.pc_id)).map(nomePC);
 
   wrap.innerHTML = toggleHtml + `
-    <div style="margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:10px;display:flex;flex-direction:column;gap:10px">
-      <div style="font-size:12px;font-weight:800">Este computador</div>
-      <div>
-        <label class="form-label">Nome deste computador</label>
-        <input class="form-input" value="${esc(pc.nome)}" placeholder="Ex: Cozinha, Baixo, Caixa" maxlength="30"
-          onchange="_printPCSetCampo('nome', this.value.trim())">
-      </div>
-      <div>
-        <label class="form-label">Impressora deste computador</label>
-        <div style="display:flex;gap:8px">
-          <select class="form-input" onchange="_printPCSetCampo('printer', this.value)" style="flex:1">
-            <option value="">Padrão do Windows</option>
-            ${printers.map(p => `<option value="${esc(p)}" ${p === pc.printer ? 'selected' : ''}>${esc(p)}</option>`).join('')}
-          </select>
-          <button type="button" class="btn bg" onclick="_printPCTeste()" style="white-space:nowrap">Testar</button>
+    <div style="margin-top:10px;display:flex;flex-direction:column;gap:10px">
+      ${resumoHtml}
+      ${avisosHtml}
+      <div style="padding:12px;border:1.5px solid var(--accent,#3b82f6);border-radius:10px;display:flex;flex-direction:column;gap:12px">
+        <div style="font-size:13px;font-weight:800">Este computador</div>
+        <div style="display:grid;grid-template-columns:minmax(0,1fr);gap:10px">
+          <div>
+            <label class="form-label">Nome</label>
+            <input class="form-input" value="${esc(pc.nome)}" placeholder="Ex: Cozinha, Caixa, Bar" maxlength="30"
+              onchange="_printPCSetCampo('nome', this.value.trim())">
+          </div>
+          <div>
+            <label class="form-label">Impressora</label>
+            <div style="display:flex;gap:8px">
+              <select class="form-input" onchange="_printPCSetCampo('printer', this.value)" style="flex:1;min-width:0">
+                <option value="">Padrão do Windows</option>
+                ${printers.map(p => `<option value="${esc(p)}" ${p === pc.printer ? 'selected' : ''}>${esc(p)}</option>`).join('')}
+              </select>
+              <button type="button" class="btn bg" onclick="_printPCTeste()" style="white-space:nowrap">Testar</button>
+            </div>
+          </div>
+        </div>
+        <div>
+          <label class="form-label">1. Quais pedidos saem aqui</label>
+          <div style="display:flex;flex-wrap:wrap;gap:8px">
+            ${_PRINT_PC_TIPOS.map(t => `<label style="display:flex;align-items:center;gap:6px;padding:7px 10px;border:1px solid var(--border);border-radius:8px;font-size:12px;font-weight:700;cursor:pointer">
+              <input type="checkbox" ${tiposPc[t.key] ? 'checked' : ''} onchange="_printPCToggleTipo('${t.key}', this.checked)" style="width:16px;height:16px">
+              ${esc(t.label)}
+            </label>`).join('')}
+          </div>
+        </div>
+        <div>
+          <label class="form-label">2. Quais categorias saem aqui</label>
+          <label style="display:flex;align-items:center;gap:8px;padding:8px 10px;margin-bottom:6px;border:1px solid var(--border);border-radius:8px;font-size:12px;font-weight:700;cursor:pointer">
+            <input type="checkbox" ${todasAqui ? 'checked' : ''} onchange="_printPCToggleTodas(this.checked)" style="width:16px;height:16px">
+            Todas as categorias <span style="font-weight:500;color:var(--muted)">(inclusive as criadas depois)</span>
+          </label>
+          ${todasAqui ? '' : `<div style="border:1px solid var(--border);border-radius:8px;max-height:320px;overflow-y:auto">
+            ${catsHtml || '<div style="padding:10px;font-size:11px;color:var(--muted)">Nenhuma categoria no cardápio.</div>'}
+          </div>`}
+          <div style="font-size:10.5px;color:var(--muted);margin-top:5px">Sai aqui a via de preparo, sem valores, só com os itens dessas categorias.</div>
+        </div>
+        <div>
+          <label class="form-label">3. Pedido completo com valores</label>
+          <label style="display:flex;align-items:flex-start;gap:8px;font-size:12px;cursor:pointer">
+            <input type="checkbox" ${pc.recibo ? 'checked' : ''} onchange="_printPCSetCampo('recibo', this.checked)" style="width:16px;height:16px;flex-shrink:0;margin-top:1px">
+            <span><b>Imprimir aqui o pedido completo</b> (todos os itens, total, pagamento, troco e endereço).
+              <span style="display:block;color:var(--muted);font-size:11px;margin-top:2px">Sai em um computador só. ${!pc.recibo && reciboOutro.length ? `Hoje sai em: <b>${esc(reciboOutro.join(', '))}</b> — marcando aqui, passa a sair só aqui.` : ''}</span>
+            </span>
+          </label>
+          ${pc.recibo ? `<label style="display:flex;align-items:center;gap:8px;font-size:12px;cursor:pointer;margin:8px 0 0 24px">
+            <input type="checkbox" ${pc.viaPreparo ? 'checked' : ''} onchange="_printPCSetCampo('viaPreparo', this.checked)" style="width:16px;height:16px">
+            <span>Junto, imprimir também a via de preparo das categorias marcadas</span>
+          </label>` : ''}
         </div>
       </div>
-      ${tiposHtml}
-      <label style="display:flex;align-items:center;gap:8px;font-size:12px;cursor:pointer">
-        <input type="checkbox" ${pc.recibo ? 'checked' : ''} onchange="_printPCSetCampo('recibo', this.checked)" style="width:16px;height:16px">
-        <span><b>Imprimir recibo do caixa aqui</b> <span style="color:var(--muted)">(pedido completo com valores — delivery/balcão)</span></span>
-      </label>
-      ${pc.recibo ? `<label style="display:flex;align-items:center;gap:8px;font-size:12px;cursor:pointer;margin-left:24px">
-        <input type="checkbox" ${pc.viaPreparo ? 'checked' : ''} onchange="_printPCSetCampo('viaPreparo', this.checked)" style="width:16px;height:16px">
-        <span>Junto com o recibo, imprimir também a via de preparo <span style="color:var(--muted)">(sem valores)</span></span>
-      </label>` : ''}
-      ${!pc.recibo && !reciboOutros.length ? `<div style="font-size:10px;color:var(--warn,#c99b3a)">Nenhum computador está imprimindo o recibo do caixa.</div>` : ''}
-      <div>
-        <label class="form-label">Categorias que este computador imprime</label>
-        <label style="display:flex;align-items:center;gap:8px;padding:8px 10px;margin-bottom:6px;border:1px solid var(--border);border-radius:8px;font-size:12px;font-weight:700;cursor:pointer">
-          <input type="checkbox" ${todasAqui ? 'checked' : ''} onchange="_printPCToggleTodas(this.checked)" style="width:16px;height:16px">
-          Todas as categorias <span style="font-weight:500;color:var(--muted)">(inclusive as que você criar depois)</span>
-        </label>
-        ${todasAqui ? '' : `<div style="border:1px solid var(--border);border-radius:8px;max-height:320px;overflow-y:auto">
-          ${catsHtml || '<div style="padding:10px;font-size:11px;color:var(--muted)">Nenhuma categoria no cardápio.</div>'}
-        </div>`}
-      </div>
-      ${avisoSemDono}
-      ${outrosHtml}
-      <div style="font-size:10px;color:var(--muted)">Com esse modo ligado, "Modo das vias", "Setores por categoria" e as impressoras de caixa/cozinha abaixo não são usados pra impressão automática. O app do garçom só lança o pedido; quem imprime são os computadores.</div>
+      <div style="font-size:10.5px;color:var(--muted);line-height:1.45">Nesse modo valem só as marcações de cada computador. O app do garçom só lança o pedido; quem imprime são os computadores. "Imprimir bebidas" e os produtos marcados para não imprimir continuam valendo.</div>
     </div>`;
 }
 window._renderPrintPorComputador = _renderPrintPorComputador;
@@ -7302,6 +7549,7 @@ window._renderPrintPorComputador = _renderPrintPorComputador;
 // pra aparecer pros outros computadores mesmo se ninguém mexer na tela.
 setTimeout(() => {
   if (_printModoPCAtivo() && window.ElectronPrint && localStorage.getItem('printPCConfig')) {
-    _printPCSaveConfig(_printPCGetConfig());
+    // Converte a antiga impressora por categoria (uma vez) antes de publicar
+    if (!_printPCMigrarRoteamento()) _printPCSaveConfig(_printPCGetConfig());
   }
 }, 8000);
