@@ -956,6 +956,28 @@ function _pixTaxaSincronizarPix(db, tenantId, desde) {
       WHERE tenant_id=? AND COALESCE(via_plataforma,0)=1 AND status='aprovado' AND created_at >= ?`).run(tenantId, d)
   } catch {}
 }
+// Pix de pedidos da loja que foram para pagar a taxa de serviço, com quanto
+// faltava antes e quanto ficou faltando depois de cada um (conta corrida do
+// extrato). Usado no histórico do Pix, no detalhe do pedido e nos relatórios.
+function _taxaServicoRepasses(db, tenantId) {
+  const out = new Map()
+  try {
+    let corrente = 0
+    for (const r of db.prepare(`SELECT x.id, x.tipo, x.valor, x.created_at, x.pagamento_id, p.order_id, COALESCE(p.via_taxa_servico,0) AS via
+        FROM pix_plat_taxa x LEFT JOIN pagamentos_pix p ON p.id = x.pagamento_id
+        WHERE x.tenant_id=? ORDER BY x.created_at, x.id`).all(tenantId)) {
+      const antes = _r2(corrente)
+      corrente += Number(r.valor) || 0
+      if (r.tipo === 'pix' && Number(r.via) === 1 && r.pagamento_id) {
+        const v = _r2(Math.abs(Number(r.valor) || 0))
+        out.set(Number(r.pagamento_id), { pagamento_id: r.pagamento_id, order_id: r.order_id || null, valor: v, quando: r.created_at,
+          faltava: Math.max(0, antes), falta_depois: Math.max(0, _r2(antes - v)) })
+      }
+    }
+  } catch {}
+  return out
+}
+
 // O que já foi gerado e ainda não entrou na conta do dia (os dias depois do
 // último fechamento, até agora). Só para mostrar na tela — a cobrança em si
 // continua fechando às 4h.
@@ -8167,6 +8189,28 @@ module.exports = async function handleRoutes(req, res, ctx) {
   // ── Saldo da carteira ────────────────────────────────
   // Taxa de serviço do Pix: os pedidos de um dia que tiveram os R$ 0,99
   // (gestor confere quem pagou). Cancelados aparecem marcados, sem contar.
+  // Pix de pedidos que foram para a taxa de serviço — para o detalhe do pedido
+  // (?order_id=) e para os relatórios (?de=&ate=, datas no formato do banco)
+  if (req.method === 'GET' && upath === '/api/gestor/taxa-servico-repasses') {
+    const tid = req.headers['x-tenant-id']
+    if (!tid || !validarSessaoGestor(req, tid)) { send(res, 401, { error: 'Sessão expirada. Entre de novo no painel.' }); return true }
+    try {
+      const oid = Number(params.get('order_id') || 0)
+      const de = String(params.get('de') || ''), ate = String(params.get('ate') || '')
+      const orders = new Map()
+      let lista = [..._taxaServicoRepasses(db, tid).values()]
+      if (oid) lista = lista.filter(r => Number(r.order_id) === oid)
+      else if (de && ate) lista = lista.filter(r => r.quando >= de && r.quando < ate)
+      for (const r of lista) if (r.order_id && !orders.has(r.order_id)) {
+        const o = db.prepare('SELECT order_num, client FROM orders WHERE id=? AND tenant_id=?').get(r.order_id, tid)
+        orders.set(r.order_id, o || {})
+      }
+      lista = lista.map(r => ({ ...r, pedido: orders.get(r.order_id)?.order_num || r.order_id, cliente: orders.get(r.order_id)?.client || null }))
+      send(res, 200, { ok: true, repasses: lista, total: _r2(lista.reduce((a, r) => a + r.valor, 0)) })
+    } catch (e) { send(res, 500, { error: e.message }) }
+    return true
+  }
+
   if (req.method === 'GET' && upath === '/api/carteira/taxa-servico-pedidos') {
     const tid = req.headers['x-tenant-id']
     if (!tid) { send(res, 400, { error: 'x-tenant-id obrigatório' }); return true }
@@ -8206,6 +8250,14 @@ module.exports = async function handleRoutes(req, res, ctx) {
       const _comTaxaServico = !!_semTaxaAdm && (() => { try { db.prepare('SELECT via_taxa_servico FROM pagamentos_pix LIMIT 0').all(); return true } catch { return false } })()
       const ultimosPix   = db.prepare("SELECT *, " + (_comTaxaServico ? "COALESCE(via_taxa_servico,0)" : "0") + " AS repasse_taxa_servico FROM pagamentos_pix WHERE tenant_id=? AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%'"
         + (_comTaxaServico ? " AND (COALESCE(via_plataforma,0)=0 OR (COALESCE(via_taxa_servico,0)=1 AND status='aprovado'))" : _semTaxaAdm) + " ORDER BY created_at DESC LIMIT 10").all(tid)
+      // Pix que pagou a taxa de serviço: quanto abateu e quanto ficou faltando
+      if (ultimosPix.some(p => Number(p.repasse_taxa_servico) === 1)) {
+        const rep = _taxaServicoRepasses(db, tid)
+        for (const p of ultimosPix) {
+          const r = Number(p.repasse_taxa_servico) === 1 ? rep.get(Number(p.id)) : null
+          if (r) { p.taxa_abatido = r.valor; p.taxa_faltava = r.faltava; p.taxa_falta_depois = r.falta_depois }
+        }
+      }
       const pixPendentes = db.prepare("SELECT COUNT(*) as c, COALESCE(SUM(valor),0) as v FROM pagamentos_pix WHERE tenant_id=? AND status='pendente' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%'" + _semTaxaAdm).get(tid)
 
       // Cartão online aprovados (taxa = 7% já descontada na hora do pagamento)

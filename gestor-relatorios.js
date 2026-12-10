@@ -864,7 +864,7 @@ async function renderDesempenho() {
       .lt('created_at', ate)
       .order('created_at', { ascending: true });
 
-    const orders = allOrders || [];
+    const orders = (allOrders || []).map(_relSemTaxaServ);
     console.log('[DESEMPENHO]', _desempPrd, '| desde:', since, '| ate:', ate, '| pedidos:', orders.length);
     const entregues = orders.filter(o => ['pronto','saiu','entregue','finalizado'].includes(o.status));
 
@@ -1208,7 +1208,8 @@ async function renderRelatorios() {
       fetch('/api/clientes-gestor', { headers: { 'Content-Type':'application/json', 'x-tenant-id': (() => { try { return JSON.parse(sessionStorage.getItem('sys_session')||'{}').tenant_id||'' } catch{return''} })() } }).then(r=>r.ok?r.json():[]).then(d=>({data:d})).catch(()=>({data:[]}))
     ]);
 
-    const mesPedidos = periodOrdersRaw || [];
+    // A taxa de serviço do Pix (R$ 0,99 do cliente) é da plataforma: sai do faturamento
+    const mesPedidos = (periodOrdersRaw || []).map(_relSemTaxaServ);
     const mesValidos = mesPedidos.filter(o => ['pronto','saiu','entregue','finalizado'].includes(o.status));
     const allYear    = anoOrdersRaw || [];
 
@@ -1532,6 +1533,7 @@ async function renderRelatorios() {
           </div>
         </div>`).join('')
         : '<div style="color:var(--muted);font-size:12px;padding:12px">Sem dados</div>';
+      _relTaxaServBloco(fatPagEl, mesValidos, iniISO, fimISO);
     }
 
     // ─── Origem (plataforma) ─────────────────────────────
@@ -5603,6 +5605,41 @@ function _printSeparaTaxaServico(order) {
   const t = parseFloat(order.total);
   return { ...order, items: its.filter(i => !(i && i.taxa_servico_pix)),
     total: isNaN(t) ? order.total : Math.round((t - fee) * 100) / 100, _taxaServicoPix: Math.round(fee * 100) / 100 };
+}
+
+// Relatórios: tira a taxa de serviço do total do pedido (ela é da plataforma)
+function _relSemTaxaServ(o) {
+  if (!o) return o;
+  let its = o.items;
+  if (typeof its === 'string') { if (!its.includes('taxa_servico_pix')) return o; try { its = JSON.parse(its); } catch (e) { return o; } }
+  if (!Array.isArray(its) || !its.some(i => i && i.taxa_servico_pix)) return o;
+  return _printSeparaTaxaServico({ ...o, items: its });
+}
+// Bloco "Taxa de serviço do Pix" embaixo da receita por pagamento
+async function _relTaxaServBloco(el, pedidos, ini, fim) {
+  if (!el) return;
+  const comTaxa = pedidos.filter(o => (o._taxaServicoPix || 0) > 0.004);
+  const pagoCli = comTaxa.reduce((s, o) => s + o._taxaServicoPix, 0);
+  let rep = { repasses: [], total: 0 };
+  try {
+    const s = (typeof _sessao !== 'undefined' && _sessao) || JSON.parse(sessionStorage.getItem('sys_session') || '{}');
+    const h = { 'x-tenant-id': String(s.tenant_id || '') }; if (s.token) h.Authorization = 'Bearer ' + s.token;
+    const r = await fetch('/api/gestor/taxa-servico-repasses?de=' + encodeURIComponent(ini) + '&ate=' + encodeURIComponent(fim), { headers: h });
+    if (r.ok) rep = await r.json();
+  } catch (e) {}
+  if (!comTaxa.length && !(rep.repasses || []).length) return;
+  const m = v => 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',');
+  const lista = (rep.repasses || []).slice(-8).reverse().map(x => `
+    <div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:5px 0;border-top:1px solid var(--border)">
+      <span>Pedido #${x.pedido}${x.cliente ? ' · ' + String(x.cliente).replace(/[<>&"]/g, '') : ''}</span>
+      <span style="white-space:nowrap"><b>${m(x.valor)}</b> <span style="color:var(--muted)">· ${x.falta_depois > 0.004 ? 'faltou ' + m(x.falta_depois) : 'quitou'}</span></span>
+    </div>`).join('');
+  const box = document.createElement('div');
+  box.style.cssText = 'margin-top:16px;padding:12px 14px;border-radius:12px;background:var(--surface2);border:1px solid var(--border)';
+  box.innerHTML = `<div style="font-size:12.5px;font-weight:700;margin-bottom:6px">Taxa de serviço do Pix</div>
+    ${comTaxa.length ? `<div style="font-size:12px;color:var(--muted);line-height:1.5">${comTaxa.length} pedido${comTaxa.length > 1 ? 's' : ''} com taxa de serviço: os clientes pagaram <b style="color:var(--text)">${m(pagoCli)}</b>. Esse valor é da plataforma e não entra no faturamento acima.</div>` : ''}
+    ${(rep.repasses || []).length ? `<div style="font-size:12px;color:var(--muted);line-height:1.5;margin-top:6px">${rep.repasses.length > 1 ? `O Pix de ${rep.repasses.length} pedidos foi` : 'O Pix de 1 pedido foi'} para pagar a taxa: <b style="color:var(--text)">${m(rep.total)}</b>. ${rep.repasses.length > 1 ? 'Esses pedidos contam' : 'Esse pedido conta'} como venda normal; o dinheiro abateu a taxa.</div>${lista}` : ''}`;
+  el.appendChild(box);
 }
 
 async function printOrder(order, opts = {}) {

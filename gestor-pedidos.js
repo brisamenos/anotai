@@ -1032,6 +1032,38 @@ function openOrderDetail(id) {
     taxaServRow.style.display = _odTaxaServ > 0.004 ? '' : 'none';
     taxaServRow.innerHTML = '<span>Taxa de serviço</span><span>' + fmt(_odTaxaServ) + '</span>';
   }
+  // Aviso quando o Pix deste pedido foi usado para pagar a taxa de serviço
+  let repBox = document.getElementById('od-taxa-repasse');
+  if (!repBox) {
+    const totalRow = document.getElementById('od-total')?.closest('.od-total-row');
+    if (totalRow) {
+      repBox = document.createElement('div');
+      repBox.id = 'od-taxa-repasse';
+      repBox.style.cssText = 'display:none;margin-top:10px;padding:10px 12px;border-radius:10px;background:rgba(37,99,235,.10);border:1px solid rgba(37,99,235,.25);font-size:12.5px;line-height:1.5';
+      totalRow.parentNode.insertBefore(repBox, totalRow.nextSibling);
+    }
+  }
+  if (repBox) {
+    repBox.style.display = 'none'; repBox.innerHTML = '';
+    if (String(o.pag || '').toLowerCase() === 'pix' && o.id) {
+      const _repOid = o.id;
+      (async () => {
+        try {
+          const s = (typeof _sessao !== 'undefined' && _sessao) || JSON.parse(sessionStorage.getItem('sys_session') || '{}');
+          const h = { 'x-tenant-id': String(s.tenant_id || '') }; if (s.token) h.Authorization = 'Bearer ' + s.token;
+          const r = await fetch('/api/gestor/taxa-servico-repasses?order_id=' + encodeURIComponent(_repOid), { headers: h });
+          const d = await r.json().catch(() => ({}));
+          const x = r.ok && d.repasses && d.repasses[0];
+          if (!x || repBox.dataset.oid !== String(_repOid)) return;
+          repBox.innerHTML = '<b>Este Pix pagou a taxa de serviço</b><br>'
+            + 'O valor de ' + fmt(x.valor) + ' foi para a plataforma e abateu da taxa de serviço. '
+            + 'Faltava ' + fmt(x.faltava) + '; ' + (x.falta_depois > 0.004 ? 'agora falta ' + fmt(x.falta_depois) + '.' : 'agora está tudo pago.');
+          repBox.style.display = '';
+        } catch (e) {}
+      })();
+    }
+    repBox.dataset.oid = String(o.id || '');
+  }
 
   // Troco
   const _odTotalFinal = parseFloat(o.total || 0) + parseFloat(o.taxa || 0);

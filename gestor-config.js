@@ -769,6 +769,11 @@ function _renderPixHistorico(pagamentos) {
       <div>
         <div style="font-weight:600;font-size:13px">${_fmtR(p.valor)} <span style="font-weight:500;color:var(--muted);font-size:12.5px">repassado como taxa de serviço</span></div>
         <div style="font-size:12.5px;color:var(--muted);margin-top:2px">${p.payer_name||'—'} · Pedido #${_orderNum(p.order_id||0)} · ${new Date(p.created_at).toLocaleDateString('pt-BR')}</div>
+        ${p.taxa_abatido != null ? `<div style="font-size:12px;margin-top:5px;padding:6px 10px;border-radius:8px;background:var(--surface2);color:var(--text-2,var(--muted));line-height:1.45">
+          Abatido da taxa de serviço: <b style="color:var(--text)">${_fmtR(p.taxa_abatido)}</b>
+          · faltava ${_fmtR(p.taxa_faltava)}
+          · ${Number(p.taxa_falta_depois) > 0.004 ? `agora falta <b style="color:var(--orange)">${_fmtR(p.taxa_falta_depois)}</b>` : '<b style="color:var(--success)">quitou tudo</b>'}
+        </div>` : ''}
       </div>
       <span style="font-size:11px;font-weight:700;padding:3px 10px;border-radius:99px;background:rgba(37,99,235,.14);color:var(--accent)">taxa de serviço</span>
     </div>` : `
