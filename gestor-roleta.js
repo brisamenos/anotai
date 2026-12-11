@@ -41,17 +41,11 @@ function _rlTextoAuto(f) {
   return 'Tente amanhã';
 }
 
-// Carrega o desenho da roda do cardápio (o mesmo que o cliente vê)
+// Carrega a roleta do cardápio (a mesma roda 3D que o cliente vê)
 function _rlCarregarRoda() {
-  if (window.roletaDesenharEm) return Promise.resolve();
+  if (window.roletaMontarEm) return Promise.resolve();
   if (window._rlCarregando) return window._rlCarregando;
   window.__roletaSemAuto = true; // no gestor ela nunca abre sozinha
-  // Mesma fonte do cardápio na roda (o gestor não carrega ela por padrão)
-  if (!document.getElementById('rl-fonte')) {
-    const l = document.createElement('link'); l.id = 'rl-fonte'; l.rel = 'stylesheet';
-    l.href = 'https://fonts.googleapis.com/css2?family=Bebas+Neue&display=swap';
-    document.head.appendChild(l);
-  }
   window._rlCarregando = new Promise((ok) => {
     const s = document.createElement('script');
     s.src = '/cardapio/cardapio-roleta.js?v=' + Date.now();
@@ -68,7 +62,8 @@ async function roletaRender() {
   await _rlCarregarRoda();
   if (!_rlCfg || !_rlSujo) {
     try {
-      const { data } = await sb.from('store_config').select('roleta_config').eq('tenant_id', _rlTid()).single();
+      const { data } = await sb.from('store_config').select('roleta_config,store_cor').eq('tenant_id', _rlTid()).single();
+      if (/^#[0-9a-f]{6}$/i.test(String(data?.store_cor || ''))) window.__roletaCorLoja = data.store_cor;
       const raw = data?.roleta_config;
       const c = raw ? (typeof raw === 'string' ? JSON.parse(raw) : raw) : null;
       _rlCfg = c && Array.isArray(c.fatias) && c.fatias.length ? { ...ROLETA_PADRAO, ...c } : JSON.parse(JSON.stringify(ROLETA_PADRAO));
@@ -161,8 +156,7 @@ function _rlEsqueleto() {
     <div class="rl-g-lado">
       <div class="pf-card" style="text-align:center">
         <div class="pf-card-title" style="text-align:left">Como fica</div>
-        <div class="rl-g-prev"><svg id="rl-prev" viewBox="0 0 400 400" role="img" aria-label="Prévia da roleta"></svg>
-          <div class="rl-g-ponteiro"></div></div>
+        <div class="rl-g-prev" id="rl-prev" role="img" aria-label="Prévia da roleta"></div>
         <button class="btn bp" style="width:100%" onclick="roletaVerComoCliente()">Girar como o cliente</button>
         <div style="font-size:11.5px;color:var(--muted);margin-top:8px">Na prévia o giro é de teste: não gera cupom nem conta como giro.</div>
       </div>
@@ -178,12 +172,11 @@ function _rlEsqueleto() {
   <style>
     .rl-g-grid{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px;margin-top:14px;align-items:start}
     .rl-g-lado{position:sticky;top:12px}
-    .rl-g-prev{position:relative;width:100%;max-width:260px;margin:10px auto 14px}
-    .rl-g-prev svg{width:100%;height:auto;display:block;filter:drop-shadow(0 10px 16px rgba(0,0,0,.35))}
-    .rl-g-ponteiro{position:absolute;left:50%;top:-6px;width:22px;height:30px;transform:translateX(-50%);
-      background:linear-gradient(160deg,#fff3c4,#e9b23a 45%,#8a5208);clip-path:polygon(50% 100%,0 25%,20% 0,80% 0,100% 25%);filter:drop-shadow(0 2px 2px rgba(0,0,0,.4))}
+    .rl-g-prev{position:relative;width:100%;aspect-ratio:1/0.96;margin:10px auto 14px;border-radius:14px;overflow:hidden;
+      background:radial-gradient(120% 95% at 50% 32%,#ffffff 0%,#f2f4f7 55%,#e2e6ec 100%)}
+    .rl-g-prev svg{width:70%;height:auto;margin:15%}
     .rl-f{display:grid;grid-template-columns:28px 150px 84px minmax(110px,1fr) 78px 38px 34px;gap:6px;align-items:center;padding:8px;border:1px solid var(--border);border-radius:10px;background:var(--surface2)}
-    .rl-f .rl-n{width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;color:#fff;border:2px solid rgba(255,255,255,.4)}
+    .rl-f .rl-n{width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;color:#fff;box-shadow:inset 0 0 0 1px rgba(0,0,0,.18);text-shadow:0 1px 1px rgba(0,0,0,.45)}
     .rl-f .form-input{padding:8px 9px;font-size:13px;min-width:0}
     .rl-f input[type=color]{width:36px;height:34px;padding:2px;border:1px solid var(--border);border-radius:8px;background:var(--surface);cursor:pointer}
     .rl-f .rl-del{width:32px;height:32px;border-radius:8px;border:1px solid var(--border);background:transparent;color:var(--muted);cursor:pointer;font-size:15px}
@@ -224,17 +217,17 @@ function _rlPreencher() {
 }
 
 function _rlCoresPadrao() {
-  // Mesmas cores que o cardápio usa quando a fatia não tem cor escolhida
-  let ac = '#f97316';
-  try { const v = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(); if (/^#[0-9a-f]{6}$/i.test(v)) ac = v; } catch (e) {}
-  return [ac, '#2b1458', '#e11d48', '#0f766e', '#a0450f', '#1d4ed8', '#b45309', '#7e22ce'];
+  // Mesmas cores que o cardápio usa quando a fatia não tem cor escolhida:
+  // cor da loja, branco, grafite e cinza claro, alternados
+  const ac = /^#[0-9a-f]{6}$/i.test(String(window.__roletaCorLoja || '')) ? window.__roletaCorLoja : '#f97316';
+  return [ac, '#ffffff', '#1f2937', '#eceef1'];
 }
 
 function _rlRenderFatias() {
   const box = document.getElementById('rl-fatias'); if (!box) return;
   const fs = _rlCfg.fatias;
   const pad = _rlCoresPadrao();
-  const corDe = (f, i) => f.cor || (f.tipo === 'nada' ? (i % 2 ? '#1f1a2e' : '#2a2440') : pad[i % pad.length]);
+  const corDe = (f, i) => f.cor || pad[i % pad.length];
   box.innerHTML = `<div class="rl-cab"><span></span><span>Prêmio</span><span>Valor</span><span>Texto na roleta</span><span>Chance</span><span>Cor</span><span></span></div>` +
     fs.map((f, i) => `
     <div class="rl-f">
@@ -263,9 +256,18 @@ function _rlRenderFatias() {
   _rlDesenharPrevia();
 }
 
+// Prévia 3D: refaz a roda (com uma pequena espera enquanto o gestor digita)
+let _rlPrevT = 0, _rlPrevDesmontar = null;
 function _rlDesenharPrevia() {
-  const svg = document.getElementById('rl-prev');
-  if (svg && window.roletaDesenharEm) window.roletaDesenharEm(svg, _rlCfg.fatias);
+  clearTimeout(_rlPrevT);
+  _rlPrevT = setTimeout(async () => {
+    const el = document.getElementById('rl-prev');
+    if (!el || !window.roletaMontarEm) return;
+    if (_rlPrevDesmontar) { try { _rlPrevDesmontar(); } catch (e) {} _rlPrevDesmontar = null; }
+    el.innerHTML = '';
+    const fatias = _rlCfg.fatias.map(f => ({ ...f, texto: String(f.texto || '').trim() || ' ' }));
+    _rlPrevDesmontar = await window.roletaMontarEm(el, fatias);
+  }, 350);
 }
 
 function roletaCampo(k, v) { _rlCfg[k] = v; _rlSujo = true; }
