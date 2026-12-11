@@ -8191,6 +8191,158 @@ module.exports = async function handleRoutes(req, res, ctx) {
   // (gestor confere quem pagou). Cancelados aparecem marcados, sem contar.
   // Pix de pedidos que foram para a taxa de serviço — para o detalhe do pedido
   // (?order_id=) e para os relatórios (?de=&ate=, datas no formato do banco)
+  // ══════════════════════════════════════════════════════════════════
+  // ROLETA DE PRÊMIOS (Marketing → Roleta)
+  // O cliente gira no cardápio e ganha desconto em %, desconto em R$ ou
+  // entrega grátis. O sorteio é feito AQUI no servidor (o cardápio só
+  // anima a roda até a fatia sorteada), e o prêmio vira um cupom de uso
+  // único, com validade, do próprio cliente — o mesmo cupom que o carrinho
+  // já sabe aplicar e o checkout já sabe consumir.
+  // ══════════════════════════════════════════════════════════════════
+  const _roletaCfg = (tid) => {
+    try {
+      const r = db.prepare('SELECT roleta_config FROM store_config WHERE tenant_id=?').get(tid)
+      const c = r && r.roleta_config ? JSON.parse(r.roleta_config) : null
+      if (!c || typeof c !== 'object') return null
+      const fatias = (Array.isArray(c.fatias) ? c.fatias : []).filter(f => f && f.texto).slice(0, 12).map(f => ({
+        tipo: ['percent', 'fixed', 'frete', 'nada'].includes(f.tipo) ? f.tipo : 'nada',
+        valor: Math.max(0, parseFloat(f.valor) || 0),
+        texto: String(f.texto).slice(0, 24),
+        cor: /^#[0-9a-f]{6}$/i.test(String(f.cor || '')) ? f.cor : '',
+        chance: Math.max(0, parseFloat(f.chance) || 0)
+      }))
+      return {
+        ativo: c.ativo === true,
+        titulo: String(c.titulo || 'Gire e ganhe').slice(0, 40),
+        subtitulo: String(c.subtitulo || '').slice(0, 90),
+        pedir_whatsapp: c.pedir_whatsapp !== false,
+        frequencia: ['dia', 'semana', 'unica'].includes(c.frequencia) ? c.frequencia : 'dia',
+        validade_horas: Math.min(24 * 30, Math.max(1, parseInt(c.validade_horas, 10) || 24)),
+        pedido_minimo: Math.max(0, parseFloat(c.pedido_minimo) || 0),
+        fatias
+      }
+    } catch (_) { return null }
+  }
+  // Início do período de giro (horário de Brasília): hoje, últimos 7 dias ou sempre
+  const _roletaDesde = (freq) => {
+    if (freq === 'unica') return '1970-01-01 00:00:00'
+    if (freq === 'semana') return db.prepare("SELECT datetime('now','-7 days') AS d").get().d
+    return db.prepare("SELECT datetime(date('now','-3 hours'), '+3 hours') AS d").get().d
+  }
+  const _roletaPremioTxt = (f) => f.tipo === 'percent' ? `${String(f.valor).replace('.', ',')}% de desconto`
+    : f.tipo === 'fixed' ? `R$ ${f.valor.toFixed(2).replace('.', ',')} de desconto`
+    : f.tipo === 'frete' ? 'Entrega grátis' : ''
+  const _roletaCupomVivo = (tid, code) => {
+    if (!code) return null
+    const c = db.prepare(`SELECT code, type, value, min_order, uses_left, expires_at FROM cupons WHERE tenant_id=? AND code=? AND ativo=1`).get(tid, code)
+    if (!c) return null
+    if (c.uses_left !== null && c.uses_left !== undefined && parseInt(c.uses_left, 10) <= 0) return null
+    if (c.expires_at && new Date(String(c.expires_at).replace(' ', 'T') + 'Z').getTime() < Date.now()) return null
+    return c
+  }
+
+  if (req.method === 'GET' && upath === '/api/roleta/config') {
+    const tid = req.headers['x-tenant-id']
+    if (!tid) { send(res, 400, { error: 'x-tenant-id obrigatório' }); return true }
+    const c = _roletaCfg(tid)
+    const somaChance = c ? c.fatias.reduce((a, f) => a + f.chance, 0) : 0
+    if (!c || !c.ativo || c.fatias.length < 2 || somaChance <= 0) { send(res, 200, { ativo: false }); return true }
+    // As chances de cada fatia NÃO vão para o cardápio (ninguém vê as probabilidades)
+    send(res, 200, {
+      ativo: true, titulo: c.titulo, subtitulo: c.subtitulo, pedir_whatsapp: c.pedir_whatsapp,
+      frequencia: c.frequencia, validade_horas: c.validade_horas, pedido_minimo: c.pedido_minimo,
+      fatias: c.fatias.map(f => ({ texto: f.texto, tipo: f.tipo, valor: f.valor, cor: f.cor }))
+    })
+    return true
+  }
+
+  if (req.method === 'POST' && upath === '/api/roleta/girar') {
+    const tid = req.headers['x-tenant-id']
+    if (!tid) { send(res, 400, { error: 'x-tenant-id obrigatório' }); return true }
+    try {
+      const body = await readBody(req)
+      const c = _roletaCfg(tid)
+      const somaChance = c ? c.fatias.reduce((a, f) => a + f.chance, 0) : 0
+      if (!c || !c.ativo || c.fatias.length < 2 || somaChance <= 0) { send(res, 200, { ok: false, error: 'A roleta não está disponível agora.' }); return true }
+      const phone = String(body.phone || '').replace(/\D/g, '').slice(0, 15)
+      const nome = String(body.nome || '').trim().slice(0, 60)
+      const device = String(body.device || '').replace(/[^\w-]/g, '').slice(0, 64)
+      if (c.pedir_whatsapp && phone.length < 10) { send(res, 200, { ok: false, error: 'Informe seu WhatsApp com DDD para girar.' }); return true }
+      if (!c.pedir_whatsapp && !device) { send(res, 200, { ok: false, error: 'Não foi possível identificar o aparelho. Recarregue a página.' }); return true }
+
+      // Já girou neste período? Devolve o prêmio que ainda vale, sem girar de novo.
+      const desde = _roletaDesde(c.frequencia)
+      const porPhone = phone ? db.prepare(`SELECT * FROM roleta_giros WHERE tenant_id=? AND ${phoneLookupSql('phone')} AND created_at >= ? ORDER BY id DESC LIMIT 1`).get(tid, ...phoneLookupArgs(phone), desde) : null
+      const porDevice = (!porPhone && device) ? db.prepare(`SELECT * FROM roleta_giros WHERE tenant_id=? AND device=? AND created_at >= ? ORDER BY id DESC LIMIT 1`).get(tid, device, desde) : null
+      const anterior = porPhone || porDevice
+      if (anterior) {
+        const vivo = _roletaCupomVivo(tid, anterior.cupom_code)
+        let premio = null
+        try { premio = JSON.parse(anterior.premio || 'null') } catch (_) {}
+        send(res, 200, {
+          ok: false, ja_girou: true, frequencia: c.frequencia,
+          error: c.frequencia === 'unica' ? 'Você já girou a roleta desta loja.' : c.frequencia === 'semana' ? 'Você já girou esta semana. Volte depois para girar de novo.' : 'Você já girou hoje. Volte amanhã para girar de novo.',
+          premio: premio && vivo ? { ...premio, code: vivo.code, expires_at: vivo.expires_at, min_order: parseFloat(vivo.min_order || 0) || 0 } : null
+        })
+        return true
+      }
+
+      // Sorteio no servidor, pelas chances configuradas
+      const crypto = require('crypto')
+      const alvo = crypto.randomInt(0, 1000000) / 1000000 * somaChance
+      let idx = 0, acc = 0
+      for (let i = 0; i < c.fatias.length; i++) { acc += c.fatias[i].chance; if (alvo < acc) { idx = i; break } idx = i }
+      const f = c.fatias[idx]
+
+      let cupom = null
+      if (f.tipo !== 'nada' && (f.tipo === 'frete' || f.valor > 0)) {
+        const letras = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+        let code = ''
+        for (let t = 0; t < 8 && !code; t++) {
+          let k = 'GIRO'
+          for (let j = 0; j < 5; j++) k += letras[crypto.randomInt(0, letras.length)]
+          if (!db.prepare('SELECT 1 FROM cupons WHERE tenant_id=? AND UPPER(code)=?').get(tid, k)) code = k
+        }
+        const expira = db.prepare(`SELECT datetime('now', ?) AS d`).get(`+${c.validade_horas} hours`).d
+        db.prepare(`INSERT INTO cupons (tenant_id, code, type, value, min_order, uses_left, ativo, expires_at, vitrine, cliente_phone, cliente_nome, origem)
+          VALUES (?, ?, ?, ?, ?, 1, 1, ?, 0, ?, ?, 'roleta')`)
+          .run(tid, code, f.tipo, f.tipo === 'frete' ? 0 : f.valor, c.pedido_minimo || null, expira, c.pedir_whatsapp ? phone : null, c.pedir_whatsapp ? (nome || null) : null)
+        cupom = { code, expires_at: expira, min_order: c.pedido_minimo || 0 }
+      }
+      const premio = { texto: f.texto, tipo: f.tipo, valor: f.valor, descricao: _roletaPremioTxt(f) }
+      db.prepare(`INSERT INTO roleta_giros (tenant_id, phone, nome, device, fatia, premio, cupom_code) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+        .run(tid, phone || null, nome || null, device || null, idx, JSON.stringify(premio), cupom ? cupom.code : null)
+      marcarDirty()
+      send(res, 200, { ok: true, indice: idx, premio: cupom ? { ...premio, ...cupom } : premio })
+    } catch (e) {
+      log('❌', '/api/roleta/girar:', e.message)
+      send(res, 500, { ok: false, error: 'Não foi possível girar agora. Tente de novo.' })
+    }
+    return true
+  }
+
+  // Números da roleta para a tela do gestor
+  if (req.method === 'GET' && upath === '/api/roleta/resumo') {
+    const tid = req.headers['x-tenant-id']
+    if (!tid || !validarSessaoGestor(req, tid)) { send(res, 401, { error: 'Sessão expirada. Entre de novo no painel.' }); return true }
+    try {
+      const n = (sql, ...a) => db.prepare(sql).get(tid, ...a)
+      const hojeDesde = _roletaDesde('dia')
+      const giros = n(`SELECT COUNT(*) AS c FROM roleta_giros WHERE tenant_id=?`).c
+      const girosHoje = n(`SELECT COUNT(*) AS c FROM roleta_giros WHERE tenant_id=? AND created_at >= ?`, hojeDesde).c
+      const premiados = n(`SELECT COUNT(*) AS c FROM roleta_giros WHERE tenant_id=? AND cupom_code IS NOT NULL`).c
+      const ped = n(`SELECT COUNT(*) AS c, COALESCE(SUM(COALESCE(total,0)+COALESCE(taxa,0)),0) AS v FROM orders WHERE tenant_id=? AND status <> 'cancelado'
+        AND cupom_code IN (SELECT cupom_code FROM roleta_giros WHERE tenant_id=? AND cupom_code IS NOT NULL)`, tid)
+      const contatos = n(`SELECT COUNT(DISTINCT phone) AS c FROM roleta_giros WHERE tenant_id=? AND phone IS NOT NULL AND phone <> ''`).c
+      const ultimos = db.prepare(`SELECT g.created_at, g.phone, g.nome, g.premio, g.cupom_code,
+          (SELECT order_num FROM orders o WHERE o.tenant_id=g.tenant_id AND o.cupom_code=g.cupom_code AND o.status <> 'cancelado' ORDER BY o.id DESC LIMIT 1) AS pedido
+        FROM roleta_giros g WHERE g.tenant_id=? ORDER BY g.id DESC LIMIT 30`).all(tid)
+        .map(r => { let p = null; try { p = JSON.parse(r.premio || 'null') } catch (_) {} return { ...r, premio: p } })
+      send(res, 200, { ok: true, giros, giros_hoje: girosHoje, premiados, pedidos: ped.c, vendas: Math.round((ped.v || 0) * 100) / 100, contatos, ultimos })
+    } catch (e) { send(res, 500, { error: e.message }) }
+    return true
+  }
+
   if (req.method === 'GET' && upath === '/api/gestor/taxa-servico-repasses') {
     const tid = req.headers['x-tenant-id']
     if (!tid || !validarSessaoGestor(req, tid)) { send(res, 401, { error: 'Sessão expirada. Entre de novo no painel.' }); return true }

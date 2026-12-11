@@ -398,6 +398,10 @@ function temaToggleRapido() {
     <svg viewBox="0 0 16 16" fill="none"><path d="M9 2L7 14M4 5h8M4 11h8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
     Cupom
   </button>
+  <button class="si ssub" id="sn-roleta" onclick="nav('roleta')">
+    <svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.4"/><path d="M8 2v12M2 8h12M3.8 3.8l8.4 8.4M12.2 3.8l-8.4 8.4" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" opacity=".7"/><circle cx="8" cy="8" r="1.6" fill="currentColor"/></svg>
+    Roleta de prêmios
+  </button>
   <button class="si ssub" id="sn-fidelidade" onclick="nav('fidelidade')">
     <svg viewBox="0 0 16 16" fill="none"><path d="M8 2l1.5 3.5L13 6l-2.5 2.5.6 3.5L8 10.5 4.9 12l.6-3.5L3 6l3.5-.5L8 2z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
     Fidelidade
@@ -1784,6 +1788,7 @@ Aguardamos o pagamento. Obrigado pela visita!</textarea>
   <div class="qr-wrap" id="qr-grid"></div>
 </div>
 
+<div class="page" id="page-roleta"></div>
 <div class="page" id="page-cupom">
   <div class="gz-page-head">
     <div>
@@ -7458,6 +7463,7 @@ Use no seu próximo pedido.</textarea>
     'gestor-robo.js',
     'gestor-config.js',
     'gestor-extras.js',
+    'gestor-roleta.js',
     'gestor-treinamento.js',
     'estima-gestor.js'
   ];
@@ -7598,6 +7604,9 @@ Use no seu próximo pedido.</textarea>
       </button>
       <button onclick="nav('cupom');mClose()" class="m-mi">
         <svg width="19" height="19" viewBox="0 0 16 16" fill="none"><path d="M9 2L7 14M4 5h8M4 11h8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><span>Cupons</span>
+      </button>
+      <button onclick="nav('roleta');mClose()" class="m-mi">
+        <svg width="19" height="19" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.4"/><path d="M8 2v12M2 8h12M3.8 3.8l8.4 8.4M12.2 3.8l-8.4 8.4" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" opacity=".7"/><circle cx="8" cy="8" r="1.6" fill="currentColor"/></svg><span>Roleta</span>
       </button>
     </div>
   </div>
