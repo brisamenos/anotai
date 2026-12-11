@@ -1306,24 +1306,25 @@ function _pixPlatPodeUsar(db, tenantId, cfg, valor) {
     _pixTaxaSincronizarPix(db, tenantId, cfg.desde)
     const falta = _pixTaxaSaldo(db, tenantId)
     // Taxa de serviço: só cobra quando o acumulado chega a R$ 15
-    if (falta < _pixTaxaMinimo(cfg, db, tenantId) - 0.001) return false
-    if (cfg.base === 'servico') {
-      // Só vai Pix de valor IGUAL OU MENOR que o pendente — nunca maior. A
-      // plataforma nunca fica com dinheiro da loja (sem crédito); o que
-      // faltar continua pendente e quita no próximo:
-      //  - 1º dia depois de chegar ao limite: Pix entre 80% e 100% do pendente
-      //  - depois de 1 dia sem aparecer: entre 60% e 100%
-      //  - depois de 3 dias: entre 40% e 100%
-      // Quando o pendente passou muito do mínimo da loja (ex.: R$ 60 com
-      // mínimo de R$ 15), a conta usa o mínimo: pedidos normais (R$ 20, R$ 20,
-      // R$ 20) vão quitando aos poucos, sem esperar um Pix de R$ 60.
-      const lim = _pixTaxaMinimo(cfg, db, tenantId)
-      const desde = _pixTaxaCobrandoDesde(db, tenantId, lim)
-      const horas = desde ? (Date.now() - new Date(String(desde).replace(' ', 'T') + 'Z').getTime()) / 3600e3 : 0
-      const minimo = Math.min(falta, lim) * (horas < 24 ? 0.8 : horas < 72 ? 0.6 : 0.4)
-      return v > 0 && v + 0.001 >= minimo && v <= falta + 0.001
-    }
-    return v > 0 && v <= falta + cfg.sobra + 0.001
+    const lim = _pixTaxaMinimo(cfg, db, tenantId)
+    if (falta < lim - 0.001) return false
+    // Só vai o Pix que fica BEM PERTO do que falta (o que sobra para pagar
+    // depois é pouco). Se não aparece nenhum, afrouxa com o tempo:
+    //  - 1º dia depois de chegar ao limite: Pix entre 90% e 100% do que falta
+    //  - depois de 1 dia sem aparecer: entre 80% e 100%
+    //  - depois de 3 dias: entre 70% e 100%
+    // Vale também quando o que falta é bem maior que os pedidos normais: espera
+    // um pedido perto do total (não quita em pedaços pequenos).
+    const desde = _pixTaxaCobrandoDesde(db, tenantId, lim)
+    // (Pix pago guarda a data do Mercado Pago, com fuso: "2026-12-10T11:30:20.000-04:00")
+    const _ms = s => { s = String(s || ''); const t = /T.*(Z|[+-]\d\d:?\d\d)$/.test(s) ? Date.parse(s) : Date.parse(s.replace(' ', 'T') + 'Z'); return isNaN(t) ? Date.now() : t }
+    const horas = desde ? Math.max(0, (Date.now() - _ms(desde)) / 3600e3) : 0
+    const minimo = _r2(falta * (horas < 24 ? 0.9 : horas < 72 ? 0.8 : 0.7))
+    if (!(v > 0 && v + 0.001 >= minimo)) return false
+    // Taxa de serviço: nunca maior que o pendente — a plataforma nunca fica
+    // com dinheiro da loja (sem crédito)
+    if (cfg.base === 'servico') return v <= falta + 0.001
+    return v <= falta + cfg.sobra + 0.001
   }
   if (cfg.min > 0 && v + 0.001 < cfg.min) return false
   if (cfg.max > 0 && v - 0.001 > cfg.max) return false
