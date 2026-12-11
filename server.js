@@ -3891,11 +3891,49 @@ async function handleREST(req, res, table, params, body) {
               return send(res, 422, { error: 'A taxa de entrega ainda não foi configurada pela loja.' })
             }
 
+            // Entrega grátis legítima: cupom de frete válido desta loja (e do
+            // próprio cliente, se for voucher) ou o prêmio "frete grátis" do
+            // cartão fidelidade que o cliente já ganhou. Nesses casos a taxa 0
+            // que veio do cardápio é a certa. Antes a trava abaixo trocava por
+            // a taxa cheia: o cliente via "entrega grátis" e pagava sem taxa,
+            // mas a comanda e o motoboy cobravam a taxa.
+            const _freteGratisOk = (() => {
+              if ((parseFloat(payload.taxa) || 0) > 0.004) return false
+              const _dig = v => String(v || '').replace(/\D/g, '')
+              const _telPed = _dig(payload.phone)
+              try {
+                const _code = String(payload.cupom_code || '').trim().toUpperCase()
+                if (_code) {
+                  const cup = db.prepare(`SELECT * FROM cupons WHERE tenant_id=? AND UPPER(code)=? AND ativo=1`).get(tenantId, _code)
+                  const tipoCup = cup ? String(cup.type || cup.tipo || '').toLowerCase() : ''
+                  if (cup && tipoCup === 'frete') {
+                    let vale = true
+                    if (cup.expires_at && String(cup.expires_at).trim()) {
+                      const exp = new Date(String(cup.expires_at).replace(' ', 'T') + (String(cup.expires_at).includes('Z') ? '' : 'Z'))
+                      if (!isNaN(exp) && exp.getTime() < Date.now()) vale = false
+                    }
+                    const telCup = _dig(cup.cliente_phone)
+                    if (vale && telCup && !(_telPed && _telPed.slice(-8) === telCup.slice(-8))) vale = false
+                    if (vale) return true
+                  }
+                }
+              } catch (_) {}
+              try {
+                const _sc = db.prepare('SELECT stamp_config FROM store_config WHERE tenant_id=?').get(tenantId)
+                const _st = (() => { try { return JSON.parse(_sc?.stamp_config || '{}') } catch { return {} } })()
+                if (_st.ativo && _st.recompensa_tipo === 'frete_gratis' && _st.meta_compras && _telPed) {
+                  const _pr = db.prepare(`SELECT compras, ultimo_resgate FROM stamp_progress WHERE tenant_id=? AND ${phoneLookupSql('phone')} ORDER BY id DESC LIMIT 1`).get(tenantId, ...phoneLookupArgs(_telPed))
+                  if (_pr && ((_pr.compras || 0) - (_pr.ultimo_resgate || 0)) >= parseInt(_st.meta_compras || 10)) return true
+                }
+              } catch (_) {}
+              return false
+            })()
+
             // Anti-downgrade: taxa fixa não pode ser menor que o configurado
             if (cfg.tipo === 'fixo') {
               const taxaConf  = parseFloat(cfg.valor) || 0
               const taxaEnvio = parseFloat(payload.taxa) || 0
-              if (taxaEnvio < taxaConf) payload.taxa = taxaConf
+              if (taxaEnvio < taxaConf && !_freteGratisOk) payload.taxa = taxaConf
             }
             // por_bairro — se algum bairro cadastrado bate, força a taxa correta.
             // Se a lista estiver vazia OU nenhum bairro do endereço bater, a
@@ -3928,7 +3966,7 @@ async function handleREST(req, res, table, params, body) {
                 if (achado) {
                   bateu = true
                   const taxaConf = parseFloat(achado.taxa) || 0
-                  if ((parseFloat(payload.taxa)||0) < taxaConf) payload.taxa = taxaConf
+                  if ((parseFloat(payload.taxa)||0) < taxaConf && !_freteGratisOk) payload.taxa = taxaConf
                 }
                 if (!bateu && _origemPublica) {
                   return send(res, 422, { error: 'Não foi possível confirmar a taxa de entrega para o bairro informado. Confira o endereço ou fale com a loja.' })
