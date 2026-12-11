@@ -743,7 +743,7 @@ function _cobrancaPctManualCobrando(db, tenantId, MP_TOKEN_ENV) {
     if (!(cfg.ligado && cfg.modo === 'percentual')) return false
     if (!_resolveMpForTenant(db, '_global', MP_TOKEN_ENV).mp_token) return false
     _pixTaxaSincronizarPix(db, tenantId, cfg.desde)
-    return _pixTaxaSaldo(db, tenantId) >= _pixTaxaMinimo(cfg, db, tenantId) - 0.001
+    return _pixTaxaEmCobranca(db, tenantId, cfg)
   } catch { return false }
 }
 // A loja usava Pix manual? Manual escolhido no botão (pix_ativo=false), ou
@@ -1002,6 +1002,29 @@ function _pixTaxaCobrandoDesde(db, tenantId, minimo) {
     }
     return desde
   } catch { return null }
+}
+// A loja está numa rodada de cobrança? Começa quando o que falta chega ao
+// mínimo da loja e só termina quando o que falta fica menor que R$ 3. Assim,
+// depois que começa, os próximos Pix continuam indo (em pedaços) mesmo que o
+// que falta já esteja abaixo do mínimo. (Taxa por dia de 7%: mínimo R$ 0,01.)
+const PIX_TAXA_FIM_RODADA = 3
+function _pixTaxaEmCobranca(db, tenantId, cfg) {
+  try {
+    const lim = _pixTaxaMinimo(cfg, db, tenantId)
+    const fim = Math.min(PIX_TAXA_FIM_RODADA, lim)
+    // Pix pago guarda a data do Mercado Pago, com fuso ("2026-12-10T11:30:20.000-04:00");
+    // o resto está no formato do banco, em UTC ("2026-12-10 07:03:09")
+    const ms = x => { x = String(x || ''); const t = /T.*(Z|[+-]\d\d:?\d\d)$/.test(x) ? Date.parse(x) : Date.parse(x.replace(' ', 'T') + 'Z'); return isNaN(t) ? 0 : t }
+    const linhas = db.prepare('SELECT id, valor, created_at FROM pix_plat_taxa WHERE tenant_id=?').all(tenantId)
+      .map(r => ({ v: Number(r.valor) || 0, t: ms(r.created_at), id: r.id })).sort((a, b) => a.t - b.t || a.id - b.id)
+    let soma = 0, ativo = false
+    for (const r of linhas) {
+      soma += r.v
+      if (soma >= lim - 0.001) ativo = true
+      else if (soma < fim - 0.001) ativo = false
+    }
+    return ativo && soma >= 0.01
+  } catch { return false }
 }
 // Saldo da loja: > 0 falta cobrar; < 0 é crédito (pagou a mais)
 function _pixTaxaSaldo(db, tenantId) {
@@ -1305,26 +1328,14 @@ function _pixPlatPodeUsar(db, tenantId, cfg, valor) {
     if (soma.qtd_pendente >= 1 || _pixPlatReservado(tenantId) > 0) return false
     _pixTaxaSincronizarPix(db, tenantId, cfg.desde)
     const falta = _pixTaxaSaldo(db, tenantId)
-    // Taxa de serviço: só cobra quando o acumulado chega a R$ 15
-    const lim = _pixTaxaMinimo(cfg, db, tenantId)
-    if (falta < lim - 0.001) return false
-    // Só vai o Pix que fica BEM PERTO do que falta (o que sobra para pagar
-    // depois é pouco). Se não aparece nenhum, afrouxa com o tempo:
-    //  - 1º dia depois de chegar ao limite: Pix entre 90% e 100% do que falta
-    //  - depois de 1 dia sem aparecer: entre 80% e 100%
-    //  - depois de 3 dias: entre 70% e 100%
-    // Vale também quando o que falta é bem maior que os pedidos normais: espera
-    // um pedido perto do total (não quita em pedaços pequenos).
-    const desde = _pixTaxaCobrandoDesde(db, tenantId, lim)
-    // (Pix pago guarda a data do Mercado Pago, com fuso: "2026-12-10T11:30:20.000-04:00")
-    const _ms = s => { s = String(s || ''); const t = /T.*(Z|[+-]\d\d:?\d\d)$/.test(s) ? Date.parse(s) : Date.parse(s.replace(' ', 'T') + 'Z'); return isNaN(t) ? Date.now() : t }
-    const horas = desde ? Math.max(0, (Date.now() - _ms(desde)) / 3600e3) : 0
-    const minimo = _r2(falta * (horas < 24 ? 0.9 : horas < 72 ? 0.8 : 0.7))
-    if (!(v > 0 && v + 0.001 >= minimo)) return false
-    // Taxa de serviço: nunca maior que o pendente — a plataforma nunca fica
-    // com dinheiro da loja (sem crédito)
-    if (cfg.base === 'servico') return v <= falta + 0.001
-    return v <= falta + cfg.sobra + 0.001
+    // Taxa de serviço: começa a cobrar quando o acumulado chega ao mínimo da
+    // loja e, a partir daí, vai pegando OS PRÓXIMOS Pix (em pedaços), um de
+    // cada vez, até o que falta ficar bem pequeno (menos de R$ 3). Cada Pix
+    // nunca passa do que falta — a plataforma nunca fica com dinheiro da loja.
+    // O restinho fica guardado e entra na próxima rodada.
+    if (!_pixTaxaEmCobranca(db, tenantId, cfg)) return false
+    if (cfg.base === 'servico') return v > 0 && v <= falta + 0.001
+    return v > 0 && v <= falta + cfg.sobra + 0.001
   }
   if (cfg.min > 0 && v + 0.001 < cfg.min) return false
   if (cfg.max > 0 && v - 0.001 > cfg.max) return false
