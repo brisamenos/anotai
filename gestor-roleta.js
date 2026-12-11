@@ -84,7 +84,7 @@ function _rlEsqueleto() {
   <div class="gz-page-head">
     <div>
       <div class="gz-page-title">Roleta de prêmios</div>
-      <div class="gz-page-sub">O cliente gira a roleta ao abrir o cardápio e ganha um prêmio para usar no pedido</div>
+      <div class="gz-page-sub">Aparece como um cartão no cardápio. O cliente toca, gira e ganha um prêmio para usar no pedido</div>
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn bg" onclick="roletaVerComoCliente()">Girar como o cliente</button>
@@ -219,7 +219,7 @@ function _rlPreencher() {
   const tg = document.getElementById('rl-ativo');
   if (tg) { tg.classList.toggle('on', !!c.ativo); tg.setAttribute('aria-checked', c.ativo ? 'true' : 'false'); }
   const st = document.getElementById('rl-status-txt');
-  if (st) st.textContent = c.ativo ? 'Ligada: aparece quando o cliente abre o cardápio' : 'Desligada: o cliente não vê a roleta';
+  if (st) st.textContent = c.ativo ? 'Ligada: o cartão da roleta aparece no cardápio, acima das categorias' : 'Desligada: o cliente não vê a roleta';
   _rlRenderFatias();
 }
 
@@ -357,7 +357,7 @@ async function _rlCarregarResumo() {
     set('rl-st-hoje', d.giros_hoje); set('rl-st-total', d.giros); set('rl-st-pedidos', d.pedidos);
     set('rl-st-vendas', _rlMoney(d.vendas)); set('rl-st-contatos', d.contatos);
     const box = document.getElementById('rl-ultimos'); if (!box) return;
-    if (!d.ultimos.length) { box.innerHTML = '<div style="font-size:12.5px;color:var(--muted);padding:6px 2px">Ninguém girou ainda. Ligue a roleta e ela aparece para o cliente quando ele abrir o cardápio.</div>'; return; }
+    if (!d.ultimos.length) { box.innerHTML = '<div style="font-size:12.5px;color:var(--muted);padding:6px 2px">Ninguém girou ainda. Com a roleta ligada, o cartão dela aparece no cardápio para o cliente tocar e girar.</div>'; return; }
     const quando = s => { const dt = new Date(String(s).replace(' ', 'T') + 'Z'); return isNaN(dt) ? '' : dt.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }); };
     const tel = p => { const x = String(p || '').replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, ''); return x.length >= 10 ? `(${x.slice(0, 2)}) ${x.slice(2, -4)}-${x.slice(-4)}` : (x || '—'); };
     box.innerHTML = `<table class="rl-tab"><thead><tr><th>Quando</th><th>Cliente</th><th>Ganhou</th><th>Cupom</th><th>Usou?</th></tr></thead><tbody>` +

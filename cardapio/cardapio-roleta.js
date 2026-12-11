@@ -160,16 +160,25 @@
 .rl-cod button{border:0;border-radius:8px;padding:7px 11px;font-size:12px;font-weight:700;background:rgba(255,255,255,.12);color:#fff;cursor:pointer}
 .rl-val{font-size:11.5px;color:rgba(255,255,255,.6);margin-top:6px}
 .rl-confete{position:fixed;inset:0;pointer-events:none;z-index:2147483001}
-.rl-fab{position:fixed;left:14px;bottom:calc(92px + env(safe-area-inset-bottom,0px));z-index:880;display:flex;align-items:center;gap:8px;padding:6px 14px 6px 6px;border-radius:99px;border:1px solid rgba(255,215,106,.5);
-  background:linear-gradient(135deg,#2a1450,#120a24);color:#fff;box-shadow:0 8px 22px rgba(0,0,0,.35);cursor:pointer;font-weight:800;font-size:12.5px;max-width:calc(100vw - 28px);
-  transform:translateY(120%);opacity:0;transition:transform .45s cubic-bezier(.2,1.2,.3,1),opacity .3s}
-.rl-fab.on{transform:none;opacity:1}
-body:has(#cart-float.show) .rl-fab{bottom:calc(146px + env(safe-area-inset-bottom,0px))}
-.rl-fab .rl-mini{width:34px;height:34px;flex-shrink:0;animation:rl-minigira 6s linear infinite}
+.rl-aviso{position:relative;display:flex;align-items:center;gap:12px;margin:10px 16px 6px;padding:10px 10px 10px 12px;border-radius:var(--r,14px);
+  background:var(--s1,#fff);border:1px solid var(--border,rgba(0,0,0,.09));box-shadow:0 4px 14px rgba(0,0,0,.05);cursor:pointer;-webkit-tap-highlight-color:transparent;
+  color:var(--text,#0f1117);text-align:left;width:calc(100% - 32px);box-sizing:border-box;font:inherit;overflow:hidden}
+.rl-aviso::after{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--accent,#f97316)}
+.rl-aviso:active{transform:scale(.99)}
+.rl-aviso:focus-visible{outline:2px solid var(--accent,#f97316);outline-offset:2px}
+.rl-aviso .rl-mini{width:46px;height:46px;flex-shrink:0;animation:rl-minigira 9s linear infinite;filter:drop-shadow(0 2px 3px rgba(0,0,0,.25))}
+.rl-aviso.premio .rl-mini{animation:none}
 @keyframes rl-minigira{to{transform:rotate(360deg)}}
-.rl-fab small{display:block;font-size:10px;font-weight:600;color:#ffd45c;letter-spacing:.03em}
+.rl-aviso .rl-av-txt{flex:1;min-width:0}
+.rl-aviso .rl-av-t{display:block;font-size:14px;font-weight:800;line-height:1.25;color:var(--text,#0f1117)}
+.rl-aviso .rl-av-t b{color:var(--accent,#f97316)}
+.rl-aviso .rl-av-s{display:block;font-size:12px;color:var(--muted,#6b7280);margin-top:2px;line-height:1.3}
+.rl-aviso .rl-av-btn{flex-shrink:0;padding:9px 14px;border-radius:99px;background:var(--accent,#f97316);color:#fff;font-size:12.5px;font-weight:800;letter-spacing:.2px;box-shadow:0 3px 10px rgba(0,0,0,.12)}
+.rl-aviso.premio .rl-av-btn{background:var(--s2,#f1f3f7);color:var(--text,#0f1117);box-shadow:none}
+.rl-aviso .rl-av-ponto{position:absolute;top:9px;right:9px;width:8px;height:8px;border-radius:50%;background:var(--red,#ef4444);box-shadow:0 0 0 0 rgba(239,68,68,.6);animation:rl-ponto 1.8s ease-out infinite}
+@keyframes rl-ponto{0%{box-shadow:0 0 0 0 rgba(239,68,68,.55)}70%,100%{box-shadow:0 0 0 8px rgba(239,68,68,0)}}
 .rl-tit,.rl-hub span,.rl-cta,.rl-card .rl-k,.rl-card .rl-p{text-transform:uppercase}
-@media (prefers-reduced-motion: reduce){.rl-raios,.rl-fab .rl-mini,.rl-bulb.a,.rl-bulb.b,.rl-hub span{animation:none!important}}
+@media (prefers-reduced-motion: reduce){.rl-raios,.rl-aviso .rl-mini,.rl-aviso .rl-av-ponto,.rl-bulb.a,.rl-bulb.b,.rl-hub span{animation:none!important}}
 @media (max-height:700px){.rl-tit{font-size:38px}.rl-palco{width:min(74vw,300px);margin-top:12px}}
 `;
     document.head.appendChild(st);
@@ -346,7 +355,7 @@ body:has(#cart-float.show) .rl-fab{bottom:calc(146px + env(safe-area-inset-botto
     setTimeout(() => el.remove(), 350);
     document.removeEventListener('keydown', teclaEsc);
     if (marcar) { try { sessionStorage.setItem('roleta_fechou_' + tid(), '1'); } catch (e) {} }
-    atualizarFab();
+    atualizarAviso();
   }
   function teclaEsc(e) { if (e.key === 'Escape') fechar(); }
 
@@ -606,7 +615,7 @@ body:has(#cart-float.show) .rl-fab{bottom:calc(146px + env(safe-area-inset-botto
     $bg.querySelector('.rl-box > .rl-cta').style.visibility = 'hidden';
     $bg.querySelector('.rl-box > .rl-sec').style.visibility = 'hidden';
     requestAnimationFrame(() => box.classList.add('on'));
-    atualizarFab();
+    atualizarAviso();
   }
 
   // Guarda o prêmio para o carrinho aplicar sozinho
@@ -627,37 +636,62 @@ body:has(#cart-float.show) .rl-fab{bottom:calc(146px + env(safe-area-inset-botto
     if (typeof toast === 'function') toast('🎁', 'Prêmio guardado! Ele entra sozinho no carrinho.');
   }
 
-  // ── Botão flutuante (abrir de novo / ver o prêmio) ────────────
-  let $fab = null;
-  function atualizarFab() {
+  // ── Aviso da roleta dentro do cardápio ────────────────────────
+  // Um cartão com as cores da loja, junto da faixa de cupom (acima das
+  // categorias). A roleta só abre quando o cliente toca nele — nada de
+  // tela cheia abrindo sozinha. Depois de ganhar, o cartão mostra o prêmio
+  // guardado; se não ganhou, some até poder girar de novo.
+  let $aviso = null;
+  function miniRoda(c) {
+    const cores = coresFatias(c.fatias), n = c.fatias.length;
+    let mini = '<svg class="rl-mini" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="19.5" fill="#e9b23a"/><circle cx="20" cy="20" r="18" fill="#7a4706"/>';
+    for (let i = 0; i < n; i++) {
+      const a0 = (i * 360 / n - 90) * Math.PI / 180, a1 = ((i + 1) * 360 / n - 90) * Math.PI / 180;
+      mini += `<path d="M20 20 L${(20 + 16.5 * Math.cos(a0)).toFixed(2)} ${(20 + 16.5 * Math.sin(a0)).toFixed(2)} A16.5 16.5 0 0 1 ${(20 + 16.5 * Math.cos(a1)).toFixed(2)} ${(20 + 16.5 * Math.sin(a1)).toFixed(2)} Z" fill="${cores[i]}"/>`;
+    }
+    return mini + '<circle cx="20" cy="20" r="5" fill="#ffd45c" stroke="#8a5208" stroke-width="1"/></svg>';
+  }
+  function atualizarAviso() {
     if (RL.previa) return;
     const c = RL.cfg;
-    if (!c || !c.ativo) { if ($fab) $fab.remove(); $fab = null; return; }
+    const sumir = () => { if ($aviso) $aviso.remove(); $aviso = null; };
+    if (!c || !c.ativo) return sumir();
     css();
     const est = lerEstado();
     const temPremio = est && premioValido(est.premio) && est.premio.tipo !== 'nada';
-    const girou = jaGirouNoPeriodo(est, c.frequencia);
-    if (girou && !temPremio) { if ($fab) $fab.classList.remove('on'); return; }
-    if (!$fab) {
-      $fab = document.createElement('button');
-      $fab.className = 'rl-fab';
-      $fab.type = 'button';
-      document.body.appendChild($fab);
-      $fab.onclick = () => abrir({ mostrarPremio: true });
+    if (jaGirouNoPeriodo(est, c.frequencia) && !temPremio) return sumir();
+    const ref = document.getElementById('cupom-faixa') || document.getElementById('sticky-bar') || document.getElementById('menu-wrap');
+    if (!ref || !ref.parentNode) return;
+    if (!$aviso || !$aviso.isConnected) {
+      $aviso = document.createElement('button');
+      $aviso.type = 'button';
+      $aviso.className = 'rl-aviso';
+      $aviso.onclick = () => abrir({ mostrarPremio: true });
     }
-    const cores = coresFatias(c.fatias);
-    const n = c.fatias.length;
-    let mini = '<svg class="rl-mini" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="19.5" fill="#e9b23a"/>';
-    for (let i = 0; i < n; i++) {
-      const a0 = (i * 360 / n - 90) * Math.PI / 180, a1 = ((i + 1) * 360 / n - 90) * Math.PI / 180;
-      mini += `<path d="M20 20 L${(20 + 17 * Math.cos(a0)).toFixed(2)} ${(20 + 17 * Math.sin(a0)).toFixed(2)} A17 17 0 0 1 ${(20 + 17 * Math.cos(a1)).toFixed(2)} ${(20 + 17 * Math.sin(a1)).toFixed(2)} Z" fill="${cores[i]}"/>`;
-    }
-    mini += '<circle cx="20" cy="20" r="5" fill="#ffd45c" stroke="#8a5208" stroke-width="1"/></svg>';
+    if ($aviso.nextSibling !== ref) ref.parentNode.insertBefore($aviso, ref);
     const p = temPremio ? est.premio : null;
-    const rot = p ? (p.tipo === 'frete' ? 'Entrega grátis' : p.tipo === 'percent' ? `${String(p.valor).replace('.', ',')}% OFF` : `${dinheiro(p.valor)} OFF`) : '';
-    $fab.innerHTML = mini + `<span>${p ? 'Seu prêmio' : 'Gire e ganhe'}<small>${p ? esc(rot) : 'Toque para girar'}</small></span>`;
-    $fab.setAttribute('aria-label', p ? `Seu prêmio da roleta: ${rot}` : 'Abrir a roleta de prêmios');
-    requestAnimationFrame(() => $fab && $fab.classList.add('on'));
+    $aviso.classList.toggle('premio', !!p);
+    if (p) {
+      const rot = p.tipo === 'frete' ? 'Entrega grátis' : p.tipo === 'percent' ? `${String(p.valor).replace('.', ',')}% OFF` : `${dinheiro(p.valor)} OFF`;
+      const val = textoValidade(p);
+      $aviso.innerHTML = miniRoda(c) + `<span class="rl-av-txt"><span class="rl-av-t">Seu prêmio: <b>${esc(rot)}</b></span><span class="rl-av-s">${val ? esc(val.replace('Válido', 'Vale')) + ' · ' : ''}já entra no carrinho</span></span><span class="rl-av-btn">Ver</span>`;
+      $aviso.setAttribute('aria-label', `Seu prêmio da roleta: ${rot}. Entra sozinho no carrinho.`);
+    } else {
+      const temFrete = c.fatias.some(f => f.tipo === 'frete'), temDesc = c.fatias.some(f => f.tipo === 'percent' || f.tipo === 'fixed');
+      const sub = temDesc && temFrete ? 'Desconto ou entrega grátis no pedido' : temFrete ? 'Entrega grátis no seu pedido' : 'Desconto no seu pedido';
+      $aviso.innerHTML = miniRoda(c) + `<span class="rl-av-txt"><span class="rl-av-t">${esc(c.titulo || 'Gire e ganhe')}</span><span class="rl-av-s">${sub}</span></span><span class="rl-av-btn">Girar</span><span class="rl-av-ponto" aria-hidden="true"></span>`;
+      $aviso.setAttribute('aria-label', `${c.titulo || 'Gire e ganhe'}: abrir a roleta de prêmios`);
+    }
+  }
+  // A faixa de cupom é desenhada depois do menu: reposiciona o aviso junto dela
+  function vigiarMenu() {
+    try {
+      const alvo = document.getElementById('menu-wrap')?.parentNode;
+      if (!alvo || !window.MutationObserver) return;
+      let t = 0;
+      new MutationObserver(() => { clearTimeout(t); t = setTimeout(() => { if (RL.cfg && !RL.aberta) atualizarAviso(); }, 120); })
+        .observe(alvo, { childList: true });
+    } catch (e) {}
   }
 
   // ── Início ────────────────────────────────────────────────────
@@ -672,15 +706,8 @@ body:has(#cart-float.show) .rl-fab{bottom:calc(146px + env(safe-area-inset-botto
     const est = lerEstado();
     // Prêmio guardado e ainda válido: deixa pronto para o carrinho
     if (est && premioValido(est.premio) && est.premio.tipo !== 'nada') guardarPremio(est.premio);
-    atualizarFab();
-    // Abre sozinha uma vez por período (nunca dentro da prévia do gestor)
-    let dentroDePrevia = false;
-    try { dentroDePrevia = window.self !== window.top; } catch (e) { dentroDePrevia = true; }
-    let fechouAgora = false;
-    try { fechouAgora = sessionStorage.getItem('roleta_fechou_' + tid()) === '1'; } catch (e) {}
-    if (!dentroDePrevia && !fechouAgora && !jaGirouNoPeriodo(est, RL.cfg.frequencia)) {
-      setTimeout(() => { if (!document.querySelector('.item-modal.on, #drawer-bg.on')) abrir(); }, 1600);
-    }
+    atualizarAviso();
+    vigiarMenu();
   }
 
   window.roletaAbrir = () => abrir({ mostrarPremio: true });
