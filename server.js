@@ -11152,6 +11152,7 @@ const server = http.createServer(async (req,res) => {
     chatNormalizePhone, chatPhoneMatches, chatStatusLabel, chatOrderPublic, chatThreadPublic, chatMessagePublic,
     chatEnsureThreadFromOrder, chatEnsureThreadFromLead, chatAddMessageFromOrder, chatAddMessageToThread,
     deliveryPausaAtiva, linkCardapioTenant, isLojaAbertaServer,
+    proximoOrderNum, parseRow,
     emit }
   try {
     if (upath.startsWith('/api/tv/') && await tvIndoor.handle(req, res, _routeCtx)) return

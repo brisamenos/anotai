@@ -3367,7 +3367,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
           aplicarBaixaEstoquePedido,
           chatNormalizePhone, chatPhoneMatches, chatStatusLabel, chatOrderPublic, chatThreadPublic, chatMessagePublic,
           chatEnsureThreadFromOrder, chatEnsureThreadFromLead, chatAddMessageFromOrder, chatAddMessageToThread,
-          deliveryPausaAtiva, linkCardapioTenant,
+          deliveryPausaAtiva, linkCardapioTenant, proximoOrderNum, parseRow,
           emit } = ctx
 
   _svBotInit(ctx); _tenantWaInit(ctx)
@@ -8991,9 +8991,194 @@ module.exports = async function handleRoutes(req, res, ctx) {
         vitrine: cfg.vitrine !== false,
         faixa: cfg.faixa !== false,
         destaques: Array.isArray(cfg.destaques) ? cfg.destaques.map(Number).filter(n => n > 0).slice(0, 12) : [],
+        // Tela de abertura: fotos enviadas pelo gestor e a frase de boas-vindas
+        slides: Array.isArray(cfg.slides) ? cfg.slides.filter(u => typeof u === 'string' && /^(\/|https?:\/\/)/.test(u)).slice(0, 8) : [],
+        frase: typeof cfg.frase === 'string' ? cfg.frase.slice(0, 80) : '',
       } })
     } catch (e) { send(res, 500, { error: e.message }) }
     return true
+  }
+
+  // ══ Tablet de mesa: mesas da loja, conta da mesa e pedido da mesa ══
+  // O pedido de mesa feito no tablet entra do mesmo jeito que o do garçom:
+  // abre a mesa (se estava livre) e acrescenta os itens na comanda
+  // 'mesa_aberta' daquela mesa. Assim a cozinha recebe com o número da mesa,
+  // o gestor vê a mesa aberta e a conta sai junto com o resto da mesa.
+  if (upath.startsWith('/api/tablet/') && upath !== '/api/tablet/config') {
+    const _tabLoja = (src) => {
+      const slug = String(src.slug || ''), tid = String(src.tenant || src.id || '')
+      const t = slug ? db.prepare('SELECT id, tablet_ativo, ativo, expires_at FROM tenants WHERE slug=? AND ativo=1').get(slug)
+        : (tid ? db.prepare('SELECT id, tablet_ativo, ativo, expires_at FROM tenants WHERE id=? AND ativo=1').get(tid) : null)
+      if (!t) return { erro: [404, 'Loja não encontrada'] }
+      if (!t.tablet_ativo) return { erro: [403, 'Cardápio de tablet não está ativo nesta loja'] }
+      if (t.expires_at && new Date(t.expires_at + 'T23:59:59') < new Date()) return { erro: [503, 'Loja temporariamente indisponível'] }
+      return { tid: t.id }
+    }
+    const _tabMesaAberta = m => !!m && m.status && m.status !== 'free'
+    const _tabComanda = (tid, mesa) => {
+      if (!_tabMesaAberta(mesa)) return null
+      const lista = db.prepare("SELECT * FROM orders WHERE tenant_id=? AND mesa_num=? AND status='mesa_aberta' ORDER BY id DESC LIMIT 5").all(tid, mesa.num)
+      const ms = v => { let x = String(v || '').trim(); if (!x) return 0; if (x.includes(' ') && !x.includes('T')) x = x.replace(' ', 'T'); if (!/[zZ]|[+-]\d{2}:?\d{2}$/.test(x)) x += 'Z'; const n = new Date(x).getTime(); return Number.isFinite(n) ? n : 0 }
+      return lista.find(o => {
+        const ref = String(o.session_ref ?? '').trim()
+        if (ref) return !mesa.opened_at || ref === String(mesa.opened_at)
+        if (!mesa.opened_at) return true
+        return ms(o.created_at) >= ms(mesa.opened_at) - 5000
+      }) || null
+    }
+
+    // Lista das mesas (para o garçom escolher a mesa no tablet)
+    if (req.method === 'GET' && upath === '/api/tablet/mesas') {
+      try {
+        const l = _tabLoja({ slug: params.get('slug'), tenant: params.get('tenant') })
+        if (l.erro) { send(res, l.erro[0], { error: l.erro[1] }); return true }
+        const mesas = db.prepare('SELECT num, nome, status, opened_at FROM mesas WHERE tenant_id=? ORDER BY num').all(l.tid)
+          .filter(m => Number(m.num) > 0)
+          .map(m => ({ num: Number(m.num), nome: m.nome || '', aberta: _tabMesaAberta(m), opened_at: _tabMesaAberta(m) ? (m.opened_at || '') : '' }))
+        let tipos = []
+        try { tipos = JSON.parse(db.prepare('SELECT tipos_entrega FROM store_config WHERE tenant_id=?').get(l.tid)?.tipos_entrega || '[]') || [] } catch {}
+        send(res, 200, { mesas, retirada: !Array.isArray(tipos) || !tipos.length || tipos.includes('retirada') })
+      } catch (e) { send(res, 500, { error: e.message }) }
+      return true
+    }
+
+    // Consumo da mesa (só itens e valores, sem nome de cliente)
+    if (req.method === 'GET' && upath === '/api/tablet/mesa-conta') {
+      try {
+        const l = _tabLoja({ slug: params.get('slug'), tenant: params.get('tenant') })
+        if (l.erro) { send(res, l.erro[0], { error: l.erro[1] }); return true }
+        const num = parseInt(params.get('mesa'))
+        const mesa = num > 0 ? db.prepare('SELECT * FROM mesas WHERE tenant_id=? AND num=?').get(l.tid, num) : null
+        if (!mesa) { send(res, 404, { error: 'Mesa não encontrada' }); return true }
+        const aberta = _tabMesaAberta(mesa)
+        const com = _tabComanda(l.tid, mesa)
+        let itens = []
+        try { itens = com ? (JSON.parse(com.items || '[]') || []) : [] } catch {}
+        itens = itens.filter(i => i && i.item_status !== 'cancelado').map(i => ({
+          nome: String(i.name || ''), qtd: parseFloat(i.qty) || 1, preco: parseFloat(i.price) || 0,
+          status: String(i.item_status || ''), obs: String(i.obs || ''), hora: i.added_at || ''
+        }))
+        const total = Math.round(itens.reduce((s, i) => s + i.preco * i.qtd, 0) * 100) / 100
+        let pago = 0
+        try { pago = (JSON.parse(mesa.pagamentos_json || '[]') || []).reduce((s, p) => s + (parseFloat(p && p.valor) || 0), 0) } catch {}
+        send(res, 200, { mesa: num, aberta, opened_at: aberta ? (mesa.opened_at || '') : '', itens, total, pago: Math.round(pago * 100) / 100 })
+      } catch (e) { send(res, 500, { error: e.message }) }
+      return true
+    }
+
+    // Pedido feito no tablet de uma mesa
+    if (req.method === 'POST' && upath === '/api/tablet/pedido-mesa') {
+      try {
+        if (!checkRateLimit('tablet-mesa:' + clientIp(req), 30, 60000)) { send(res, 429, { error: 'Muitos pedidos seguidos. Espere um pouco.' }); return true }
+        const body = await readBody(req) || {}
+        const l = _tabLoja(body)
+        if (l.erro) { send(res, l.erro[0], { error: l.erro[1] }); return true }
+        const tid = l.tid
+        const num = parseInt(body.mesa)
+        const mesa0 = num > 0 ? db.prepare('SELECT * FROM mesas WHERE tenant_id=? AND num=?').get(tid, num) : null
+        if (!mesa0) { send(res, 404, { error: 'Mesa não encontrada. Chame o garçom.' }); return true }
+        const brutos = Array.isArray(body.items) ? body.items : []
+        if (!brutos.length) { send(res, 400, { error: 'Nenhum item no pedido' }); return true }
+        if (brutos.length > 60) { send(res, 400, { error: 'Pedido grande demais' }); return true }
+
+        // Mesmas conferências do pedido do cardápio: o item existe, escolha
+        // obrigatória feita e preço que não pode vir abaixo do cadastrado
+        const _TIPOS_PROPRIOS = ['pizza_sizes', 'cortes', 'preparos', 'ocasiao', 'armazenamento', 'pesos', 'porcao_ref', 'kit_itens', 'kit_categorias']
+        const itens = []
+        for (const it of brutos) {
+          const qty = Math.round(parseFloat(it && it.qty) || 0)
+          if (!(qty >= 1 && qty <= 50)) { send(res, 422, { error: 'Quantidade inválida' }); return true }
+          const price = Math.round((parseFloat(it.price) || 0) * 100) / 100
+          if (!(price >= 0)) { send(res, 422, { error: 'Preço inválido' }); return true }
+          const cat = it.id == null ? null : db.prepare('SELECT name, price, item_type, custom_groups, cat, cat_key, allow_half, status FROM menu_items WHERE id=? AND tenant_id=?').get(it.id, tid)
+          if (!cat) { send(res, 422, { error: `Item "${String(it.name || '').slice(0, 60)}" não existe mais no cardápio.` }); return true }
+          if (['pausado', 'esgotado'].includes(cat.status)) { send(res, 422, { error: `"${cat.name}" acabou agora. Tire do pedido para continuar.` }); return true }
+          const isKg = cat.item_type === 'kg'
+          let grupos = []; try { grupos = JSON.parse(cat.custom_groups || '[]') || [] } catch {}
+          const catTxt = String(cat.cat_key || cat.cat || '').toLowerCase()
+          const ehPizza = cat.item_type === 'pizza' || !!cat.allow_half || catTxt.includes('pizza') || grupos.some(g => g && g.tipo === 'pizza_sizes')
+          if (!isKg && !ehPizza && Array.isArray(grupos)) {
+            const txt = String(it.obs || '') + ' ' + String(it.name || '')
+            let minOp = 0
+            for (const g of grupos) {
+              if (!g || g.required !== true || _TIPOS_PROPRIOS.includes(g.tipo)) continue
+              const nomeG = String(g.nome || '').trim(); if (!nomeG) continue
+              if (!txt.includes(nomeG + ':')) { send(res, 422, { error: `Escolha "${nomeG}" de ${cat.name} antes de enviar.` }); return true }
+              const ps = (Array.isArray(g.opcoes) ? g.opcoes : []).map(o => parseFloat(o && o.preco) || 0)
+              if (ps.length) minOp += Math.min(...ps)
+            }
+            if (minOp > 0 && price + 0.01 < minOp) { send(res, 422, { error: `Preço de "${cat.name}" não confere com as opções escolhidas.` }); return true }
+          }
+          if (!isKg && !grupos.length) {
+            const pc = parseFloat(cat.price) || 0
+            if (pc > 0 && price < pc * 0.5) { send(res, 422, { error: `Preço de "${cat.name}" não confere com o cardápio.` }); return true }
+          }
+          itens.push({ id: it.id, qty, price, name: String(it.name || cat.name).slice(0, 300), obs: String(it.obs || '').slice(0, 500),
+            cat: String(it.cat || cat.cat || ''), cat_key: String(it.cat_key || cat.cat_key || cat.cat || '') })
+        }
+
+        // Bebida pronta (lata, água, cerveja...) não vai para a cozinha — igual ao garçom
+        const ehBebidaPronta = i => {
+          const n = (i.name + ' ' + i.cat + ' ' + i.cat_key).toLowerCase()
+          if (/suco|vitamina|smoothie|milkshake|milk.shake|limonada|caipir|drinks|caldo|cozido|açaí|acai|tigela|bowl|pizza|hamburguer|hambúrguer|burger|smash|lanche|sanduiche|sanduíche|wrap|tapioca|crepe|waffle|panqueca|prato|marmita|quentinha|salada|massa|macarrao|macarrão|fettuc|risoto|paella|sushi|temaki|temakeria|espeto|grelhado|assado|frito|porcao|porção|frango|carne|peixe|camarão|camarao|bife|churrasco|açougue|acougue/.test(n)) return false
+          return /refrigerante|coca.cola|pepsi|guarana|guaraná|fanta|sprite|soda|schweppes|tônica|tonica|agua\s|água\s|agua$|água$|agua com|água com|agua sem|água sem|mineral|cerveja|chopp|brahma|skol|heineken|budweiser|corona|stella|amstel|itaipava|eisenbahn|vinho|wine|espumante|prosecco|champagne|sake|dose|tanque|long.neck|long neck|energetico|energético|red.bull|redbull|monster|gatorade|powerade|isotônico|isotonico|ice.tea|nescau|leite.caixinha|leite longa/.test(n)
+        }
+        const agora = new Date().toISOString()
+        const ts = Date.now()
+        const obsGeral = String(body.obs || '').trim().slice(0, 300)
+        const novos = []
+        // O recado vai no primeiro item que passa pela cozinha (bebida pronta não passa)
+        let idxRecado = itens.findIndex(i => !ehBebidaPronta(i)); if (idxRecado < 0) idxRecado = itens.length - 1
+        itens.forEach((i, idx) => {
+          const bebida = ehBebidaPronta(i)
+          for (let j = 0; j < i.qty; j++) novos.push({
+            id: i.id, qty: 1, name: i.name, price: i.price, cat: i.cat, cat_key: i.cat_key,
+            obs: (j === 0 && idx === idxRecado && obsGeral) ? (i.obs ? i.obs + ' · ' + obsGeral : obsGeral) : i.obs,
+            item_status: bebida ? 'pronto' : 'producao', ...(bebida ? { drink: true } : {}),
+            item_id: `${ts}_t${idx}_${j}`, added_at: agora, garcom_id: null, garcom_nome: 'Tablet', origem: 'tablet'
+          })
+        })
+
+        const hora = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })
+        const somaAtivos = arr => Math.round(arr.filter(i => i.item_status !== 'cancelado').reduce((s, i) => s + (parseFloat(i.price) || 0) * (parseFloat(i.qty) || 1), 0) * 100) / 100
+        let mesaRow, orderRow, criou = false
+        db.transaction(() => {
+          let mesa = db.prepare('SELECT * FROM mesas WHERE tenant_id=? AND num=?').get(tid, num)
+          if (!_tabMesaAberta(mesa)) {
+            db.prepare("UPDATE mesas SET status='busy', opened_at=?, updated_at=? WHERE tenant_id=? AND num=?").run(agora, agora, tid, num)
+          } else if (mesa.status !== 'busy') {
+            // Conta já pedida e o cliente pediu mais: a mesa volta a ficar ocupada
+            db.prepare("UPDATE mesas SET status='busy', updated_at=? WHERE tenant_id=? AND num=?").run(agora, tid, num)
+          }
+          mesa = db.prepare('SELECT * FROM mesas WHERE tenant_id=? AND num=?').get(tid, num)
+          if (!mesa.opened_at) {
+            const ant = db.prepare("SELECT session_ref, created_at FROM orders WHERE tenant_id=? AND mesa_num=? AND status='mesa_aberta' ORDER BY id ASC LIMIT 1").get(tid, num)
+            db.prepare('UPDATE mesas SET opened_at=?, updated_at=? WHERE tenant_id=? AND num=?').run(String(ant?.session_ref || ant?.created_at || agora), agora, tid, num)
+          }
+          mesa = db.prepare('SELECT * FROM mesas WHERE tenant_id=? AND num=?').get(tid, num)
+          mesaRow = mesa
+          const com = _tabComanda(tid, mesa)
+          if (com) {
+            let velhos = []; try { velhos = JSON.parse(com.items || '[]') || [] } catch {}
+            const todos = [...velhos, ...novos]
+            db.prepare('UPDATE orders SET items=?, total=?, updated_at=? WHERE id=?').run(JSON.stringify(todos), somaAtivos(todos), agora, com.id)
+            orderRow = db.prepare('SELECT * FROM orders WHERE id=?').get(com.id)
+          } else {
+            const info = db.prepare(`INSERT INTO orders (tenant_id, client, phone, addr, items, total, taxa, status, time, pag, mesa_num, session_ref, garcom_nome, canal)
+              VALUES (?,?,?,?,?,?,0,'mesa_aberta',?,'Mesa',?,?,?,?)`).run(tid, `Mesa ${num}`, '', `Mesa ${num}`, JSON.stringify(novos), somaAtivos(novos), hora, num, mesa.opened_at || agora, 'Tablet', 'totem')
+            try { db.prepare('UPDATE orders SET order_num=? WHERE rowid=?').run(proximoOrderNum(tid), info.lastInsertRowid) } catch (e) { log('⚠️', 'tablet order_num:', e.message) }
+            orderRow = db.prepare('SELECT * FROM orders WHERE rowid=?').get(info.lastInsertRowid)
+            criou = true
+          }
+        })()
+        try { marcarDirty() } catch {}
+        try { aplicarBaixaEstoquePedido(tid, orderRow, criou ? 'order-create' : 'rest-patch-items') } catch (e) { log('⚠️', 'tablet estoque:', e.message) }
+        try { emit(tid, 'mesas', parseRow('mesas', mesaRow), 'UPDATE') } catch {}
+        try { emit(tid, 'orders', parseRow('orders', orderRow), criou ? 'INSERT' : 'UPDATE') } catch {}
+        send(res, 200, { ok: true, mesa: num, opened_at: mesaRow.opened_at || '', order_id: orderRow.id, itens: novos.length })
+      } catch (e) { log('❌', '/api/tablet/pedido-mesa:', e.message); send(res, 500, { error: 'Não consegui enviar o pedido. Tente de novo.' }) }
+      return true
+    }
   }
 
   // ── Admin: zerar a carteira inteira de uma loja ──────────────

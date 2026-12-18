@@ -2780,7 +2780,9 @@ html.tab body::before{
   box-shadow:0 6px 18px color-mix(in srgb,var(--accent) 35%,transparent);
 }
 #tab-mesa svg{flex-shrink:0}
-#tab-mesa.vazia{background:transparent;border:2px dashed rgba(255,255,255,.35);color:#fff;box-shadow:none}
+#tab-mesa .ico-retirada{display:none}
+#tab-mesa.retirada{background:rgba(255,255,255,.1);color:#fff;box-shadow:none;border:1.5px solid rgba(255,255,255,.2)}
+#tab-mesa.retirada .ico-mesa{display:none}#tab-mesa.retirada .ico-retirada{display:block}
 #tab-busca{flex:1;min-width:120px;max-width:460px}
 html.tab #search-panel{max-height:none!important;overflow:visible;opacity:1!important;transform:none!important;padding:0!important;margin:0!important;background:transparent!important;border:none!important}
 html.tab #search-panel .search-wrap{margin:0;height:48px;border-radius:14px;background:rgba(255,255,255,.08);border:1.5px solid rgba(255,255,255,.16)}
@@ -2882,35 +2884,21 @@ html.tab .dest-price{font-family:inherit;font-size:17px;color:var(--text)}
 html.tab .track-fab{top:calc(var(--tab-top) + 14px);right:22px}
 html.tab #toast-area{bottom:32px;left:calc(50% + var(--tab-rail) / 2)}
 
-/* Escolher a mesa do tablet */
-#tab-mesa-bg{position:fixed;inset:0;z-index:9400;background:rgba(10,8,14,.6);display:none;align-items:center;justify-content:center;padding:24px}
-#tab-mesa-bg.on{display:flex}
-#tab-mesa-box{width:min(620px,100%);max-height:calc(100vh - 48px);overflow:auto;background:var(--s1);color:var(--text);border-radius:24px;padding:26px 26px 22px;box-shadow:0 30px 80px rgba(0,0,0,.45)}
-#tab-mesa-box h3{font-size:22px;font-weight:900;margin:0 0 4px}
-#tab-mesa-box p{font-size:14px;color:var(--muted);margin:0 0 18px;line-height:1.45}
-#tab-mesa-grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:10px}
-#tab-mesa-grade button{height:60px;border-radius:14px;border:1.5px solid var(--border2);background:var(--s2);color:var(--text);font-family:inherit;font-size:19px;font-weight:800;cursor:pointer}
-#tab-mesa-grade button.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink,#fff)}
-#tab-mesa-rodape{display:flex;align-items:center;gap:10px;margin-top:18px}
-#tab-mesa-outro{flex:1;height:48px;border-radius:14px;border:1.5px solid var(--border2);background:var(--s2);color:var(--text);font-family:inherit;font-size:16px;padding:0 14px}
-#tab-mesa-rodape button{height:48px;padding:0 20px;border-radius:14px;border:none;font-family:inherit;font-size:15px;font-weight:800;cursor:pointer}
-#tab-mesa-ok{background:var(--accent);color:var(--accent-ink,#fff)}
-#tab-mesa-cancelar{background:var(--s2);color:var(--text)}
-
 /* ══ Recursos do tablet (adicional): vitrine, faixa e descanso de tela ══ */
-#tab-vitrine{position:relative;margin:24px 28px 0;height:clamp(260px,40vh,380px);border-radius:28px;overflow:hidden;background:#0d0b10;cursor:pointer;isolation:isolate}
+#tab-vitrine{position:relative;margin:24px 28px 0;height:clamp(360px,calc(100vh - var(--tab-top) - 170px),720px);border-radius:28px;overflow:hidden;background:#0d0b10;cursor:pointer;isolation:isolate}
 .tv-slide{position:absolute;inset:0;opacity:0;transition:opacity .9s ease}
 .tv-slide.on{opacity:1}
 .tv-slide img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scale(1.04);transition:transform 7s linear}
 .tv-slide.on img{transform:scale(1.12)}
 .tv-slide::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(8,6,10,.86) 0%,rgba(8,6,10,.55) 38%,rgba(8,6,10,0) 70%)}
-.tv-txt{position:absolute;left:44px;bottom:40px;right:45%;z-index:2;color:#fff}
+.tv-txt{position:absolute;left:52px;bottom:52px;right:42%;z-index:2;color:#fff}
+.tv-desc{font-size:17px;line-height:1.45;opacity:.82;margin:-6px 0 22px;max-width:520px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .tv-cat{font-size:13px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;opacity:.75;margin-bottom:10px}
-.tv-nome{font-size:clamp(28px,3.6vw,46px);font-weight:900;line-height:1.02;letter-spacing:-.02em;margin-bottom:18px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.tv-nome{font-family:'Bricolage Grotesque','DM Sans',system-ui,sans-serif;font-size:clamp(34px,4.6vw,64px);font-weight:800;line-height:.98;letter-spacing:-.03em;margin-bottom:18px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .tv-linha{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
-.tv-preco{font-size:24px;font-weight:800}
+.tv-preco{font-size:28px;font-weight:800}
 .tv-preco s{font-size:15px;font-weight:600;opacity:.6;margin-right:8px}
-.tv-btn{height:50px;padding:0 24px;border-radius:14px;border:none;background:var(--accent);color:var(--accent-ink,#fff);font-family:inherit;font-size:16px;font-weight:800;cursor:pointer}
+.tv-btn{height:56px;padding:0 28px;border-radius:16px;border:none;background:var(--accent);color:var(--accent-ink,#fff);font-family:inherit;font-size:16px;font-weight:800;cursor:pointer}
 .tv-barras{position:absolute;right:28px;bottom:28px;z-index:3;display:flex;gap:6px}
 .tv-barras i{display:block;width:34px;height:4px;border-radius:4px;background:rgba(255,255,255,.3);overflow:hidden}
 .tv-barras i b{display:block;height:100%;width:0;background:#fff}
@@ -2930,48 +2918,21 @@ html.tab #toast-area{bottom:32px;left:calc(50% + var(--tab-rail) / 2)}
 .tf-nome{margin-top:10px;font-size:13.5px;font-weight:800;line-height:1.25;color:var(--text);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .tf-preco{margin-top:3px;font-size:14px;font-weight:800;color:var(--accent)}
 
-#tab-descanso{position:fixed;inset:0;z-index:9550;background:#07060a;color:#fff;opacity:0;visibility:hidden;transition:opacity .6s ease,visibility .6s;cursor:pointer;overflow:hidden}
-#tab-descanso.on{opacity:1;visibility:visible}
-.td-slide{position:absolute;inset:0;opacity:0;transition:opacity 1.2s ease}
-.td-slide.on{opacity:1}
-.td-slide img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scale(1.02);transition:transform 9s ease-out}
-.td-slide.on img{transform:scale(1.14)}
-.td-slide::after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,rgba(7,6,10,.92) 0%,rgba(7,6,10,.45) 34%,rgba(7,6,10,0) 62%),linear-gradient(90deg,rgba(7,6,10,.5),rgba(7,6,10,0) 50%)}
-#td-topo{position:absolute;top:36px;left:44px;right:44px;z-index:3;display:flex;align-items:center;justify-content:space-between}
-#td-marca{display:flex;align-items:center;gap:14px;font-size:20px;font-weight:800}
-#td-marca img{width:56px;height:56px;border-radius:16px;object-fit:cover;background:#fff}
-#td-hora{font-size:20px;font-weight:700;opacity:.85;font-variant-numeric:tabular-nums}
-#td-txt{position:absolute;left:44px;right:44px;bottom:118px;z-index:3;max-width:760px}
-#td-cat{font-size:15px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;opacity:.75;margin-bottom:14px}
-#td-nome{font-size:clamp(40px,6vw,76px);font-weight:900;line-height:.98;letter-spacing:-.025em;margin-bottom:16px}
-#td-desc{font-size:18px;line-height:1.45;opacity:.82;margin-bottom:24px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-#td-acoes{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
-#td-preco{font-size:30px;font-weight:900;margin-right:10px}
-.td-btn{height:58px;padding:0 30px;border-radius:16px;border:none;font-family:inherit;font-size:18px;font-weight:800;cursor:pointer}
-#td-quero{background:var(--accent);color:var(--accent-ink,#fff)}
-#td-abrir{background:rgba(255,255,255,.12);color:#fff;border:1.5px solid rgba(255,255,255,.3)}
-#td-barras{position:absolute;left:44px;right:44px;bottom:48px;z-index:3;display:flex;gap:8px}
-#td-barras i{flex:1;height:4px;border-radius:4px;background:rgba(255,255,255,.22);overflow:hidden}
-#td-barras i b{display:block;height:100%;width:0;background:#fff}
-#td-barras i.feita b{width:100%}
-#td-barras i.on b{animation:tvBarra var(--td-tempo,7s) linear forwards}
-
 #tab-bloqueio{position:fixed;inset:0;z-index:9700;background:#141217;color:#fff;display:flex;align-items:center;justify-content:center;text-align:center;padding:32px}
 #tab-bloqueio h2{font-size:26px;font-weight:900;margin:0 0 10px}
 #tab-bloqueio p{font-size:16px;opacity:.75;line-height:1.5;margin:0;max-width:460px}
 
 @media (max-width:820px){
-  #tab-vitrine{margin:18px 18px 0;height:300px}
+  #tab-vitrine{margin:18px 18px 0;height:clamp(340px,52vh,560px)}
   .tv-txt{left:26px;right:26px;bottom:62px}
   .tv-barras{left:26px;right:auto;bottom:24px}
   #tab-faixa-tit{margin:0 18px 10px}
   #tab-faixa-trilho{padding:4px 18px 10px;gap:12px}
   .tf-item,.tf-foto{width:140px}.tf-foto{height:140px;border-radius:22px}
-  #td-txt{left:28px;right:28px}#td-topo{left:28px;right:28px}#td-barras{left:28px;right:28px}
 }
 @media (prefers-reduced-motion:reduce){
   #tab-faixa-trilho{animation:none}
-  .tv-slide img,.td-slide img{transition:none}
+  .tv-slide img{transition:none}
 }
 
 /* Produto e carrinho: janela maior e centralizada no tablet deitado */
@@ -2984,7 +2945,6 @@ html.tab #toast-area{bottom:32px;left:calc(50% + var(--tab-rail) / 2)}
   html.tab .drawer{max-width:640px;border-radius:26px;max-height:90vh}
 }
 @keyframes tabJanela{from{opacity:0;transform:translateY(24px) scale(.98)}to{opacity:1;transform:none}}
-#td-nome{font-size:clamp(38px,5.2vw,68px)}
 
 /* Tablet em pé ou tela menor */
 @media (max-width:1100px){
@@ -3010,6 +2970,182 @@ html.tab #toast-area{bottom:32px;left:calc(50% + var(--tab-rail) / 2)}
   html.tab .cat-btn .tab-cat-ico{width:26px;height:26px}
   html.tab .item-grid{grid-template-columns:1fr}
   #tab-acoes{gap:8px}
+}
+
+
+/* ══════════════════════════════════════════════════════════════
+   TABLET — tela de abertura, mesa ou retirada, pedido da mesa
+══════════════════════════════════════════════════════════════ */
+html.tab #mesa-gate{display:none!important}
+/* Sem cupom no tablet (promoções da loja continuam aparecendo) */
+html.tab .cupom-faixa, html.tab .item-cupom-tag, html.tab .cupom-row, html.tab #cupom-msg, html.tab #cupom-rotulo,
+html.tab #cashback-block, html.tab #stamp-block, html.tab #fid-block, html.tab .rl-aviso{display:none!important}
+/* No fechamento da retirada não precisa escolher como receber */
+html.tab #cart-content > .checkout-section:first-child{display:none!important}
+html.tab.tw-aberto body{overflow:hidden}
+
+#tw{
+  --tw-letra:'Bricolage Grotesque','DM Sans',system-ui,sans-serif;
+  position:fixed;inset:0;z-index:9600;background:#000;color:#fff;overflow:hidden;
+  opacity:0;visibility:hidden;transition:opacity .45s ease,visibility .45s;
+  -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;
+}
+#tw.on{opacity:1;visibility:visible}
+#tw-fotos{position:absolute;inset:0;background:radial-gradient(120% 90% at 80% 10%,color-mix(in srgb,var(--accent) 55%,#000) 0%,#000 70%)}
+.tw-foto{position:absolute;inset:0;opacity:0;transition:opacity 1.4s ease}
+.tw-foto.on{opacity:1}
+.tw-foto img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scale(1.03);transition:transform 9s ease-out}
+.tw-foto:nth-child(odd) img{transform-origin:30% 40%}
+.tw-foto:nth-child(even) img{transform-origin:70% 60%}
+.tw-foto.on img{transform:scale(1.15)}
+#tw-veu{position:absolute;inset:0;pointer-events:none;transition:background .5s ease;
+  background:linear-gradient(180deg,rgba(0,0,0,.55) 0%,rgba(0,0,0,0) 20%,rgba(0,0,0,0) 40%,rgba(0,0,0,.86) 100%)}
+#tw:not([data-tela="abertura"]) #tw-veu{background:rgba(0,0,0,.8)}
+
+#tw-topo{position:absolute;top:30px;left:44px;right:44px;z-index:3;display:flex;align-items:center;justify-content:space-between;pointer-events:none}
+#tw-marca{display:flex;align-items:center;gap:14px;font-size:19px;font-weight:700;letter-spacing:-.01em}
+#tw-logo{width:52px;height:52px;border-radius:15px;object-fit:cover;background:#fff;box-shadow:0 6px 20px rgba(0,0,0,.35)}
+#tw-hora{font-size:19px;font-weight:600;opacity:.85;font-variant-numeric:tabular-nums}
+
+.tw-tela{position:absolute;inset:0;z-index:2;display:none}
+#tw[data-tela="abertura"] #tw-abertura,#tw[data-tela="modo"] #tw-modo,#tw[data-tela="mesas"] #tw-mesas{display:flex}
+
+/* Abertura */
+#tw-abertura{flex-direction:column;justify-content:flex-end;padding:0 44px 34px;cursor:pointer}
+#tw-frase{font-size:clamp(18px,1.8vw,24px);font-weight:500;line-height:1.35;margin:0 0 6px;max-width:640px;opacity:.9}
+#tw-menu{display:flex;align-items:center;gap:clamp(18px,2.4vw,34px);background:none;border:none;padding:0;margin:0 0 30px;color:#fff;cursor:pointer;font:inherit;text-align:left;align-self:flex-start}
+#tw-palavra{font-family:var(--tw-letra);font-weight:800;font-size:clamp(120px,19vw,260px);line-height:.8;letter-spacing:-.055em;display:flex;padding-bottom:.06em}
+#tw-palavra i{font-style:normal;display:inline-block;animation:twLetra .9s cubic-bezier(.2,.9,.25,1) both}
+#tw-palavra i:nth-child(2){animation-delay:.07s}#tw-palavra i:nth-child(3){animation-delay:.14s}#tw-palavra i:nth-child(4){animation-delay:.21s}
+@keyframes twLetra{from{opacity:0;transform:translateY(.32em)}to{opacity:1;transform:none}}
+#tw-seta{width:clamp(96px,11vw,140px);height:clamp(96px,11vw,140px);border-radius:50%;flex-shrink:0;background:var(--accent);color:var(--accent-ink,#fff);
+  display:flex;align-items:center;justify-content:center;box-shadow:0 18px 50px color-mix(in srgb,var(--accent) 55%,transparent);
+  animation:twSeta 2.6s ease-in-out 1.2s infinite;transition:transform .15s ease}
+#tw-menu:active #tw-seta{transform:scale(.92)}
+@keyframes twSeta{0%,100%{box-shadow:0 18px 50px color-mix(in srgb,var(--accent) 55%,transparent),0 0 0 0 color-mix(in srgb,var(--accent) 60%,transparent)}
+  55%{box-shadow:0 18px 50px color-mix(in srgb,var(--accent) 55%,transparent),0 0 0 26px transparent}}
+#tw-barras{display:flex;gap:6px;margin-bottom:14px}
+#tw-barras:empty{height:3px;background:rgba(255,255,255,.18);border-radius:3px}
+#tw-barras i{flex:1;height:3px;border-radius:3px;background:rgba(255,255,255,.22);overflow:hidden}
+#tw-barras i b{display:block;height:100%;width:0;background:#fff}
+#tw-barras i.feita b{width:100%}
+#tw-barras i.on b{animation:tvBarra var(--tw-tempo,7s) linear forwards}
+#tw-rodape{display:flex;justify-content:space-between;align-items:baseline;gap:20px;font-size:15px;color:rgba(255,255,255,.72)}
+#tw-legenda{display:flex;gap:14px;align-items:baseline;text-align:right}
+#tw-legenda span{color:#fff;font-weight:600}
+#tw-legenda b{color:#fff;font-weight:800;font-size:17px}
+
+/* Mesa ou retirada / número da mesa */
+#tw-modo,#tw-mesas{flex-direction:column;align-items:center;justify-content:center;padding:110px 44px 36px;text-align:center}
+.tw-tit{font-family:var(--tw-letra);font-size:clamp(34px,4vw,52px);font-weight:800;letter-spacing:-.035em;line-height:1;margin:0}
+.tw-sub{font-size:18px;opacity:.72;margin:12px 0 0}
+#tw-modos{display:grid;grid-template-columns:1fr 1fr;gap:22px;width:min(1020px,100%);height:clamp(300px,52vh,480px);margin-top:34px}
+.tw-modo{position:relative;overflow:hidden;border-radius:30px;border:1.5px solid rgba(255,255,255,.16);cursor:pointer;padding:0;color:#fff;font:inherit;text-align:left;
+  background:linear-gradient(150deg,color-mix(in srgb,var(--accent) 70%,#000),#0b0b0b);transition:transform .16s ease;animation:twSobe .5s cubic-bezier(.2,.9,.25,1) both}
+.tw-modo + .tw-modo{animation-delay:.06s}
+@keyframes twSobe{from{opacity:0;transform:translateY(26px)}to{opacity:1;transform:none}}
+.tw-modo:active{transform:scale(.985)}
+.tw-modo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none}
+.tw-modo.com-foto img{display:block}
+.tw-modo::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,0) 35%,rgba(0,0,0,.82) 100%)}
+.tw-modo-txt{position:absolute;left:32px;right:32px;bottom:30px;z-index:2;display:flex;flex-direction:column;gap:8px}
+.tw-modo-nome{font-family:var(--tw-letra);font-size:clamp(44px,5.2vw,68px);font-weight:800;letter-spacing:-.045em;line-height:.9}
+.tw-modo-sub{font-size:18px;opacity:.85}
+.tw-modo-seta{position:absolute;top:24px;right:24px;z-index:2;width:58px;height:58px;border-radius:50%;background:#fff;color:#111;display:flex;align-items:center;justify-content:center}
+.tw-voltar{margin-top:28px;height:54px;padding:0 30px;border-radius:99px;border:1.5px solid rgba(255,255,255,.24);background:rgba(255,255,255,.08);color:#fff;font:inherit;font-size:16px;font-weight:700;cursor:pointer}
+#tw-grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(122px,1fr));gap:14px;width:min(1040px,100%);max-height:56vh;overflow:auto;margin-top:30px;padding:4px}
+.tw-m{height:126px;border-radius:24px;border:1.5px solid rgba(255,255,255,.16);background:rgba(255,255,255,.07);color:#fff;font:inherit;cursor:pointer;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;transition:transform .14s ease,background .14s ease;animation:twSobe .4s cubic-bezier(.2,.9,.25,1) both}
+.tw-m:active{transform:scale(.95);background:var(--accent)}
+.tw-m-num{font-family:var(--tw-letra);font-size:48px;font-weight:800;letter-spacing:-.04em;line-height:1}
+.tw-m-est{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;opacity:.75}
+.tw-m-est i{width:8px;height:8px;border-radius:50%;background:rgba(255,255,255,.55)}
+.tw-m.aberta{border-color:color-mix(in srgb,var(--accent) 70%,#fff 10%);background:color-mix(in srgb,var(--accent) 22%,transparent)}
+.tw-m.aberta .tw-m-est{opacity:1}
+.tw-m.aberta .tw-m-est i{background:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 35%,transparent)}
+.tw-m-nome{font-size:12px;opacity:.6;max-width:90%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tw-vazio{grid-column:1/-1;padding:40px 0;font-size:18px;opacity:.85;display:flex;flex-direction:column;align-items:center;gap:16px}
+.tw-vazio button{height:50px;padding:0 26px;border-radius:99px;border:none;background:#fff;color:#111;font:inherit;font-weight:800;cursor:pointer}
+
+/* Janelas: pedido da mesa e conta da mesa */
+.tw-janela-bg{position:fixed;inset:0;z-index:9450;background:rgba(10,8,14,.62);display:none;align-items:center;justify-content:center;padding:24px}
+.tw-janela-bg.on{display:flex}
+.tw-janela{width:min(660px,100%);max-height:calc(100vh - 48px);display:flex;flex-direction:column;background:var(--s1);color:var(--text);border-radius:28px;
+  box-shadow:0 30px 90px rgba(0,0,0,.45);overflow:hidden;animation:tabJanela .26s cubic-bezier(.2,.9,.3,1)}
+.tw-janela-topo{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding:26px 28px 14px}
+.tw-janela-topo h3{font-family:'Bricolage Grotesque','DM Sans',system-ui,sans-serif;font-size:30px;font-weight:800;letter-spacing:-.03em;margin:0;line-height:1.05}
+.tw-janela-topo p{font-size:14.5px;color:var(--muted);margin:6px 0 0}
+.tw-x{width:46px;height:46px;border-radius:14px;border:none;background:var(--s2);color:var(--text);cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.tw-janela-corpo{padding:4px 28px 18px;overflow:auto;flex:1}
+.tw-linha{display:flex;align-items:center;gap:14px;padding:14px 0;border-bottom:1px solid var(--border)}
+.tw-linha-foto{width:64px;height:64px;border-radius:16px;overflow:hidden;background:var(--s2);flex-shrink:0}
+.tw-linha-foto img{width:100%;height:100%;object-fit:cover}
+.tw-linha-txt{flex:1;min-width:0}
+.tw-linha-nome{font-size:16px;font-weight:800;line-height:1.25}
+.tw-linha-obs{font-size:13px;color:var(--muted);margin-top:3px;line-height:1.35}
+.tw-linha-preco{font-size:15px;font-weight:800;color:var(--accent);margin-top:5px}
+.tw-qtd{display:flex;align-items:center;gap:4px;background:var(--s2);border-radius:14px;padding:4px}
+.tw-qtd button{width:42px;height:42px;border-radius:11px;border:none;background:var(--s1);color:var(--text);font-size:22px;font-weight:700;cursor:pointer;line-height:1}
+.tw-qtd span{min-width:30px;text-align:center;font-size:17px;font-weight:800}
+.tw-lista-vazia{padding:36px 0;text-align:center;color:var(--muted);font-size:16px;line-height:1.55}
+.tw-obs-rot{display:block;font-size:14px;font-weight:700;margin:18px 0 8px}
+#tw-pedido-obs{width:100%;border-radius:14px;border:1.5px solid var(--border2);background:var(--s2);color:var(--text);font:inherit;font-size:15px;padding:12px 14px;resize:none}
+.tw-janela-pe{padding:16px 28px 24px;border-top:1px solid var(--border);background:var(--s1)}
+.tw-pe-linha{display:flex;justify-content:space-between;align-items:baseline;font-size:16px;font-weight:700}
+.tw-pe-linha b{font-size:26px;font-weight:900;letter-spacing:-.02em}
+.tw-pe-nota{font-size:13px;color:var(--muted);margin:4px 0 14px}
+#tw-pedido-erro{color:#dc2626;font-size:14px;font-weight:600;margin:-4px 0 10px}
+#tw-pedido-erro:empty{display:none}
+#tw-pedido-enviar{width:100%;height:62px;border-radius:18px;border:none;background:var(--accent);color:var(--accent-ink,#fff);font:inherit;font-size:18px;font-weight:800;cursor:pointer;
+  box-shadow:0 12px 30px color-mix(in srgb,var(--accent) 38%,transparent);transition:transform .14s ease,opacity .2s}
+#tw-pedido-enviar:active{transform:scale(.985)}
+#tw-pedido-enviar:disabled{opacity:.45;box-shadow:none;cursor:default}
+#tw-pedido-enviar.enviando span::after{content:"…"}
+.tw-conta-linha{display:grid;grid-template-columns:44px 1fr auto auto;gap:12px;align-items:center;padding:13px 0;border-bottom:1px solid var(--border);font-size:15.5px}
+.tw-conta-q{font-weight:800;color:var(--muted)}
+.tw-conta-n{font-weight:700;line-height:1.3}
+.tw-conta-n small{display:block;font-size:12.5px;font-weight:500;color:var(--muted)}
+.tw-conta-v{font-weight:800;text-align:right;min-width:86px}
+.tw-est{font-size:12px;font-weight:800;padding:5px 10px;border-radius:99px;background:var(--s2);color:var(--muted);white-space:nowrap}
+.tw-est-producao{background:color-mix(in srgb,#f59e0b 16%,transparent);color:#b45309}
+.tw-est-pronto{background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent)}
+.tw-est-entregue,.tw-est-finalizado{background:color-mix(in srgb,#16a34a 14%,transparent);color:#15803d}
+.tw-conta-tot{display:flex;justify-content:space-between;align-items:baseline;padding:18px 0 6px;font-size:17px;font-weight:800}
+.tw-conta-tot b{font-size:28px;letter-spacing:-.02em}
+.tw-conta-sub{display:flex;justify-content:space-between;font-size:15px;color:var(--muted);padding:3px 0}
+.tw-conta-sub.forte{color:var(--text);font-weight:800}
+.tw-conta-nota{font-size:14px;color:var(--muted);margin:14px 0 4px}
+
+/* Confirmação */
+#tw-ok{position:fixed;inset:0;z-index:9800;background:var(--accent);color:var(--accent-ink,#fff);display:flex;align-items:center;justify-content:center;text-align:center;padding:40px;
+  opacity:0;visibility:hidden;transition:opacity .35s ease,visibility .35s}
+#tw-ok.on{opacity:1;visibility:visible}
+#tw-ok-caixa{display:flex;flex-direction:column;align-items:center;max-width:760px}
+#tw-ok-check path{stroke-dasharray:70;stroke-dashoffset:70}
+#tw-ok.on #tw-ok-check path{animation:twCheck .55s .2s cubic-bezier(.6,0,.3,1) forwards}
+@keyframes twCheck{to{stroke-dashoffset:0}}
+#tw-ok-rot{display:none;font-size:20px;font-weight:700;opacity:.8;margin-top:22px}
+#tw-ok-num{display:none;font-family:'Bricolage Grotesque','DM Sans',system-ui,sans-serif;font-size:clamp(130px,20vw,240px);font-weight:800;letter-spacing:-.06em;line-height:.85;font-variant-numeric:tabular-nums}
+#tw-ok.com-numero #tw-ok-rot,#tw-ok.com-numero #tw-ok-num{display:block}
+#tw-ok.com-numero #tw-ok-check{display:none}
+#tw-ok-tit{font-family:'Bricolage Grotesque','DM Sans',system-ui,sans-serif;font-size:clamp(44px,6vw,72px);font-weight:800;letter-spacing:-.04em;line-height:1;margin-top:22px}
+#tw-ok.com-numero #tw-ok-tit{font-size:clamp(26px,3vw,34px);letter-spacing:-.02em;margin-top:18px}
+#tw-ok-txt{font-size:21px;line-height:1.45;opacity:.9;margin-top:14px;max-width:560px}
+#tw-ok-btn{margin-top:34px;height:58px;padding:0 38px;border-radius:99px;border:none;background:#fff;color:#111;font:inherit;font-size:17px;font-weight:800;cursor:pointer}
+
+@media (max-width:820px){
+  #tw-topo{left:28px;right:28px;top:26px}
+  #tw-abertura{padding:0 28px 30px}
+  #tw-modo,#tw-mesas{padding:100px 24px 30px}
+  #tw-modos{grid-template-columns:1fr;height:auto;gap:16px}
+  .tw-modo{height:clamp(200px,26vh,300px)}
+  #tw-rodape{flex-direction:column;gap:6px}
+  #tw-legenda{text-align:left}
+  .tv-desc{display:none}
+}
+@media (prefers-reduced-motion:reduce){
+  .tw-foto img{transition:none}
+  #tw-palavra i,.tw-modo,.tw-m,#tw-seta{animation:none}
 }
 
 
@@ -3059,16 +3195,17 @@ html.tab #toast-area{bottom:32px;left:calc(50% + var(--tab-rail) / 2)}
   </div>
 </div>
 
-<!-- TABLET: barra do topo, canto do painel e seletor da mesa -->
+<!-- TABLET: barra do topo e canto do painel -->
 <div id="tab-top">
-  <button id="tab-mesa" type="button" onclick="tabAbrirMesa()" class="vazia">
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M3 9h18M5 9v10M19 9v10M8 9V6h8v3M9 13h6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    <span class="tab-mesa-txt" id="tab-mesa-txt">Escolher mesa</span>
+  <button id="tab-mesa" type="button" onclick="tabTrocarModo()" class="retirada">
+    <svg class="ico-mesa" width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M3 9h18M5 9v10M19 9v10M8 9V6h8v3M9 13h6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <svg class="ico-retirada" width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M5 8h14l-1.2 11.2a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8L5 8z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M9 8V6a3 3 0 0 1 6 0v2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    <span class="tab-mesa-txt" id="tab-mesa-txt">Retirada</span>
   </button>
   <div id="tab-busca"></div>
   <div id="tab-acoes">
-    <button class="tab-acao" id="tab-consumo" type="button" onclick="tabMeuConsumo()">
-      <span class="tab-txt">Meu consumo</span>
+    <button class="tab-acao" id="tab-consumo" type="button" onclick="tabMeuConsumo()" style="display:none">
+      <span class="tab-txt">Conta da mesa</span>
       <span class="tab-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 8h6M9 12h6M9 16h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
     </button>
     <button class="tab-acao" id="tab-pedido" type="button" onclick="openCart()">
@@ -3078,16 +3215,92 @@ html.tab #toast-area{bottom:32px;left:calc(50% + var(--tab-rail) / 2)}
   </div>
 </div>
 <div id="tab-canto"></div>
-<div id="tab-mesa-bg" onclick="if(event.target===this)tabFecharMesa()">
-  <div id="tab-mesa-box">
-    <h3>Qual é a mesa deste tablet?</h3>
-    <p>O número fica salvo neste aparelho e já vai preenchido nos pedidos.</p>
-    <div id="tab-mesa-grade"></div>
-    <div id="tab-mesa-rodape">
-      <input id="tab-mesa-outro" type="number" inputmode="numeric" min="1" max="999" placeholder="Outro número">
-      <button id="tab-mesa-cancelar" type="button" onclick="tabFecharMesa()">Cancelar</button>
-      <button id="tab-mesa-ok" type="button" onclick="tabSalvarMesa()">Salvar</button>
+
+<!-- TABLET: tela de abertura, escolha entre mesa e retirada e número da mesa -->
+<div id="tw" class="on" data-tela="abertura">
+  <div id="tw-fotos"></div>
+  <div id="tw-veu"></div>
+  <div id="tw-topo">
+    <div id="tw-marca"><img id="tw-logo" alt="" style="display:none"><span id="tw-loja"></span></div>
+    <div id="tw-hora"></div>
+  </div>
+
+  <section id="tw-abertura" class="tw-tela">
+    <p id="tw-frase"></p>
+    <button id="tw-menu" type="button" aria-label="Abrir o menu">
+      <span id="tw-palavra" aria-hidden="true"><i>M</i><i>e</i><i>n</i><i>u</i></span>
+      <span id="tw-seta"><svg width="44" height="44" viewBox="0 0 24 24" fill="none"><path d="M5 12h13M13 6l6 6-6 6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+    </button>
+    <div id="tw-barras"></div>
+    <div id="tw-rodape"><span>Toque na tela para abrir o menu</span><span id="tw-legenda"></span></div>
+  </section>
+
+  <section id="tw-modo" class="tw-tela">
+    <h2 class="tw-tit">Como vai ser o seu pedido?</h2>
+    <div id="tw-modos">
+      <button type="button" class="tw-modo" onclick="twModo('mesa')">
+        <img alt="">
+        <span class="tw-modo-seta"><svg width="26" height="26" viewBox="0 0 24 24" fill="none"><path d="M5 12h13M13 6l6 6-6 6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <span class="tw-modo-txt"><span class="tw-modo-nome">Mesa</span><span class="tw-modo-sub">Peça daqui e receba na sua mesa</span></span>
+      </button>
+      <button type="button" class="tw-modo" onclick="twModo('retirada')">
+        <img alt="">
+        <span class="tw-modo-seta"><svg width="26" height="26" viewBox="0 0 24 24" fill="none"><path d="M5 12h13M13 6l6 6-6 6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <span class="tw-modo-txt"><span class="tw-modo-nome">Retirada</span><span class="tw-modo-sub">Peça daqui e retire no balcão</span></span>
+      </button>
     </div>
+    <button type="button" class="tw-voltar" onclick="twVoltar()">Voltar</button>
+  </section>
+
+  <section id="tw-mesas" class="tw-tela">
+    <h2 class="tw-tit">Qual é a mesa?</h2>
+    <p class="tw-sub">Toque no número da mesa onde o tablet vai ficar.</p>
+    <div id="tw-grade"></div>
+    <button type="button" class="tw-voltar" onclick="twVoltar()">Voltar</button>
+  </section>
+</div>
+
+<!-- TABLET: pedido da mesa (vai direto para a comanda da mesa) -->
+<div id="tw-pedido" class="tw-janela-bg" onclick="if(event.target===this)twFechar('tw-pedido')">
+  <div class="tw-janela">
+    <div class="tw-janela-topo">
+      <div><h3 id="tw-pedido-tit">Pedido da mesa</h3><p>Confira os itens e envie para a cozinha.</p></div>
+      <button type="button" class="tw-x" onclick="twFechar('tw-pedido')" aria-label="Fechar"><svg width="16" height="16" viewBox="0 0 12 12" fill="none"><path d="M1 1l10 10M11 1L1 11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+    </div>
+    <div class="tw-janela-corpo">
+      <div id="tw-pedido-itens"></div>
+      <label class="tw-obs-rot" for="tw-pedido-obs">Algum recado para a cozinha?</label>
+      <textarea id="tw-pedido-obs" rows="2" maxlength="300" placeholder="Ex.: sem cebola, trazer junto com as bebidas"></textarea>
+    </div>
+    <div class="tw-janela-pe">
+      <div class="tw-pe-linha"><span>Total deste pedido</span><b id="tw-pedido-total">R$ 0,00</b></div>
+      <p class="tw-pe-nota">Você paga no final, quando fechar a conta da mesa.</p>
+      <div id="tw-pedido-erro"></div>
+      <button type="button" id="tw-pedido-enviar" onclick="twEnviarPedidoMesa()"><span>Enviar pedido</span></button>
+    </div>
+  </div>
+</div>
+
+<!-- TABLET: conta da mesa -->
+<div id="tw-consumo" class="tw-janela-bg" onclick="if(event.target===this)twFechar('tw-consumo')">
+  <div class="tw-janela">
+    <div class="tw-janela-topo">
+      <div><h3 id="tw-consumo-tit">Conta da mesa</h3><p>Tudo o que já foi pedido nesta mesa.</p></div>
+      <button type="button" class="tw-x" onclick="twFechar('tw-consumo')" aria-label="Fechar"><svg width="16" height="16" viewBox="0 0 12 12" fill="none"><path d="M1 1l10 10M11 1L1 11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+    </div>
+    <div class="tw-janela-corpo" id="tw-consumo-corpo"></div>
+  </div>
+</div>
+
+<!-- TABLET: confirmação do pedido -->
+<div id="tw-ok">
+  <div id="tw-ok-caixa">
+    <svg id="tw-ok-check" width="96" height="96" viewBox="0 0 96 96" fill="none"><circle cx="48" cy="48" r="44" stroke="currentColor" stroke-width="4" opacity=".35"/><path d="M29 49l13 13 26-28" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <div id="tw-ok-rot">Seu pedido</div>
+    <div id="tw-ok-num"></div>
+    <div id="tw-ok-tit"></div>
+    <div id="tw-ok-txt"></div>
+    <button type="button" id="tw-ok-btn">Concluir</button>
   </div>
 </div>
 
@@ -3683,7 +3896,7 @@ html.tab #toast-area{bottom:32px;left:calc(50% + var(--tab-rail) / 2)}
         </div>
 
         <!-- cupom -->
-        <div class="form-section-label">Cupom de desconto</div>
+        <div class="form-section-label" id="cupom-rotulo">Cupom de desconto</div>
         <div class="cupom-row">
           <input class="cupom-input" id="cupom-input" placeholder="CÓDIGO" onkeydown="if(event.key==='Enter')applyCupom()">
           <button class="cupom-btn" onclick="applyCupom()">Aplicar</button>
@@ -4188,7 +4401,7 @@ html.tab #toast-area{bottom:32px;left:calc(50% + var(--tab-rail) / 2)}
 // arquivo único combinado em vez de 12 requisições separadas. Ver os
 // comentários em cardapio-bundle.js pra mais detalhes de como regenerar
 // esse arquivo depois de editar algum dos 12 módulos-fonte.
-document.write('<script src="/cardapio-temas.js?v=1"><\/script><script src="/area-entrega.js?v=1"><\/script><script src="/cardapio/cardapio-bundle.js?v=v40"><\/script>');
+document.write('<script src="/cardapio-temas.js?v=1"><\/script><script src="/area-entrega.js?v=1"><\/script><script src="/cardapio/cardapio-bundle.js?v=v41"><\/script>');
 </script>
 <canvas id="anim-particle-canvas"></canvas>
 <button id="im-close-fab" onclick="closeItemModal()" style="position:fixed;top:14px;right:14px;width:38px;height:38px;border-radius:50%;background:rgba(0,0,0,.65);border:none;color:#fff;display:none;align-items:center;justify-content:center;z-index:600;cursor:pointer;backdrop-filter:blur(6px);box-shadow:0 2px 12px rgba(0,0,0,.4)">
@@ -4198,106 +4411,68 @@ document.write('<script src="/cardapio-temas.js?v=1"><\/script><script src="/are
 
 
 <!-- Script específico do cardápio de mesa/tablet (não existe no index.html
-     normal) — identifica o canal do pedido e controla o portal de
-     boas-vindas. -->
+     normal): tela de abertura, escolha entre mesa e retirada, mesa do
+     tablet, pedido da mesa direto para a comanda e a conta da mesa. -->
 <script>
 window._canalPedido = 'totem';
+window._tabletModo = true; // cardapio-checkout.js: telefone opcional e não guarda o nome do cliente
 
 function abrirCardapioMesa() {
   const gate = document.getElementById('mesa-gate');
   if (gate) gate.classList.add('out');
 }
 
-// Se o tipo de entrega padrão do cardápio normal é "delivery", aqui faz
-// mais sentido já abrir direto em "Mesa" (o tablet fica fixo numa mesa,
-// é o caso de uso mais comum) — só troca se a loja permitir mesa nas
-// configurações; senão mantém o padrão de sempre.
-(function preferirMesaPorPadrao() {
-  const _tentar = () => {
-    if (typeof _tiposEntrega !== 'undefined' && Array.isArray(_tiposEntrega) && _tiposEntrega.includes('mesa') && typeof setDelivery === 'function') {
-      setDelivery('mesa');
-      return true;
-    }
-    return false;
-  };
-  // _tiposEntrega só fica pronto depois do config carregar — tenta por
-  // alguns segundos, sem travar nada se não conseguir.
-  let tentativas = 0;
-  const t = setInterval(() => {
-    tentativas++;
-    if (_tentar() || tentativas > 20) clearInterval(t);
-  }, 300);
-})();
-
-/* ══════════════════════════════════════════════════════════════
-   TABLET — barra do topo, ícones das categorias, mesa fixa do
-   aparelho e "Meu consumo" (pedidos feitos neste tablet)
-══════════════════════════════════════════════════════════════ */
-(function tabletLayout() {
+(function tablet() {
   const $ = id => document.getElementById(id);
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const qs = new URLSearchParams(location.search);
   const lojaChave = () => (qs.get('slug') || qs.get('tenant') || location.pathname.replace(/\W+/g, '') || 'loja');
-  const kMesa = () => 'ef_tablet_mesa_' + lojaChave();
-  const kConsumo = () => 'ef_tablet_consumo_' + lojaChave();
+  const lojaQS = () => qs.get('slug') ? 'slug=' + encodeURIComponent(qs.get('slug')) : 'tenant=' + encodeURIComponent(qs.get('tenant') || '');
+  const lojaBody = () => qs.get('slug') ? { slug: qs.get('slug') } : { tenant: qs.get('tenant') || '' };
   const ler = (k, padrao) => { try { const v = localStorage.getItem(k); return v == null ? padrao : v; } catch (e) { return padrao; } };
   const gravar = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} };
   const brl = v => 'R$ ' + (Number(v) || 0).toFixed(2).replace('.', ',');
+  const foto = (url, w) => (typeof _fotoMini === 'function' ? _fotoMini(url, w) : url);
+  const aviso = msg => { if (typeof toast === 'function') toast('ok', msg); };
+  const tid = () => (typeof _tenantId !== 'undefined' && _tenantId) || window._tenantId || '';
+  const HORAS = 3600e3;
+
+  // Chaves da versão anterior do tablet (mesa fixa e consumo local)
+  gravar('ef_tablet_mesa_' + lojaChave(), null); gravar('ef_tablet_consumo_' + lojaChave(), null);
+
+  // ── Sessão do tablet: mesa (fica até a conta fechar) ou retirada ──
+  const kSessao = () => 'ef_tablet_sessao_' + lojaChave();
+  const mesaFixa = parseInt(qs.get('mesa')) || 0; // ?mesa=5: tablet sempre da mesa 5
+  let sessao = null;
+  try { sessao = JSON.parse(ler(kSessao(), 'null')); } catch (e) {}
+  if (!sessao || sessao.modo !== 'mesa' || !(sessao.mesa > 0)) sessao = null;
+  // Mesa escolhida e nunca usada há muito tempo: começa do zero
+  if (sessao && !sessao.opened_at && Date.now() - (sessao.ts || 0) > 3 * HORAS) sessao = null;
+  function salvarSessao(s) {
+    sessao = s;
+    gravar(kSessao(), s && s.modo === 'mesa' ? JSON.stringify(s) : null);
+    pintarModo();
+  }
+  const naMesa = () => !!(sessao && sessao.modo === 'mesa');
 
   // Busca vai para a barra do topo
   const busca = $('search-panel'), alvo = $('tab-busca');
   if (busca && alvo) { alvo.appendChild(busca); busca.classList.add('on'); }
 
-  // ── Mesa deste tablet (?mesa=5 no link também configura) ──
-  const daUrl = parseInt(qs.get('mesa'));
-  if (daUrl > 0) gravar(kMesa(), String(daUrl));
-  const mesaAtual = () => parseInt(ler(kMesa(), '')) || 0;
-  function pintarMesa() {
-    const n = mesaAtual(), b = $('tab-mesa');
-    if (!b) return;
-    b.classList.toggle('vazia', !n);
-    $('tab-mesa-txt').textContent = n ? 'Mesa ' + n : 'Escolher mesa';
+  // ── Selo do topo: "Mesa 5" ou "Retirada" ──
+  function pintarModo() {
+    const b = $('tab-mesa'); if (!b) return;
+    b.classList.toggle('retirada', !naMesa());
+    $('tab-mesa-txt').textContent = naMesa() ? 'Mesa ' + sessao.mesa : 'Retirada';
+    const c = $('tab-consumo'); if (c) c.style.display = naMesa() ? '' : 'none';
   }
-  let _mesaEscolhida = 0;
-  window.tabAbrirMesa = function () {
-    _mesaEscolhida = mesaAtual();
-    let html = '';
-    for (let n = 1; n <= 40; n++) html += `<button type="button" class="${n === _mesaEscolhida ? 'on' : ''}" onclick="tabMarcarMesa(${n}, this)">${n}</button>`;
-    $('tab-mesa-grade').innerHTML = html;
-    $('tab-mesa-outro').value = _mesaEscolhida > 40 ? _mesaEscolhida : '';
-    $('tab-mesa-bg').classList.add('on');
+  window.tabTrocarModo = function () {
+    if (naMesa() && sessao.opened_at) {
+      aviso('A mesa ' + sessao.mesa + ' fica neste tablet até a conta ser fechada.');
+      return;
+    }
+    carregarMesas().then(() => mostrarTela(info.mesas.length && info.retirada ? 'modo' : (info.mesas.length ? 'mesas' : 'modo')));
   };
-  window.tabMarcarMesa = function (n, el) {
-    _mesaEscolhida = n; $('tab-mesa-outro').value = '';
-    document.querySelectorAll('#tab-mesa-grade button').forEach(b => b.classList.toggle('on', b === el));
-  };
-  window.tabFecharMesa = function () { $('tab-mesa-bg').classList.remove('on'); };
-  window.tabSalvarMesa = function () {
-    const outro = parseInt($('tab-mesa-outro').value);
-    const n = outro > 0 ? outro : _mesaEscolhida;
-    if (!n) { if (typeof showToast === 'function') showToast('Escolha o número da mesa'); return; }
-    gravar(kMesa(), String(n)); pintarMesa(); preencherMesaCheckout(); tabFecharMesa();
-  };
-  // Já deixa a mesa preenchida no fechamento do pedido
-  function preencherMesaCheckout() {
-    const n = mesaAtual(), f = $('f-mesa');
-    if (!n || !f) return;
-    if (typeof deliveryType !== 'undefined' && deliveryType !== 'mesa') return;
-    f.value = n;
-    if (typeof _marcarMesaSelecionada === 'function') _marcarMesaSelecionada(n);
-  }
-  const _envolver = (nome, depois) => {
-    const t = setInterval(() => {
-      const orig = window[nome];
-      if (typeof orig !== 'function' || orig.__tab) return;
-      clearInterval(t);
-      const novo = function () { const r = orig.apply(this, arguments); try { depois.apply(this, arguments); } catch (e) {} return r; };
-      novo.__tab = true; window[nome] = novo;
-    }, 200);
-    setTimeout(() => clearInterval(t), 15000);
-  };
-  _envolver('setDelivery', () => setTimeout(preencherMesaCheckout, 0));
-  _envolver('openCart', () => setTimeout(preencherMesaCheckout, 60));
 
   // ── Botão "Pedido": quantidade e total do carrinho ──
   function pintarPedido() {
@@ -4309,45 +4484,38 @@ function abrirCardapioMesa() {
   }
   ['cart-badge', 'cart-total-float'].forEach(id => { const el = $(id); if (el) new MutationObserver(pintarPedido).observe(el, { childList: true, characterData: true, subtree: true }); });
 
-  // ── Meu consumo: pedidos feitos neste tablet nas últimas 8 horas ──
-  const consumo = () => {
-    let l = []; try { l = JSON.parse(ler(kConsumo(), '[]')) || []; } catch (e) {}
-    const corte = Date.now() - 8 * 3600e3;
-    return l.filter(p => p && p.ts > corte);
+  // Troca uma função global do cardápio assim que ela existir
+  const _trocar = (nome, fazer) => {
+    const t = setInterval(() => {
+      const orig = window[nome];
+      if (typeof orig !== 'function' || orig.__tab) return;
+      clearInterval(t);
+      const novo = fazer(orig); novo.__tab = true; window[nome] = novo;
+    }, 120);
+    setTimeout(() => clearInterval(t), 20000);
   };
-  _envolver('startTracking', function (orderId, items, client, addr, status, orderNum, details) {
-    const l = consumo().filter(p => p.id !== orderId);
-    l.push({ id: orderId, num: orderNum || null, ts: Date.now(), mesa: mesaAtual() || null, total: Number(details && details.total) || 0,
-      itens: (items || []).map(i => ({ n: i.name || i.nome || '', q: Number(i.qty || i.quantidade || 1) || 1, p: Number(i.price ?? i.preco ?? 0) || 0 })) });
-    gravar(kConsumo(), JSON.stringify(l.slice(-30)));
+  const limparCarrinho = () => {
+    try { cart = []; } catch (e) {}
+    try { if (typeof clearCartDraft === 'function') clearCartDraft(); } catch (e) {}
+    try { if (typeof updateCartFloat === 'function') updateCartFloat(); } catch (e) {}
+  };
+  const semCupom = () => {
+    try { appliedCupom = null; } catch (e) {}
+    window._cupomVitrinePendente = null;
+    const i = $('cupom-input'); if (i) i.value = '';
+  };
+
+  // Pedido: na mesa abre o pedido da mesa; na retirada, o fechamento normal só com retirada
+  _trocar('openCart', orig => function () {
+    if (naMesa()) { abrirPedidoMesa(); return; }
+    semCupom();
+    if (typeof deliveryType !== 'undefined' && deliveryType !== 'retirada' && typeof setDelivery === 'function') setDelivery('retirada');
+    const r = orig.apply(this, arguments);
+    const n = $('f-name'), p = $('f-phone');
+    if (n) n.placeholder = 'Seu nome (obrigatório)';
+    if (p) p.placeholder = 'WhatsApp (opcional)';
+    return r;
   });
-  window.tabMeuConsumo = function () {
-    const l = consumo();
-    let bg = $('tab-consumo-bg');
-    if (!bg) {
-      bg = document.createElement('div'); bg.id = 'tab-consumo-bg'; bg.className = 'on';
-      bg.style.cssText = 'position:fixed;inset:0;z-index:9400;background:rgba(10,8,14,.6);display:flex;align-items:center;justify-content:center;padding:24px';
-      bg.onclick = e => { if (e.target === bg) bg.remove(); };
-      document.body.appendChild(bg);
-    }
-    const total = l.reduce((s, p) => s + p.total, 0);
-    const hora = ts => new Date(ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-    bg.innerHTML = `<div style="width:min(560px,100%);max-height:calc(100vh - 48px);overflow:auto;background:var(--s1);color:var(--text);border-radius:24px;padding:26px;box-shadow:0 30px 80px rgba(0,0,0,.45)">
-      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:6px">
-        <div><div style="font-size:22px;font-weight:900">Meu consumo</div>
-        <div style="font-size:13.5px;color:var(--muted);margin-top:3px">Pedidos feitos neste tablet${mesaAtual() ? ' · Mesa ' + mesaAtual() : ''}</div></div>
-        <button type="button" onclick="document.getElementById('tab-consumo-bg').remove()" style="width:40px;height:40px;border-radius:12px;border:none;background:var(--s2);color:var(--text);font-size:18px;cursor:pointer">✕</button>
-      </div>
-      ${l.length ? l.slice().reverse().map(p => `
-        <div style="border-top:1px solid var(--border);padding:14px 0">
-          <div style="display:flex;justify-content:space-between;font-weight:800;font-size:15px;margin-bottom:6px"><span>${p.num ? 'Pedido #' + String(p.num).padStart(3, '0') : 'Pedido'} · ${hora(p.ts)}</span><span>${brl(p.total)}</span></div>
-          ${p.itens.map(i => `<div style="display:flex;justify-content:space-between;font-size:14px;color:var(--muted);line-height:1.6"><span>${i.q}x ${esc(i.n)}</span><span>${brl(i.p * i.q)}</span></div>`).join('')}
-        </div>`).join('') + `
-        <div style="border-top:2px solid var(--text);padding-top:14px;display:flex;justify-content:space-between;font-size:18px;font-weight:900"><span>Total</span><span>${brl(total)}</span></div>
-        <div style="font-size:12.5px;color:var(--muted);margin-top:10px;line-height:1.5">Para fechar a conta, chame o garçom.</div>`
-      : `<div style="padding:30px 0 10px;text-align:center;color:var(--muted);font-size:15px;line-height:1.5">Nenhum pedido feito neste tablet ainda.<br>Escolha os itens e toque em Pedido.</div>`}
-    </div>`;
-  };
 
   // ── Ícones das categorias (traço simples, no lugar dos emojis) ──
   const ico = d => `<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
@@ -4369,8 +4537,7 @@ function abrirCardapioMesa() {
       if (b.dataset.tab) return;
       const img = b.querySelector('img');
       const nome = (b.textContent || '').replace(/^[^\p{L}\p{N}]+/u, '').trim();
-      const chave = nome.toLowerCase();
-      const icone = img ? `<img src="${esc(img.getAttribute('src'))}" alt="">` : ((ICONES.find(([re]) => re.test(chave)) || [null, PADRAO])[1]);
+      const icone = img ? `<img src="${esc(img.getAttribute('src'))}" alt="">` : ((ICONES.find(([re]) => re.test(nome.toLowerCase())) || [null, PADRAO])[1]);
       b.innerHTML = `<span class="tab-cat-ico">${icone}</span><span class="tab-cat-nome">${esc(nome)}</span>`;
       b.dataset.tab = '1';
     });
@@ -4383,9 +4550,9 @@ function abrirCardapioMesa() {
     const wrap = $('menu-wrap'); if (!wrap) return;
     const velho = wrap.querySelector('.tab-titulo'); if (velho) velho.remove();
     const cat = (typeof activeCat !== 'undefined') ? activeCat : '';
-    const busca = (typeof searchQ !== 'undefined') ? String(searchQ || '').trim() : '';
+    const q = (typeof searchQ !== 'undefined') ? String(searchQ || '').trim() : '';
     let txt = '';
-    if (busca) txt = 'Resultados para “' + busca + '”';
+    if (q) txt = 'Resultados para “' + q + '”';
     else if (cat) { const b = document.querySelector('#cats-scroll .cat-btn.on .tab-cat-nome'); txt = b ? b.textContent : cat; }
     if (!txt) return;
     const h = document.createElement('div'); h.className = 'tab-titulo'; h.textContent = txt;
@@ -4394,22 +4561,27 @@ function abrirCardapioMesa() {
   const menu = $('menu-wrap');
   if (menu) new MutationObserver(muts => { if (muts.some(m => [...m.addedNodes].some(n => !(n.classList && n.classList.contains('tab-titulo'))))) tituloCategoria(); }).observe(menu, { childList: true });
 
-  pintarMesa(); pintarPedido();
+  function voltarAoInicioDoCardapio() {
+    const tudo = document.querySelector('#cats-scroll .cat-btn[data-key=""]');
+    if (tudo && typeof filterCat === 'function' && (typeof activeCat !== 'undefined' && activeCat)) filterCat(tudo, '');
+    const inp = $('search-input'); if (inp && inp.value) { inp.value = ''; if (typeof onSearch === 'function') onSearch(''); }
+    window.scrollTo({ top: 0 });
+  }
 
-  /* ══ Recursos do tablet (adicional) ══ */
-  const tab = { cfg: null, vit: [], faixa: [] };
-  const urlCfg = '/api/tablet/config?' + (qs.get('slug') ? 'slug=' + encodeURIComponent(qs.get('slug')) : 'tenant=' + encodeURIComponent(qs.get('tenant') || ''));
-  fetch(urlCfg).then(r => r.ok ? r.json() : null).then(d => {
-    if (!d) return; // sem resposta (rede): não trava o tablet
-    if (d.ativo === false) {
+  pintarModo(); pintarPedido();
+
+  /* ══ Configuração do tablet (recurso adicional) ══ */
+  const tab = { cfg: {}, vit: [], faixa: [], slides: [] };
+  fetch('/api/tablet/config?' + lojaQS()).then(r => r.ok ? r.json() : null).then(d => {
+    if (d && d.ativo === false) {
       const b = document.createElement('div'); b.id = 'tab-bloqueio';
       b.innerHTML = '<div><h2>Cardápio de tablet não está ativo</h2><p>Este recurso ainda não foi liberado para a loja. Peça o cardápio ao garçom.</p></div>';
       document.body.appendChild(b);
       return;
     }
-    tab.cfg = d.config || {};
+    tab.cfg = (d && d.config) || {};
     esperarCardapio();
-  }).catch(() => {});
+  }).catch(() => esperarCardapio());
 
   function esperarCardapio() {
     let n = 0;
@@ -4419,7 +4591,6 @@ function abrirCardapioMesa() {
     }, 250);
   }
   const disponivel = i => i && i.image_url && !['pausado', 'esgotado'].includes(i.status) && !i.hide_price;
-  const foto = (url, w) => (typeof _fotoMini === 'function' ? _fotoMini(url, w) : url);
   const preco = i => {
     const p = Number(i.price) || 0, old = Number(i.price_old) || 0;
     return (old > p ? `<s>${brl(old)}</s>` : '') + brl(p);
@@ -4446,10 +4617,10 @@ function abrirCardapioMesa() {
   function montarRecursos() {
     escolherProdutos();
     const antes = $('promo-banner');
-    if (tab.cfg.vitrine !== false && tab.vit.length) montarVitrine(antes);
-    if (tab.cfg.faixa !== false && tab.faixa.length >= 4) montarFaixa(antes);
-    if (tab.cfg.descanso !== false && tab.vit.length) prepararDescanso();
+    if (antes && tab.cfg.vitrine !== false && tab.vit.length) montarVitrine(antes);
+    if (antes && tab.cfg.faixa !== false && tab.faixa.length >= 4) montarFaixa(antes);
     mostrarRecursos();
+    montarAbertura();
   }
 
   // ── Vitrine em slides no topo do cardápio ──
@@ -4458,8 +4629,9 @@ function abrirCardapioMesa() {
   function montarVitrine(antes) {
     const el = document.createElement('div'); el.id = 'tab-vitrine';
     el.innerHTML = tab.vit.map((i, k) => `<div class="tv-slide${k ? '' : ' on'}" data-id="${i.id}">
-        <img src="${esc(foto(i.image_url, 1400))}" alt="" ${k ? 'loading="lazy"' : ''} decoding="async">
+        <img src="${esc(foto(i.image_url, 1600))}" alt="" ${k ? 'loading="lazy"' : ''} decoding="async">
         <div class="tv-txt"><div class="tv-cat">${esc(nomeCat(i))}</div><div class="tv-nome">${esc(i.name)}</div>
+        ${i.description ? `<div class="tv-desc">${esc(i.description)}</div>` : ''}
         <div class="tv-linha"><span class="tv-preco">${preco(i)}</span><button class="tv-btn" type="button">Pedir agora</button></div></div>
       </div>`).join('') + (tab.vit.length > 1 ? `<div class="tv-barras">${tab.vit.map(() => '<i><b></b></i>').join('')}</div>` : '');
     el.style.setProperty('--tv-tempo', (V_TEMPO / 1000) + 's');
@@ -4491,7 +4663,6 @@ function abrirCardapioMesa() {
     const html = tab.faixa.map(card).join('');
     el.innerHTML = `<div id="tab-faixa-tit">Peça também</div><div id="tab-faixa-trilho">${html}${html}</div>`;
     el.style.setProperty('--tf-tempo', Math.max(30, tab.faixa.length * 4.5) + 's');
-    // Toque segura a faixa; toque rápido num produto abre o produto
     let t0 = 0, x0 = 0;
     el.addEventListener('pointerdown', e => { el.classList.add('parada'); t0 = Date.now(); x0 = e.clientX; });
     const soltar = e => {
@@ -4504,83 +4675,340 @@ function abrirCardapioMesa() {
     antes.parentNode.insertBefore(el, antes);
   }
 
-  // Vitrine e faixa só aparecem na tela inicial (sem categoria escolhida e sem busca)
+  // Vitrine e faixa só aparecem no início do cardápio (sem categoria escolhida e sem busca)
   function mostrarRecursos() {
     const cat = (typeof activeCat !== 'undefined') ? activeCat : '';
-    const busca = (typeof searchQ !== 'undefined') ? String(searchQ || '').trim() : '';
-    const inicio = !cat && !busca;
+    const q = (typeof searchQ !== 'undefined') ? String(searchQ || '').trim() : '';
+    const inicio = !cat && !q;
     ['tab-vitrine', 'tab-faixa'].forEach(id => { const el = $(id); if (el) el.style.display = inicio ? '' : 'none'; });
-    // Com a vitrine, o "Mais vendidos" repetiria os mesmos pratos
     const dest = document.querySelector('#menu-wrap .destaques-wrap');
     if (dest) dest.style.display = ($('tab-vitrine') && inicio) ? 'none' : '';
   }
   if (menu) new MutationObserver(() => mostrarRecursos()).observe(menu, { childList: true });
 
-  // ── Descanso de tela ──
-  let dIdx = 0, dTimer = null, ocioso = null;
-  const D_TEMPO = 7000;
-  function prepararDescanso() {
-    const el = document.createElement('div'); el.id = 'tab-descanso';
-    const logo = document.getElementById('totem-sidebar-logo-img');
-    const nomeLoja = (document.getElementById('mesa-gate-storename') || {}).textContent || '';
-    el.innerHTML = tab.vit.map((i, k) => `<div class="td-slide${k ? '' : ' on'}"><img src="${esc(foto(i.image_url, 1800))}" alt="" decoding="async"></div>`).join('') + `
-      <div id="td-topo"><div id="td-marca">${logo && logo.src && logo.style.display !== 'none' ? `<img src="${esc(logo.src)}" alt="">` : ''}<span>${esc(nomeLoja && nomeLoja !== 'Bem-vindo(a)' ? nomeLoja : '')}</span></div><div id="td-hora"></div></div>
-      <div id="td-txt"><div id="td-cat"></div><div id="td-nome"></div><div id="td-desc"></div>
-        <div id="td-acoes"><span id="td-preco"></span><button class="td-btn" id="td-quero" type="button">Quero este</button><button class="td-btn" id="td-abrir" type="button">Abrir cardápio</button></div></div>
-      ${tab.vit.length > 1 ? `<div id="td-barras">${tab.vit.map(() => '<i><b></b></i>').join('')}</div>` : ''}`;
-    el.style.setProperty('--td-tempo', (D_TEMPO / 1000) + 's');
-    document.body.appendChild(el);
-    el.addEventListener('click', e => {
-      const id = tab.vit[dIdx]?.id;
-      if (e.target.closest('#td-abrir')) { acordar(); return; }
-      acordar();
-      if (id != null && typeof openItemModal === 'function') setTimeout(() => openItemModal(id), 250);
+  /* ══════════════════════════════════════════════════════════════
+     TELA DE ABERTURA → MESA OU RETIRADA → NÚMERO DA MESA
+  ══════════════════════════════════════════════════════════════ */
+  const tw = $('tw');
+  let aIdx = 0, aTimer = null, relogio = null;
+  const A_TEMPO = 7000;
+
+  function marcaDaLoja() {
+    const nome = ($('mesa-gate-storename') || {}).textContent || '';
+    const logo = $('mesa-gate-logo-img');
+    $('tw-loja').textContent = nome && nome !== 'Bem-vindo(a)' ? nome : '';
+    const img = $('tw-logo');
+    if (logo && logo.getAttribute('src') && logo.style.display !== 'none') { img.src = logo.src; img.style.display = ''; }
+    return !!$('tw-loja').textContent;
+  }
+  (function esperarMarca() { let n = 0; const t = setInterval(() => { if (marcaDaLoja() || ++n > 40) clearInterval(t); }, 250); })();
+
+  function montarAbertura() {
+    marcaDaLoja();
+    const fundoGestor = (() => { const bg = $('mesa-gate-bg'); const m = bg && String(bg.style.backgroundImage || '').match(/url\(["']?(.+?)["']?\)$/); return m ? m[1] : ''; })();
+    // Fotos que o gestor enviou; sem elas, as fotos dos pratos em destaque
+    if (tab.cfg.slides && tab.cfg.slides.length) tab.slides = tab.cfg.slides.map(u => ({ url: u }));
+    else {
+      tab.slides = tab.vit.map(i => ({ url: foto(i.image_url, 1800), item: i }));
+      if (fundoGestor) tab.slides.unshift({ url: fundoGestor });
+    }
+    $('tw-frase').textContent = tab.cfg.frase || 'Escolha, peça e acompanhe direto daqui';
+    $('tw-fotos').innerHTML = tab.slides.map((s, k) => `<div class="tw-foto${k ? '' : ' on'}"><img src="${esc(s.url)}" alt="" decoding="async" ${k > 1 ? 'loading="lazy"' : ''}></div>`).join('');
+    $('tw-barras').innerHTML = tab.slides.length > 1 ? tab.slides.map(() => '<i><b></b></i>').join('') : '';
+    $('tw-barras').style.setProperty('--tw-tempo', (A_TEMPO / 1000) + 's');
+    // Fotos dos cartões "Mesa" e "Retirada"
+    const fotosModo = tab.vit.length ? tab.vit : [];
+    const fm = k => (fotosModo[k] && foto(fotosModo[k].image_url, 900)) || (tab.slides[k] && tab.slides[k].url) || '';
+    document.querySelectorAll('.tw-modo').forEach((b, k) => {
+      const u = fm(k); const im = b.querySelector('img');
+      if (u && im) { im.src = u; b.classList.add('com-foto'); }
     });
-    ['pointerdown', 'touchstart', 'keydown', 'wheel', 'scroll'].forEach(ev => window.addEventListener(ev, mexeu, { passive: true, capture: true }));
+    if (tw.classList.contains('on')) irAbertura(0);
+  }
+  function irAbertura(n) {
+    clearTimeout(aTimer);
+    if (!tw.classList.contains('on') || tw.dataset.tela !== 'abertura') return;
+    const total = tab.slides.length; if (!total) return;
+    aIdx = (n + total) % total;
+    tw.querySelectorAll('.tw-foto').forEach((s, k) => s.classList.toggle('on', k === aIdx));
+    const s = tab.slides[aIdx];
+    $('tw-legenda').innerHTML = s && s.item ? `<span>${esc(s.item.name)}</span><b>${brl(s.item.price)}</b>` : '';
+    tw.querySelectorAll('#tw-barras i').forEach((b, k) => { b.className = k < aIdx ? 'feita' : ''; });
+    const atual = tw.querySelectorAll('#tw-barras i')[aIdx];
+    if (atual) { void atual.offsetWidth; atual.className = 'on'; }
+    if (total > 1) aTimer = setTimeout(() => irAbertura(aIdx + 1), A_TEMPO);
+  }
+  function horaAgora() { $('tw-hora').textContent = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); }
+
+  function mostrarTela(nome) {
+    tw.dataset.tela = nome;
+    tw.classList.add('on');
+    document.documentElement.classList.add('tw-aberto');
+    horaAgora(); clearInterval(relogio); relogio = setInterval(horaAgora, 15000);
+    if (nome === 'abertura') irAbertura(aIdx); else clearTimeout(aTimer);
+    if (nome === 'mesas') montarGradeMesas();
+    const voltar = tw.querySelector(`#tw-${nome} .tw-voltar`);
+    if (voltar) voltar.textContent = sessao ? 'Voltar ao cardápio' : 'Voltar';
+  }
+  function fecharTelas() {
+    tw.classList.remove('on');
+    document.documentElement.classList.remove('tw-aberto');
+    clearTimeout(aTimer); clearInterval(relogio);
+    abrirCardapioMesa();
     mexeu();
   }
+  function entrarNoCardapio() {
+    if (typeof cart === 'undefined' || !cart.length) voltarAoInicioDoCardapio();
+    pintarModo();
+    fecharTelas();
+    vigiarMesa();
+  }
+
+  // Lista de mesas da loja
+  const info = { mesas: [], retirada: true, ok: false };
+  function carregarMesas() {
+    return fetch('/api/tablet/mesas?' + lojaQS()).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(d => {
+      info.mesas = Array.isArray(d.mesas) ? d.mesas : []; info.retirada = d.retirada !== false; info.ok = true;
+    }).catch(() => { info.ok = false; });
+  }
+
+  // Toque na tela de abertura
+  window.twAbrirMenu = function () {
+    if (naMesa()) { entrarNoCardapio(); return; }
+    carregarMesas().then(() => {
+      if (!info.ok) { mostrarTela('modo'); return; }          // sem rede: deixa escolher e tenta de novo
+      if (!info.mesas.length) { twEscolherRetirada(); return; } // loja sem mesas: só retirada
+      if (mesaFixa && info.mesas.some(m => m.num === mesaFixa)) { twEscolherMesa(mesaFixa); return; }
+      mostrarTela(info.retirada ? 'modo' : 'mesas');
+    });
+  };
+  window.twModo = function (modo) {
+    if (modo === 'retirada') { twEscolherRetirada(); return; }
+    if (!info.ok) carregarMesas().then(() => mostrarTela('mesas')); else mostrarTela('mesas');
+  };
+  window.twEscolherRetirada = function () {
+    salvarSessao({ modo: 'retirada' });
+    if (typeof setDelivery === 'function') { try { setDelivery('retirada'); } catch (e) {} }
+    entrarNoCardapio();
+  };
+  window.twEscolherMesa = function (n) {
+    const m = info.mesas.find(x => x.num === n);
+    salvarSessao({ modo: 'mesa', mesa: n, opened_at: m && m.aberta ? (m.opened_at || '') : '', ts: Date.now() });
+    entrarNoCardapio();
+    aviso('Mesa ' + n + '. Pode pedir à vontade.');
+  };
+  window.twVoltar = function () {
+    const t = tw.dataset.tela;
+    if (t === 'mesas' && info.retirada && info.mesas.length) { mostrarTela('modo'); return; }
+    if (sessao) { fecharTelas(); return; }
+    mostrarTela('abertura');
+  };
+  function montarGradeMesas() {
+    const g = $('tw-grade');
+    if (!info.ok) {
+      g.innerHTML = `<div class="tw-vazio">Não consegui carregar as mesas.<button type="button" onclick="twTentarMesas()">Tentar de novo</button></div>`;
+      return;
+    }
+    if (!info.mesas.length) { g.innerHTML = '<div class="tw-vazio">Nenhuma mesa cadastrada nesta loja.</div>'; return; }
+    g.innerHTML = info.mesas.map(m => `<button type="button" class="tw-m${m.aberta ? ' aberta' : ''}" onclick="twEscolherMesa(${m.num})">
+        <span class="tw-m-num">${m.num}</span>
+        <span class="tw-m-est"><i></i>${m.aberta ? 'Aberta' : 'Livre'}</span>
+        ${m.nome ? `<span class="tw-m-nome">${esc(m.nome)}</span>` : ''}
+      </button>`).join('');
+  }
+  window.twTentarMesas = () => carregarMesas().then(montarGradeMesas);
+
+  // ── Mesa presa ao tablet até a conta ser fechada ──
+  let vigia = null;
+  function vigiarMesa() {
+    clearInterval(vigia);
+    if (!naMesa()) return;
+    vigia = setInterval(conferirMesa, 15000);
+  }
+  function conferirMesa() {
+    if (!naMesa()) { clearInterval(vigia); return; }
+    fetch('/api/tablet/mesa-conta?' + lojaQS() + '&mesa=' + sessao.mesa).then(r => {
+      if (r.status === 404) return { sumiu: true };
+      return r.ok ? r.json() : null;
+    }).then(d => {
+      if (!d || !naMesa()) return;
+      if (d.sumiu) { liberarMesa(); return; }
+      if (sessao.opened_at) {
+        // Conta fechada no caixa (mesa livre) ou a mesa já foi aberta de novo para outra pessoa
+        if (!d.aberta || (d.opened_at && d.opened_at !== sessao.opened_at)) liberarMesa();
+      } else if (d.aberta && d.opened_at) {
+        salvarSessao({ ...sessao, opened_at: d.opened_at });
+      }
+    }).catch(() => {});
+  }
+  function urlLimpa() {
+    const u = new URL(location.href); u.searchParams.delete('acompanhar'); return u.toString();
+  }
+  function recomecar() {
+    limparCarrinho();
+    try { gravar('estima_profile', null); gravar('ef_order_' + tid(), null); } catch (e) {}
+    location.replace(urlLimpa());
+  }
+  function liberarMesa() {
+    clearInterval(vigia);
+    salvarSessao(null);
+    recomecar();
+  }
+
+  /* ══ Pedido da mesa: vai direto para a comanda da mesa ══ */
+  let enviando = false;
+  window.abrirPedidoMesa = function () {
+    const bg = $('tw-pedido'); bg.classList.add('on');
+    pintarPedidoMesa();
+  };
+  window.twFechar = id => $(id).classList.remove('on');
+  function pintarPedidoMesa() {
+    const lista = typeof cart !== 'undefined' ? cart : [];
+    $('tw-pedido-tit').textContent = 'Pedido da mesa ' + (sessao ? sessao.mesa : '');
+    const corpo = $('tw-pedido-itens');
+    if (!lista.length) {
+      corpo.innerHTML = '<div class="tw-lista-vazia">Seu pedido está vazio.<br>Escolha os itens no cardápio e toque no <b>+</b>.</div>';
+    } else {
+      corpo.innerHTML = lista.map((i, k) => `<div class="tw-linha">
+          <div class="tw-linha-foto">${i.image_url ? `<img src="${esc(foto(i.image_url, 160))}" alt="">` : ''}</div>
+          <div class="tw-linha-txt"><div class="tw-linha-nome">${esc(i.name)}</div>${i.obs ? `<div class="tw-linha-obs">${esc(i.obs)}</div>` : ''}<div class="tw-linha-preco">${brl(i.price * i.qty)}</div></div>
+          <div class="tw-qtd"><button type="button" onclick="twQtd(${k},-1)" aria-label="Tirar um">−</button><span>${i.qty}</span><button type="button" onclick="twQtd(${k},1)" aria-label="Pôr mais um">+</button></div>
+        </div>`).join('');
+    }
+    const tot = lista.reduce((s, i) => s + (Number(i.price) || 0) * (Number(i.qty) || 0), 0);
+    $('tw-pedido-total').textContent = brl(tot);
+    $('tw-pedido-enviar').disabled = !lista.length || enviando;
+    $('tw-pedido-erro').textContent = '';
+  }
+  window.twQtd = function (k, d) {
+    const i = cart[k]; if (!i) return;
+    if (typeof changeQty === 'function') changeQty(i.id, i.obs, d);
+    pintarPedidoMesa();
+  };
+  window.twEnviarPedidoMesa = async function () {
+    if (enviando || !naMesa() || !cart.length) return;
+    enviando = true;
+    const btn = $('tw-pedido-enviar'); btn.disabled = true; btn.classList.add('enviando');
+    $('tw-pedido-erro').textContent = '';
+    try {
+      const items = cart.map(i => ({ id: i.id || null, qty: i.qty, name: i.name, price: i.price, cat: i.cat || '', cat_key: i.cat_key || i.catKey || i.cat || '', obs: i.obs || '' }));
+      const r = await fetch('/api/tablet/pedido-mesa', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...lojaBody(), mesa: sessao.mesa, items, obs: $('tw-pedido-obs').value.trim() }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok) throw new Error(d.error || 'Não consegui enviar o pedido. Tente de novo.');
+      const qtd = items.reduce((s, i) => s + i.qty, 0);
+      salvarSessao({ ...sessao, opened_at: d.opened_at || sessao.opened_at || '' });
+      limparCarrinho();
+      $('tw-pedido-obs').value = '';
+      twFechar('tw-pedido');
+      mostrarOk({ titulo: 'Pedido enviado', texto: `A cozinha já recebeu ${qtd === 1 ? '1 item' : qtd + ' itens'} da mesa ${sessao.mesa}.`, tempo: 4500 });
+      vigiarMesa();
+    } catch (e) {
+      $('tw-pedido-erro').textContent = e.message || 'Não consegui enviar o pedido. Tente de novo.';
+    } finally {
+      enviando = false; btn.classList.remove('enviando'); btn.disabled = !cart.length;
+    }
+  };
+
+  /* ══ Conta da mesa ══ */
+  window.tabMeuConsumo = async function () {
+    if (!naMesa()) return;
+    const bg = $('tw-consumo'); bg.classList.add('on');
+    $('tw-consumo-tit').textContent = 'Conta da mesa ' + sessao.mesa;
+    const corpo = $('tw-consumo-corpo');
+    corpo.innerHTML = '<div class="tw-lista-vazia">Carregando…</div>';
+    try {
+      const r = await fetch('/api/tablet/mesa-conta?' + lojaQS() + '&mesa=' + sessao.mesa);
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error);
+      if (!d.itens.length) { corpo.innerHTML = '<div class="tw-lista-vazia">Nada pedido nesta mesa ainda.</div>'; return; }
+      const ROTULO = { producao: 'Preparando', pronto: 'Pronto', entregue: 'Na mesa', finalizado: 'Na mesa' };
+      const grupos = new Map();
+      d.itens.forEach(i => {
+        const k = i.nome + '|' + i.obs + '|' + i.preco + '|' + i.status;
+        const g = grupos.get(k) || { ...i, qtd: 0 }; g.qtd += i.qtd; grupos.set(k, g);
+      });
+      const falta = Math.max(0, d.total - (d.pago || 0));
+      corpo.innerHTML = [...grupos.values()].map(i => `<div class="tw-conta-linha">
+          <span class="tw-conta-q">${i.qtd}x</span>
+          <span class="tw-conta-n">${esc(i.nome)}${i.obs ? `<small>${esc(i.obs)}</small>` : ''}</span>
+          <span class="tw-est tw-est-${esc(i.status)}">${ROTULO[i.status] || 'Pedido'}</span>
+          <span class="tw-conta-v">${brl(i.preco * i.qtd)}</span>
+        </div>`).join('') + `
+        <div class="tw-conta-tot"><span>Total da mesa</span><b>${brl(d.total)}</b></div>
+        ${d.pago > 0 ? `<div class="tw-conta-sub"><span>Já pago</span><span>${brl(d.pago)}</span></div><div class="tw-conta-sub forte"><span>Falta pagar</span><span>${brl(falta)}</span></div>` : ''}
+        <p class="tw-conta-nota">Para fechar a conta, chame o garçom.</p>`;
+    } catch (e) {
+      corpo.innerHTML = '<div class="tw-lista-vazia">Não consegui carregar a conta agora. Tente de novo em instantes.</div>';
+    }
+  };
+
+  /* ══ Tela de confirmação ══ */
+  let okTimer = null;
+  function mostrarOk({ titulo, texto, numero, tempo, depois }) {
+    const el = $('tw-ok');
+    el.classList.toggle('com-numero', !!numero);
+    $('tw-ok-num').textContent = numero || '';
+    $('tw-ok-tit').textContent = titulo;
+    $('tw-ok-txt').textContent = texto;
+    el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+    const fim = () => { clearTimeout(okTimer); el.classList.remove('on'); if (depois) depois(); };
+    $('tw-ok-btn').onclick = fim;
+    clearTimeout(okTimer); okTimer = setTimeout(fim, tempo || 5000);
+  }
+
+  // Retirada: depois do pedido, mostra o número e volta para a tela de abertura
+  let esperandoNumero = null;
+  _trocar('startTracking', orig => function (orderId, items, client, addr, status, orderNum) {
+    const r = orig.apply(this, arguments);
+    if (naMesa()) return r;
+    const nome = String(client || '').split(' ')[0];
+    const concluir = num => {
+      try { if (typeof closeCart === 'function') closeCart(); } catch (e) {}
+      mostrarOk({ titulo: 'Pedido recebido',
+        numero: num ? String(num).padStart(3, '0') : '',
+        texto: (nome ? 'Obrigado, ' + nome + '. ' : 'Obrigado. ') + 'Vamos chamar pelo seu nome quando estiver pronto.',
+        tempo: 20000, depois: recomecar });
+    };
+    clearInterval(esperandoNumero);
+    if (orderNum) { setTimeout(() => concluir(orderNum), 600); return r; }
+    // Pagamento online: espera o pagamento confirmar para mostrar o número
+    let n = 0;
+    esperandoNumero = setInterval(async () => {
+      if (++n > 225) { clearInterval(esperandoNumero); return; }
+      try {
+        const q = await fetch('/api/orders?id=eq.' + orderId + '&select=order_num,status', { headers: { 'x-tenant-id': tid() } });
+        const rows = await q.json(); const o = Array.isArray(rows) ? rows[0] : rows;
+        if (o && o.order_num && !['aguardando_pix', 'aguardando_cartao'].includes(o.status)) { clearInterval(esperandoNumero); concluir(o.order_num); }
+      } catch (e) {}
+    }, 4000);
+    return r;
+  });
+
+  /* ══ Parado: volta para a tela de abertura ══ */
+  let ocioso = null;
   function mexeu() {
     clearTimeout(ocioso);
+    if (tab.cfg.descanso === false) return;
     ocioso = setTimeout(tentarDescansar, (tab.cfg.descanso_seg || 60) * 1000);
   }
   function algoAberto() {
-    return !!document.querySelector('.modal-overlay.on, .drawer-bg.on, .track-drawer-bg.on, #tab-mesa-bg.on, #tab-consumo-bg, .sug-bg, .auth-overlay.on, .account-overlay.on, .pag-overlay.on, .troco-overlay.on, .rating-overlay.on, #store-info-overlay.on, #agendamento-overlay.on, #tab-bloqueio');
+    return !!document.querySelector('.modal-overlay.on, .drawer-bg.on, .track-drawer-bg.on, #tw-pedido.on, #tw-consumo.on, #tw-ok.on, .sug-bg, .auth-overlay.on, .account-overlay.on, .pag-overlay.on, .troco-overlay.on, .rating-overlay.on, #store-info-overlay.on, #agendamento-overlay.on, #tab-bloqueio');
   }
   function tentarDescansar() {
+    if (tw.classList.contains('on')) return;
     if (algoAberto()) { mexeu(); return; }
-    const el = $('tab-descanso'); if (!el) return;
-    el.classList.add('on'); irDescanso(0);
+    // Retirada abandonada no meio: o próximo cliente começa do zero
+    if (!naMesa()) { limparCarrinho(); salvarSessao(null); }
+    voltarAoInicioDoCardapio();
+    mostrarTela('abertura');
   }
-  function irDescanso(n) {
-    const el = $('tab-descanso'); if (!el || !el.classList.contains('on')) return;
-    const total = tab.vit.length; dIdx = (n + total) % total;
-    const i = tab.vit[dIdx];
-    el.querySelectorAll('.td-slide').forEach((s, k) => s.classList.toggle('on', k === dIdx));
-    $('td-cat').textContent = nomeCat(i);
-    $('td-nome').textContent = i.name || '';
-    $('td-desc').textContent = i.description || '';
-    $('td-preco').innerHTML = brl(i.price);
-    $('td-hora').textContent = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-    el.querySelectorAll('#td-barras i').forEach((b, k) => { b.className = k < dIdx ? 'feita' : ''; });
-    const atual = el.querySelectorAll('#td-barras i')[dIdx];
-    if (atual) { void atual.offsetWidth; atual.className = 'on'; }
-    clearTimeout(dTimer);
-    dTimer = setTimeout(() => irDescanso(dIdx + 1), D_TEMPO);
-  }
-  function acordar() {
-    const el = $('tab-descanso'); if (!el) return;
-    el.classList.remove('on'); clearTimeout(dTimer);
-    if (typeof abrirCardapioMesa === 'function') abrirCardapioMesa();
-    // Próximo cliente começa do início do cardápio (o carrinho fica como está)
-    const vazio = typeof cart === 'undefined' || !cart.length;
-    if (vazio) {
-      const tudo = document.querySelector('#cats-scroll .cat-btn[data-key=""]');
-      if (tudo && typeof filterCat === 'function' && (typeof activeCat !== 'undefined' && activeCat)) filterCat(tudo, '');
-      const inp = $('search-input'); if (inp && inp.value) { inp.value = ''; if (typeof onSearch === 'function') onSearch(''); }
-      window.scrollTo({ top: 0 });
-    }
-    mexeu();
-  }
+  ['pointerdown', 'touchstart', 'keydown', 'wheel', 'scroll'].forEach(ev => window.addEventListener(ev, () => { if (!tw.classList.contains('on')) mexeu(); }, { passive: true, capture: true }));
+
+  // Começo: tela de abertura sempre na frente
+  tw.addEventListener('click', e => { if (tw.dataset.tela === 'abertura' && !e.target.closest('#tw-modo, #tw-mesas')) twAbrirMenu(); });
+  mostrarTela('abertura');
+  if (naMesa()) { vigiarMesa(); conferirMesa(); }
 })();
 </script>
 

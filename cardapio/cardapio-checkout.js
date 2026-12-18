@@ -335,7 +335,8 @@ async function submitOrder() {
   const name  = document.getElementById('f-name').value.trim();
   const phone = document.getElementById('f-phone').value.trim();
   if (!name)  { toast('⚠️','Informe seu nome');      return; }
-  if (!phone) { toast('⚠️','Informe seu WhatsApp');  return; }
+  // Tablet da loja (totem.html): o telefone é opcional, só o nome é obrigatório
+  if (!phone && !window._tabletModo) { toast('⚠️','Informe seu WhatsApp');  return; }
   if (!cart.length) { toast('⚠️','Carrinho vazio');  return; }
   // Loja fechada bloqueia normalmente — mas libera se o cliente confirmou
   // um pedido agendado no modal de loja fechada (_pedidoAgendadoPara setado).
@@ -460,7 +461,8 @@ async function _doSubmitOrder(addr, troco) {
   const name  = document.getElementById('f-name').value.trim();
   const phone = document.getElementById('f-phone').value.trim();
 
-  if (!_customer) {
+  // No tablet da loja o aparelho é de todos: não guarda o nome do cliente
+  if (!_customer && !window._tabletModo) {
     try { localStorage.setItem(PROFILE_KEY, JSON.stringify({ name, phone })); } catch(e) {}
   }
 
@@ -522,7 +524,9 @@ async function _doSubmitOrder(addr, troco) {
   try {
     let customerId = _customer?.id || null;
     try {
-      if (_customer) {
+      if (!phone) {
+        // Sem telefone (tablet da loja): não cria cadastro de cliente
+      } else if (_customer) {
         await sb.from('customers').update({
           name, addr,
           orders_count: (_customer.orders_count||0)+1,
@@ -1102,7 +1106,8 @@ async function _iniciarSubmit() {
   const name  = document.getElementById('f-name').value.trim();
   const phone = document.getElementById('f-phone').value.trim();
   if (!name)  { toast('⚠️','Informe seu nome');      return; }
-  if (!phone) { toast('⚠️','Informe seu WhatsApp');  return; }
+  // Tablet da loja (totem.html): o telefone é opcional, só o nome é obrigatório
+  if (!phone && !window._tabletModo) { toast('⚠️','Informe seu WhatsApp');  return; }
   if (!cart.length) { toast('⚠️','Carrinho vazio');  return; }
   // Loja fechada bloqueia normalmente — mas libera se o cliente confirmou
   // um pedido agendado no modal de loja fechada (_pedidoAgendadoPara setado).

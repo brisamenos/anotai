@@ -6715,14 +6715,15 @@ Use no seu próximo pedido.</textarea>
       <span style="font-size:16px">📱</span> Cardápio de Mesa (Tablet)
     </div>
     <div id="cp-tablet-status" style="display:none;font-size:12.5px;line-height:1.5;padding:10px 12px;border-radius:10px;margin-bottom:14px"></div>
-    <div style="font-size:12px;color:var(--muted);margin-bottom:14px">Fundo da tela de boas-vindas que aparece ao ligar o tablet fixo na mesa, antes do cliente tocar em "Ver Cardápio". Se não configurar, usa o banner da sua loja.</div>
-    <div style="display:flex;align-items:center;gap:14px">
-      <div id="cp-tablet-splash-preview" style="width:90px;height:60px;border-radius:10px;background:var(--surface2);border:1px solid var(--border);background-size:cover;background-position:center;flex-shrink:0"></div>
-      <div style="display:flex;flex-direction:column;gap:6px">
-        <button class="btn bg2 bsm" onclick="document.getElementById('cp-tablet-splash-input').click()">Trocar imagem</button>
-        <button class="btn bsm" style="color:var(--danger);border-color:var(--danger)" onclick="removerTabletSplashBg()">Remover (usar banner da loja)</button>
-      </div>
-      <input type="file" id="cp-tablet-splash-input" accept="image/png,image/jpeg" style="display:none" onchange="uploadTabletSplashBg(this)">
+    <div style="font-size:13px;font-weight:700;margin-bottom:3px">Fotos da tela de abertura</div>
+    <div style="font-size:12px;color:var(--muted);margin-bottom:12px;line-height:1.5">Passam em tela cheia antes do cliente tocar em <b>Menu</b>, e de novo quando o tablet fica parado. Use fotos deitadas e bonitas (até 8). Sem fotos aqui, o tablet usa as fotos dos pratos em destaque.</div>
+    <div id="cp-tablet-slides" style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:10px"></div>
+    <button class="btn bg2 bsm" onclick="document.getElementById('cp-tablet-slides-input').click()">Adicionar fotos</button>
+    <input type="file" id="cp-tablet-slides-input" accept="image/png,image/jpeg,image/webp" multiple style="display:none" onchange="cpTabletAddSlides(this)">
+    <div style="margin-top:16px">
+      <div style="font-size:13px;font-weight:700;margin-bottom:6px">Frase da tela de abertura</div>
+      <input type="text" id="cp-tablet-frase" maxlength="80" placeholder="Escolha, peça e acompanhe direto daqui" onchange="cpTabletSalvar()" style="width:100%;padding:9px 12px;border-radius:9px;border:1px solid var(--border);background:var(--surface2);color:var(--text);font-size:13px">
+      <div style="font-size:11.5px;color:var(--muted);margin-top:5px">Aparece em cima da palavra Menu. Deixe vazio para usar a frase padrão.</div>
     </div>
     <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border)">
       <div style="font-size:12px;color:var(--muted);margin-bottom:8px">Link do cardápio pra colocar no tablet da mesa:</div>
@@ -6730,12 +6731,12 @@ Use no seu próximo pedido.</textarea>
         <input type="text" id="cp-tablet-link" readonly style="flex:1;padding:9px 12px;border-radius:9px;border:1px solid var(--border);background:var(--surface2);color:var(--text);font-size:12px">
         <button class="btn bg2 bsm" onclick="copiarLinkTablet()">Copiar</button>
       </div>
-      <div style="font-size:11.5px;color:var(--muted);margin-top:6px">No tablet, toque em "Escolher mesa" uma vez para salvar o número da mesa. Ou coloque <b>&amp;mesa=5</b> no fim do link.</div>
+      <div style="font-size:11.5px;color:var(--muted);margin-top:6px;line-height:1.5">No tablet, ao tocar em <b>Menu</b>, escolha <b>Mesa</b> ou <b>Retirada</b>. Na mesa, toque no número dela: o tablet fica com essa mesa até a conta ser fechada no caixa, e os pedidos caem na comanda da mesa, igual ao garçom. Loja sem mesas cadastradas abre direto na retirada.</div>
     </div>
     <div id="cp-tablet-ajustes" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:12px">
       <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer">
         <input type="checkbox" id="cp-tablet-descanso" onchange="cpTabletSalvar()" style="width:17px;height:17px;margin-top:1px;flex-shrink:0">
-        <span><b style="font-size:13px">Descanso de tela</b><br><span style="font-size:12px;color:var(--muted)">Quando ninguém mexe no tablet, passa as fotos dos pratos em tela cheia. O cliente toca e vai direto para o prato.</span></span>
+        <span><b style="font-size:13px">Voltar para a tela de abertura</b><br><span style="font-size:12px;color:var(--muted)">Quando ninguém mexe no tablet, ele volta sozinho para a tela de abertura com as fotos. A mesa escolhida continua salva.</span></span>
       </label>
       <div style="display:flex;align-items:center;gap:8px;padding-left:27px;flex-wrap:wrap">
         <span style="font-size:12.5px">Começar depois de</span>

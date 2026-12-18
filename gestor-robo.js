@@ -2674,16 +2674,86 @@ function copiarLinkTablet() {
 }
 
 let _cpTabletCfg = {};
+let _cpTabletFundoAntigo = '';
+
+// Fotos da tela de abertura do tablet (até 8)
+function cpTabletPintarSlides() {
+  const box = document.getElementById('cp-tablet-slides'); if (!box) return;
+  const slides = Array.isArray(_cpTabletCfg.slides) ? _cpTabletCfg.slides : [];
+  const itens = slides.map((u, k) => ({ url: u, k }));
+  // Fundo antigo (uma foto só) continua valendo enquanto não houver fotos novas
+  if (!itens.length && _cpTabletFundoAntigo) itens.push({ url: _cpTabletFundoAntigo, antigo: true });
+  const esc = t => String(t || '').replace(/"/g, '&quot;');
+  box.innerHTML = itens.length ? itens.map(i => `<div style="position:relative;width:120px;height:76px;border-radius:10px;overflow:hidden;border:1px solid var(--border);background:var(--surface2) center/cover no-repeat;background-image:url(&quot;${esc(i.url)}&quot;)">
+      <button onclick="${i.antigo ? 'cpTabletTirarFundoAntigo()' : 'cpTabletTirarSlide(' + i.k + ')'}" title="Tirar esta foto" style="position:absolute;top:5px;right:5px;width:24px;height:24px;border-radius:50%;border:none;background:rgba(0,0,0,.65);color:#fff;font-size:13px;line-height:1;cursor:pointer">✕</button>
+    </div>`).join('') : '<div style="font-size:12px;color:var(--muted)">Nenhuma foto ainda.</div>';
+}
+function _cpTabletReduzir(file) {
+  // Diminui a foto para no máximo 1920px (fica leve para o tablet carregar)
+  return new Promise((resolve) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const esc = Math.min(1, 1920 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas'); c.width = Math.round(img.width * esc); c.height = Math.round(img.height * esc);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      c.toBlob(b => resolve(b ? new File([b], 'foto.jpg', { type: 'image/jpeg' }) : file), 'image/jpeg', 0.86);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); resolve(file); };
+    img.src = url;
+  });
+}
+async function cpTabletAddSlides(input) {
+  const files = [...(input.files || [])]; input.value = '';
+  if (!files.length) return;
+  const atuais = Array.isArray(_cpTabletCfg.slides) ? _cpTabletCfg.slides.slice() : [];
+  const cabem = Math.max(0, 8 - atuais.length);
+  if (!cabem) { sbToast('err', 'Já tem 8 fotos. Tire uma para colocar outra.'); return; }
+  sbLoading(true);
+  try {
+    const bucket = sb.storage.from('menu-images');
+    for (const [k, f] of files.slice(0, cabem).entries()) {
+      if (f.size > 15 * 1024 * 1024) { sbToast('err', 'Uma das fotos é grande demais (mais de 15MB) e ficou de fora.'); continue; }
+      const leve = await _cpTabletReduzir(f);
+      const caminho = `tablet/${_sessao?.tenant_id || 'loja'}-${Date.now()}-${k}.jpg`;
+      const { data, error } = await bucket.upload(caminho, leve, { upsert: true });
+      if (error) throw new Error(error.message || 'falha no envio');
+      const url = data?.publicUrl || data?.url || bucket.getPublicUrl(caminho).data.publicUrl;
+      if (url) atuais.push(url);
+    }
+    _cpTabletCfg.slides = atuais;
+    await cpTabletSalvar();
+    cpTabletPintarSlides();
+    if (files.length > cabem) sbToast('err', 'Só cabem 8 fotos. As outras ficaram de fora.');
+  } catch (e) {
+    sbToast('err', 'Não consegui enviar a foto: ' + (e.message || 'tente de novo'));
+  } finally { sbLoading(false); }
+}
+async function cpTabletTirarSlide(k) {
+  const atuais = Array.isArray(_cpTabletCfg.slides) ? _cpTabletCfg.slides.slice() : [];
+  atuais.splice(k, 1);
+  _cpTabletCfg.slides = atuais;
+  await cpTabletSalvar();
+  cpTabletPintarSlides();
+}
+async function cpTabletTirarFundoAntigo() {
+  await removerTabletSplashBg();
+  _cpTabletFundoAntigo = '';
+  cpTabletPintarSlides();
+}
 async function cpCarregarTabletSplash() {
   try {
     const { data } = await sb.from('store_config').select('tablet_splash_bg_url,tablet_config').eq('tenant_id', _sessao?.tenant_id).single();
     const prev = document.getElementById('cp-tablet-splash-preview');
     if (prev && data?.tablet_splash_bg_url) prev.style.backgroundImage = `url(${data.tablet_splash_bg_url})`;
+    _cpTabletFundoAntigo = data?.tablet_splash_bg_url || '';
     try { _cpTabletCfg = typeof data?.tablet_config === 'string' ? JSON.parse(data.tablet_config || '{}') : (data?.tablet_config || {}); } catch (e) { _cpTabletCfg = {}; }
     const ck = (id, v) => { const el = document.getElementById(id); if (el) el.checked = v; };
     ck('cp-tablet-descanso', _cpTabletCfg.descanso !== false);
     ck('cp-tablet-vitrine', _cpTabletCfg.vitrine !== false);
     ck('cp-tablet-faixa', _cpTabletCfg.faixa !== false);
+    const fr = document.getElementById('cp-tablet-frase'); if (fr) fr.value = _cpTabletCfg.frase || '';
+    cpTabletPintarSlides();
     const sel = document.getElementById('cp-tablet-descanso-seg');
     if (sel) sel.value = String([30, 60, 120, 180, 300].includes(parseInt(_cpTabletCfg.descanso_seg)) ? parseInt(_cpTabletCfg.descanso_seg) : 60);
     // Link do tablet: sempre totem.html com o slug da loja (o link curto não tem "/index.html")
@@ -2725,6 +2795,7 @@ async function cpTabletSalvar() {
     descanso_seg: parseInt(v('cp-tablet-descanso-seg')?.value) || 60,
     vitrine: !!v('cp-tablet-vitrine')?.checked,
     faixa: !!v('cp-tablet-faixa')?.checked,
+    frase: (v('cp-tablet-frase')?.value || '').trim().slice(0, 80),
   };
   try {
     const { error } = await sb.from('store_config').update({ tablet_config: JSON.stringify(_cpTabletCfg) }).eq('tenant_id', _sessao?.tenant_id);
