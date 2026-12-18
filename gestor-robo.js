@@ -2673,17 +2673,64 @@ function copiarLinkTablet() {
   });
 }
 
+let _cpTabletCfg = {};
 async function cpCarregarTabletSplash() {
   try {
-    const { data } = await sb.from('store_config').select('tablet_splash_bg_url').eq('tenant_id', _sessao?.tenant_id).single();
+    const { data } = await sb.from('store_config').select('tablet_splash_bg_url,tablet_config').eq('tenant_id', _sessao?.tenant_id).single();
     const prev = document.getElementById('cp-tablet-splash-preview');
     if (prev && data?.tablet_splash_bg_url) prev.style.backgroundImage = `url(${data.tablet_splash_bg_url})`;
+    try { _cpTabletCfg = typeof data?.tablet_config === 'string' ? JSON.parse(data.tablet_config || '{}') : (data?.tablet_config || {}); } catch (e) { _cpTabletCfg = {}; }
+    const ck = (id, v) => { const el = document.getElementById(id); if (el) el.checked = v; };
+    ck('cp-tablet-descanso', _cpTabletCfg.descanso !== false);
+    ck('cp-tablet-vitrine', _cpTabletCfg.vitrine !== false);
+    ck('cp-tablet-faixa', _cpTabletCfg.faixa !== false);
+    const sel = document.getElementById('cp-tablet-descanso-seg');
+    if (sel) sel.value = String([30, 60, 120, 180, 300].includes(parseInt(_cpTabletCfg.descanso_seg)) ? parseInt(_cpTabletCfg.descanso_seg) : 60);
+    // Link do tablet: sempre totem.html com o slug da loja (o link curto não tem "/index.html")
     const linkInp = document.getElementById('cp-tablet-link');
-    if (linkInp) {
-      const linkBase = await _evoCardapioLinkAtual();
-      linkInp.value = linkBase.replace('/index.html', '/totem.html');
+    let slug = '';
+    try {
+      const r = await fetch('/api/tenant-slug', { headers: { 'x-tenant-id': _sessao?.tenant_id || '' } });
+      if (r.ok) slug = (await r.json()).slug || '';
+    } catch (e) {}
+    if (linkInp) linkInp.value = slug
+      ? `${window.location.origin}/totem.html?slug=${encodeURIComponent(slug)}`
+      : `${window.location.origin}/totem.html?tenant=${encodeURIComponent(_sessao?.tenant_id || '')}`;
+    // Recurso adicional: mostra se está liberado para a loja
+    const st = document.getElementById('cp-tablet-status');
+    if (st) {
+      let ativo = null;
+      try {
+        const r = await fetch('/api/tablet/config?' + (slug ? 'slug=' + encodeURIComponent(slug) : 'tenant=' + encodeURIComponent(_sessao?.tenant_id || '')));
+        if (r.ok) ativo = !!(await r.json()).ativo;
+      } catch (e) {}
+      if (ativo === false) {
+        st.style.display = 'block';
+        st.style.background = 'rgba(249,115,22,.1)'; st.style.color = 'var(--text)';
+        st.innerHTML = '<b>Recurso adicional.</b> O cardápio de tablet na mesa ainda não está ativo na sua loja. Fale com a EstimaFood para ativar.';
+      } else if (ativo === true) {
+        st.style.display = 'block';
+        st.style.background = 'rgba(34,197,94,.1)'; st.style.color = 'var(--text)';
+        st.innerHTML = '<b>Ativo na sua loja.</b> Coloque o link abaixo no tablet da mesa.';
+      } else st.style.display = 'none';
     }
   } catch(e) { console.warn('cpCarregarTabletSplash:', e); }
+}
+
+async function cpTabletSalvar() {
+  const v = id => document.getElementById(id);
+  _cpTabletCfg = {
+    ..._cpTabletCfg,
+    descanso: !!v('cp-tablet-descanso')?.checked,
+    descanso_seg: parseInt(v('cp-tablet-descanso-seg')?.value) || 60,
+    vitrine: !!v('cp-tablet-vitrine')?.checked,
+    faixa: !!v('cp-tablet-faixa')?.checked,
+  };
+  try {
+    const { error } = await sb.from('store_config').update({ tablet_config: JSON.stringify(_cpTabletCfg) }).eq('tenant_id', _sessao?.tenant_id);
+    if (error) throw new Error(error.message || 'erro');
+    sbToast('ok', 'Ajustes do tablet salvos');
+  } catch (e) { sbToast('err', 'Não foi possível salvar: ' + (e.message || '')); }
 }
 
 async function cpUploadImagem(input) {

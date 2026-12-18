@@ -1427,6 +1427,11 @@ const MIGRATIONS = [
   { version:115, description:'admin corrige pagamento Pix: chave onde o Pix caiu (pix_destino)', up:[
     `ALTER TABLE pagamentos_pix ADD COLUMN pix_destino TEXT`
   ]},
+  { version:116, description:'cardápio de tablet como recurso adicional (liga no admin, valor por loja) e ajustes da loja', up:[
+    `ALTER TABLE tenants ADD COLUMN tablet_ativo INTEGER DEFAULT 0`,
+    `ALTER TABLE tenants ADD COLUMN tablet_valor REAL`,
+    `ALTER TABLE store_config ADD COLUMN tablet_config TEXT`
+  ]},
 ]
 
 function runMigrations() {
@@ -3120,9 +3125,9 @@ try {
 agendarResetDiarioPedidos()
 
 const TABLE_COLS = {
-  tenants:      ['id','nome','plano','ativo','slug','segmento','expires_at','updated_at','created_at','valor_mensalidade','valor_mensalidade_expira_em','telefone_cobranca','cobranca_pct','taxa_pix_cliente','aviso_pct','aviso_pct_status','aviso_pct_em','aviso_pct_nome','voz_ativo','tv_ativo','tv_limite','ia_teste_ate','carteira_zerada_em'],
+  tenants:      ['id','nome','plano','ativo','slug','segmento','expires_at','updated_at','created_at','valor_mensalidade','valor_mensalidade_expira_em','telefone_cobranca','cobranca_pct','taxa_pix_cliente','aviso_pct','aviso_pct_status','aviso_pct_em','aviso_pct_nome','voz_ativo','tv_ativo','tv_limite','ia_teste_ate','carteira_zerada_em','tablet_ativo','tablet_valor'],
   sys_users:    ['id','tenant_id','nome','email','senha_hash','role','ativo','ultimo_acesso','created_at'],
-  store_config: ['id','tenant_id','store_open','caixa_open','delivery_fee_config','fid_config','evo_automacoes','evo_aniv_last','wa_server_url','sidebar_state','evo_instance','store_name','store_descricao','store_logo_url','store_banner_url','store_banners','store_cor','store_cor_texto','store_tema','cats_carrossel','store_tempo_entrega','store_tempo_retirada','store_avaliacao','store_whatsapp','gestor_tema','ia_config','horarios_config','order_num_offset','order_auto_reset_daily','order_auto_reset_last_date','cashback_config','pedido_minimo','pedido_minimo_retirada','store_address','store_lat','store_lng','tipos_entrega','print_config','taxa_servico_pct','stamp_config','pickup_addresses','telegram_backup_config','promo_banner_ativo','promo_banner_titulo','promo_banner_destaque','promo_banner_subtitulo','promo_banner_cta_texto','promo_banner_image_url','promo_banner_selo','promo_banner_categoria','promo_banners','mostrar_indicacao_preparo','permitir_agendamento','tablet_splash_bg_url','promo_automatica','agendamento_config','ofertas_programadas','roleta_config'],
+  store_config: ['id','tenant_id','store_open','caixa_open','delivery_fee_config','fid_config','evo_automacoes','evo_aniv_last','wa_server_url','sidebar_state','evo_instance','store_name','store_descricao','store_logo_url','store_banner_url','store_banners','store_cor','store_cor_texto','store_tema','cats_carrossel','store_tempo_entrega','store_tempo_retirada','store_avaliacao','store_whatsapp','gestor_tema','ia_config','horarios_config','order_num_offset','order_auto_reset_daily','order_auto_reset_last_date','cashback_config','pedido_minimo','pedido_minimo_retirada','store_address','store_lat','store_lng','tipos_entrega','print_config','taxa_servico_pct','stamp_config','pickup_addresses','telegram_backup_config','promo_banner_ativo','promo_banner_titulo','promo_banner_destaque','promo_banner_subtitulo','promo_banner_cta_texto','promo_banner_image_url','promo_banner_selo','promo_banner_categoria','promo_banners','mostrar_indicacao_preparo','permitir_agendamento','tablet_splash_bg_url','promo_automatica','agendamento_config','ofertas_programadas','roleta_config','tablet_config'],
   categories:   ['id','tenant_id','name','label','type','promo','emoji','image_url','sort_order','ativo','garcom_oculto','cardapio_oculto'],
   menu_items:   ['id','tenant_id','name','description','price','price_old','price_mesa','category_id','cat','cat_key','emoji','image_url','video_url','promo','status','item_type','allow_half','max_flavors','days','ingredients','custom_groups','destaque','sort_order','hide_price','garcom_oculto','cardapio_oculto','fiscal_ncm','fiscal_cfop','fiscal_icms_origem','fiscal_icms_situacao','fiscal_cest','fiscal_unidade','fiscal_codigo_produto','fiscal_pis_situacao','fiscal_cofins_situacao','created_at','oferta_id','oferta_ate','oferta_preco','oferta_preco_original','oferta_price_old_original'],
   cupons:       ['id','tenant_id','code','type','value','min_order','uses_left','ativo','expires_at','vitrine','produto_id','produto_nome','cliente_phone','cliente_nome','origem'],

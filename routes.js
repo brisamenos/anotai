@@ -2238,6 +2238,8 @@ function _valorRenovacaoTenant(db, t) {
   if (t.voz_ativo) valor += precoAddonVoz
   // Add-on TV indoor (vídeos da loja na TV do estabelecimento)
   if (t.tv_ativo) valor += precoAddonTv
+  // Cardápio de tablet na mesa (recurso adicional, valor combinado por loja)
+  if (t.tablet_ativo && parseFloat(t.tablet_valor) > 0) valor += parseFloat(t.tablet_valor)
   // Anúncio na rede VisseTV (anunciante ligado a esta loja): entra na mesma fatura
   valor += _vtvCobranca.valorNaFaturaDaLoja(db, t.id)
   // Estima (assistente de voz do gestor): valor definido loja por loja no admin; teste grátis não cobra
@@ -2492,6 +2494,8 @@ function _iniciarAutoCobrancaJob(ctx) {
           // Add-on TV indoor (vídeos da loja na TV do estabelecimento)
           if (t.tv_ativo) valor += precoAddonTv
           let obsFatura = 'Gerada automaticamente (2 dias antes do vencimento)'
+          // Cardápio de tablet na mesa (recurso adicional, valor combinado por loja)
+          if (t.tablet_ativo && parseFloat(t.tablet_valor) > 0) { valor += parseFloat(t.tablet_valor); obsFatura += ` | inclui Tablet de mesa R$ ${parseFloat(t.tablet_valor).toFixed(2)}` }
           // Anúncio na rede VisseTV (anunciante ligado a esta loja): entra na mesma fatura
           const _vtv = _vtvCobranca.valorNaFaturaDaLoja(db, t.id)
           if (_vtv > 0) { valor += _vtv; obsFatura += ` | inclui VisseTV R$ ${_vtv.toFixed(2)}` }
@@ -8969,6 +8973,29 @@ module.exports = async function handleRoutes(req, res, ctx) {
     return true
   }
 
+  // ── Cardápio de tablet na mesa: está liberado para a loja? ──
+  // Público (o tablet abre sem login). Só diz se o recurso está ligado e os
+  // ajustes visuais da loja (descanso de tela, vitrine, faixa de produtos).
+  if (req.method === 'GET' && upath === '/api/tablet/config') {
+    try {
+      const slug = String(params.get('slug') || ''), tid = String(params.get('tenant') || params.get('id') || '')
+      const t = slug ? db.prepare('SELECT id, tablet_ativo FROM tenants WHERE slug=? AND ativo=1').get(slug)
+        : (tid ? db.prepare('SELECT id, tablet_ativo FROM tenants WHERE id=? AND ativo=1').get(tid) : null)
+      if (!t) { send(res, 404, { error: 'Loja não encontrada' }); return true }
+      let cfg = {}
+      try { cfg = JSON.parse(db.prepare('SELECT tablet_config FROM store_config WHERE tenant_id=?').get(t.id)?.tablet_config || '{}') || {} } catch {}
+      const seg = parseInt(cfg.descanso_seg)
+      send(res, 200, { ativo: !!t.tablet_ativo, config: {
+        descanso: cfg.descanso !== false,
+        descanso_seg: [30, 60, 120, 180, 300].includes(seg) ? seg : 60,
+        vitrine: cfg.vitrine !== false,
+        faixa: cfg.faixa !== false,
+        destaques: Array.isArray(cfg.destaques) ? cfg.destaques.map(Number).filter(n => n > 0).slice(0, 12) : [],
+      } })
+    } catch (e) { send(res, 500, { error: e.message }) }
+    return true
+  }
+
   // ── Admin: zerar a carteira inteira de uma loja ──────────────
   // Zera tudo o que a loja vê em "Carteira e saques": disponível, total
   // recebido e total sacado. Não apaga nada do banco: a carteira passa a
@@ -12427,6 +12454,8 @@ module.exports = async function handleRoutes(req, res, ctx) {
         if (tenant.voz_ativo) valor += precoAddonVoz
         // Add-on TV indoor (vídeos da loja na TV do estabelecimento)
         if (tenant.tv_ativo) valor += precoAddonTv
+        // Cardápio de tablet na mesa (recurso adicional, valor combinado por loja)
+        if (tenant.tablet_ativo && parseFloat(tenant.tablet_valor) > 0) valor += parseFloat(tenant.tablet_valor)
         // Anúncio na rede VisseTV (anunciante ligado a esta loja)
         valor += _vtvCobranca.valorNaFaturaDaLoja(db, tenant.id)
         // Estima (assistente de voz do gestor), quando ativa

@@ -2897,6 +2897,95 @@ html.tab #toast-area{bottom:32px;left:calc(50% + var(--tab-rail) / 2)}
 #tab-mesa-ok{background:var(--accent);color:var(--accent-ink,#fff)}
 #tab-mesa-cancelar{background:var(--s2);color:var(--text)}
 
+/* ══ Recursos do tablet (adicional): vitrine, faixa e descanso de tela ══ */
+#tab-vitrine{position:relative;margin:24px 28px 0;height:clamp(260px,40vh,380px);border-radius:28px;overflow:hidden;background:#0d0b10;cursor:pointer;isolation:isolate}
+.tv-slide{position:absolute;inset:0;opacity:0;transition:opacity .9s ease}
+.tv-slide.on{opacity:1}
+.tv-slide img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scale(1.04);transition:transform 7s linear}
+.tv-slide.on img{transform:scale(1.12)}
+.tv-slide::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(8,6,10,.86) 0%,rgba(8,6,10,.55) 38%,rgba(8,6,10,0) 70%)}
+.tv-txt{position:absolute;left:44px;bottom:40px;right:45%;z-index:2;color:#fff}
+.tv-cat{font-size:13px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;opacity:.75;margin-bottom:10px}
+.tv-nome{font-size:clamp(28px,3.6vw,46px);font-weight:900;line-height:1.02;letter-spacing:-.02em;margin-bottom:18px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.tv-linha{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.tv-preco{font-size:24px;font-weight:800}
+.tv-preco s{font-size:15px;font-weight:600;opacity:.6;margin-right:8px}
+.tv-btn{height:50px;padding:0 24px;border-radius:14px;border:none;background:var(--accent);color:var(--accent-ink,#fff);font-family:inherit;font-size:16px;font-weight:800;cursor:pointer}
+.tv-barras{position:absolute;right:28px;bottom:28px;z-index:3;display:flex;gap:6px}
+.tv-barras i{display:block;width:34px;height:4px;border-radius:4px;background:rgba(255,255,255,.3);overflow:hidden}
+.tv-barras i b{display:block;height:100%;width:0;background:#fff}
+.tv-barras i.feita b{width:100%}
+.tv-barras i.on b{animation:tvBarra var(--tv-tempo,6s) linear forwards}
+@keyframes tvBarra{from{width:0}to{width:100%}}
+
+#tab-faixa{margin:22px 0 4px;overflow:hidden;position:relative}
+#tab-faixa-tit{margin:0 28px 12px;font-size:20px;font-weight:900;text-transform:uppercase;letter-spacing:.2px;color:var(--accent)}
+#tab-faixa-trilho{display:flex;gap:16px;width:max-content;padding:4px 28px 10px;animation:tfCorre var(--tf-tempo,60s) linear infinite}
+#tab-faixa.parada #tab-faixa-trilho{animation-play-state:paused}
+@keyframes tfCorre{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+.tf-item{width:170px;flex-shrink:0;cursor:pointer}
+.tf-foto{width:170px;height:170px;border-radius:26px;overflow:hidden;background:var(--s2);box-shadow:0 10px 24px rgba(20,16,30,.12)}
+.tf-foto img{width:100%;height:100%;object-fit:cover;transition:transform .3s ease}
+.tf-item:active .tf-foto img{transform:scale(1.06)}
+.tf-nome{margin-top:10px;font-size:13.5px;font-weight:800;line-height:1.25;color:var(--text);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.tf-preco{margin-top:3px;font-size:14px;font-weight:800;color:var(--accent)}
+
+#tab-descanso{position:fixed;inset:0;z-index:9550;background:#07060a;color:#fff;opacity:0;visibility:hidden;transition:opacity .6s ease,visibility .6s;cursor:pointer;overflow:hidden}
+#tab-descanso.on{opacity:1;visibility:visible}
+.td-slide{position:absolute;inset:0;opacity:0;transition:opacity 1.2s ease}
+.td-slide.on{opacity:1}
+.td-slide img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scale(1.02);transition:transform 9s ease-out}
+.td-slide.on img{transform:scale(1.14)}
+.td-slide::after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,rgba(7,6,10,.92) 0%,rgba(7,6,10,.45) 34%,rgba(7,6,10,0) 62%),linear-gradient(90deg,rgba(7,6,10,.5),rgba(7,6,10,0) 50%)}
+#td-topo{position:absolute;top:36px;left:44px;right:44px;z-index:3;display:flex;align-items:center;justify-content:space-between}
+#td-marca{display:flex;align-items:center;gap:14px;font-size:20px;font-weight:800}
+#td-marca img{width:56px;height:56px;border-radius:16px;object-fit:cover;background:#fff}
+#td-hora{font-size:20px;font-weight:700;opacity:.85;font-variant-numeric:tabular-nums}
+#td-txt{position:absolute;left:44px;right:44px;bottom:118px;z-index:3;max-width:760px}
+#td-cat{font-size:15px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;opacity:.75;margin-bottom:14px}
+#td-nome{font-size:clamp(40px,6vw,76px);font-weight:900;line-height:.98;letter-spacing:-.025em;margin-bottom:16px}
+#td-desc{font-size:18px;line-height:1.45;opacity:.82;margin-bottom:24px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#td-acoes{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+#td-preco{font-size:30px;font-weight:900;margin-right:10px}
+.td-btn{height:58px;padding:0 30px;border-radius:16px;border:none;font-family:inherit;font-size:18px;font-weight:800;cursor:pointer}
+#td-quero{background:var(--accent);color:var(--accent-ink,#fff)}
+#td-abrir{background:rgba(255,255,255,.12);color:#fff;border:1.5px solid rgba(255,255,255,.3)}
+#td-barras{position:absolute;left:44px;right:44px;bottom:48px;z-index:3;display:flex;gap:8px}
+#td-barras i{flex:1;height:4px;border-radius:4px;background:rgba(255,255,255,.22);overflow:hidden}
+#td-barras i b{display:block;height:100%;width:0;background:#fff}
+#td-barras i.feita b{width:100%}
+#td-barras i.on b{animation:tvBarra var(--td-tempo,7s) linear forwards}
+
+#tab-bloqueio{position:fixed;inset:0;z-index:9700;background:#141217;color:#fff;display:flex;align-items:center;justify-content:center;text-align:center;padding:32px}
+#tab-bloqueio h2{font-size:26px;font-weight:900;margin:0 0 10px}
+#tab-bloqueio p{font-size:16px;opacity:.75;line-height:1.5;margin:0;max-width:460px}
+
+@media (max-width:820px){
+  #tab-vitrine{margin:18px 18px 0;height:300px}
+  .tv-txt{left:26px;right:26px;bottom:62px}
+  .tv-barras{left:26px;right:auto;bottom:24px}
+  #tab-faixa-tit{margin:0 18px 10px}
+  #tab-faixa-trilho{padding:4px 18px 10px;gap:12px}
+  .tf-item,.tf-foto{width:140px}.tf-foto{height:140px;border-radius:22px}
+  #td-txt{left:28px;right:28px}#td-topo{left:28px;right:28px}#td-barras{left:28px;right:28px}
+}
+@media (prefers-reduced-motion:reduce){
+  #tab-faixa-trilho{animation:none}
+  .tv-slide img,.td-slide img{transition:none}
+}
+
+/* Produto e carrinho: janela maior e centralizada no tablet deitado */
+@media (min-width:821px){
+  html.tab .modal-overlay{align-items:center}
+  html.tab .item-modal{max-width:640px;border-radius:26px;max-height:88vh;animation:tabJanela .26s cubic-bezier(.2,.9,.3,1)}
+  html.tab .im-handle{display:none}
+  html.tab .im-img{height:320px}
+  html.tab .drawer-bg{align-items:center}
+  html.tab .drawer{max-width:640px;border-radius:26px;max-height:90vh}
+}
+@keyframes tabJanela{from{opacity:0;transform:translateY(24px) scale(.98)}to{opacity:1;transform:none}}
+#td-nome{font-size:clamp(38px,5.2vw,68px)}
+
 /* Tablet em pé ou tela menor */
 @media (max-width:1100px){
   :root{ --tab-rail:112px; }
@@ -4306,6 +4395,192 @@ function abrirCardapioMesa() {
   if (menu) new MutationObserver(muts => { if (muts.some(m => [...m.addedNodes].some(n => !(n.classList && n.classList.contains('tab-titulo'))))) tituloCategoria(); }).observe(menu, { childList: true });
 
   pintarMesa(); pintarPedido();
+
+  /* ══ Recursos do tablet (adicional) ══ */
+  const tab = { cfg: null, vit: [], faixa: [] };
+  const urlCfg = '/api/tablet/config?' + (qs.get('slug') ? 'slug=' + encodeURIComponent(qs.get('slug')) : 'tenant=' + encodeURIComponent(qs.get('tenant') || ''));
+  fetch(urlCfg).then(r => r.ok ? r.json() : null).then(d => {
+    if (!d) return; // sem resposta (rede): não trava o tablet
+    if (d.ativo === false) {
+      const b = document.createElement('div'); b.id = 'tab-bloqueio';
+      b.innerHTML = '<div><h2>Cardápio de tablet não está ativo</h2><p>Este recurso ainda não foi liberado para a loja. Peça o cardápio ao garçom.</p></div>';
+      document.body.appendChild(b);
+      return;
+    }
+    tab.cfg = d.config || {};
+    esperarCardapio();
+  }).catch(() => {});
+
+  function esperarCardapio() {
+    let n = 0;
+    const t = setInterval(() => {
+      n++;
+      if ((typeof allItems !== 'undefined' && allItems.length) || n > 60) { clearInterval(t); montarRecursos(); }
+    }, 250);
+  }
+  const disponivel = i => i && i.image_url && !['pausado', 'esgotado'].includes(i.status) && !i.hide_price;
+  const foto = (url, w) => (typeof _fotoMini === 'function' ? _fotoMini(url, w) : url);
+  const preco = i => {
+    const p = Number(i.price) || 0, old = Number(i.price_old) || 0;
+    return (old > p ? `<s>${brl(old)}</s>` : '') + brl(p);
+  };
+  const nomeCat = i => { const c = (typeof allCats !== 'undefined' ? allCats : []).find(c => c.name === i.cat_key || c.label === i.cat); return (c && (c.label || c.name)) || i.cat || ''; };
+
+  function escolherProdutos() {
+    const itens = (typeof allItems !== 'undefined' ? allItems : []).filter(disponivel);
+    const promo = new Set((typeof allCats !== 'undefined' ? allCats : []).filter(c => c.promo).flatMap(c => [c.name, c.label]));
+    let vit = [];
+    const ids = tab.cfg.destaques || [];
+    if (ids.length) vit = ids.map(id => itens.find(i => Number(i.id) === id)).filter(Boolean);
+    if (!vit.length) vit = itens.filter(i => i.destaque || promo.has(i.cat_key) || promo.has(i.cat));
+    if (!vit.length) vit = itens.slice();
+    tab.vit = vit.slice(0, 8);
+    // Faixa: um de cada categoria por vez, para misturar bebidas, pizzas, lanches...
+    const porCat = new Map();
+    itens.forEach(i => { const k = i.cat_key || i.cat || '-'; if (!porCat.has(k)) porCat.set(k, []); porCat.get(k).push(i); });
+    const listas = [...porCat.values()], faixa = [];
+    for (let r = 0; faixa.length < 18 && r < 6; r++) listas.forEach(l => { if (l[r] && faixa.length < 18) faixa.push(l[r]); });
+    tab.faixa = faixa;
+  }
+
+  function montarRecursos() {
+    escolherProdutos();
+    const antes = $('promo-banner');
+    if (tab.cfg.vitrine !== false && tab.vit.length) montarVitrine(antes);
+    if (tab.cfg.faixa !== false && tab.faixa.length >= 4) montarFaixa(antes);
+    if (tab.cfg.descanso !== false && tab.vit.length) prepararDescanso();
+    mostrarRecursos();
+  }
+
+  // ── Vitrine em slides no topo do cardápio ──
+  let vIdx = 0, vTimer = null;
+  const V_TEMPO = 6000;
+  function montarVitrine(antes) {
+    const el = document.createElement('div'); el.id = 'tab-vitrine';
+    el.innerHTML = tab.vit.map((i, k) => `<div class="tv-slide${k ? '' : ' on'}" data-id="${i.id}">
+        <img src="${esc(foto(i.image_url, 1400))}" alt="" ${k ? 'loading="lazy"' : ''} decoding="async">
+        <div class="tv-txt"><div class="tv-cat">${esc(nomeCat(i))}</div><div class="tv-nome">${esc(i.name)}</div>
+        <div class="tv-linha"><span class="tv-preco">${preco(i)}</span><button class="tv-btn" type="button">Pedir agora</button></div></div>
+      </div>`).join('') + (tab.vit.length > 1 ? `<div class="tv-barras">${tab.vit.map(() => '<i><b></b></i>').join('')}</div>` : '');
+    el.style.setProperty('--tv-tempo', (V_TEMPO / 1000) + 's');
+    el.addEventListener('click', () => { const id = tab.vit[vIdx]?.id; if (id != null && typeof openItemModal === 'function') openItemModal(id); });
+    let x0 = null;
+    el.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; }, { passive: true });
+    el.addEventListener('touchend', e => {
+      if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null;
+      if (Math.abs(dx) > 50) { e.preventDefault(); irVitrine(vIdx + (dx < 0 ? 1 : -1)); }
+    });
+    antes.parentNode.insertBefore(el, antes);
+    irVitrine(0);
+  }
+  function irVitrine(n) {
+    const el = $('tab-vitrine'); if (!el) return;
+    const total = tab.vit.length; vIdx = (n + total) % total;
+    el.querySelectorAll('.tv-slide').forEach((s, k) => s.classList.toggle('on', k === vIdx));
+    el.querySelectorAll('.tv-barras i').forEach((b, k) => { b.className = k < vIdx ? 'feita' : ''; });
+    const atual = el.querySelectorAll('.tv-barras i')[vIdx];
+    if (atual) { void atual.offsetWidth; atual.className = 'on'; }
+    clearTimeout(vTimer);
+    if (total > 1) vTimer = setTimeout(() => irVitrine(vIdx + 1), V_TEMPO);
+  }
+
+  // ── Faixa de produtos correndo ──
+  function montarFaixa(antes) {
+    const el = document.createElement('div'); el.id = 'tab-faixa';
+    const card = i => `<div class="tf-item" data-id="${i.id}"><div class="tf-foto"><img src="${esc(foto(i.image_url, 360))}" alt="" loading="lazy" decoding="async"></div><div class="tf-nome">${esc(i.name)}</div><div class="tf-preco">${brl(i.price)}</div></div>`;
+    const html = tab.faixa.map(card).join('');
+    el.innerHTML = `<div id="tab-faixa-tit">Peça também</div><div id="tab-faixa-trilho">${html}${html}</div>`;
+    el.style.setProperty('--tf-tempo', Math.max(30, tab.faixa.length * 4.5) + 's');
+    // Toque segura a faixa; toque rápido num produto abre o produto
+    let t0 = 0, x0 = 0;
+    el.addEventListener('pointerdown', e => { el.classList.add('parada'); t0 = Date.now(); x0 = e.clientX; });
+    const soltar = e => {
+      setTimeout(() => el.classList.remove('parada'), 1500);
+      if (e && e.type === 'pointerup' && Date.now() - t0 < 400 && Math.abs(e.clientX - x0) < 12) {
+        const it = e.target.closest('.tf-item'); if (it && typeof openItemModal === 'function') openItemModal(Number(it.dataset.id));
+      }
+    };
+    el.addEventListener('pointerup', soltar); el.addEventListener('pointercancel', soltar);
+    antes.parentNode.insertBefore(el, antes);
+  }
+
+  // Vitrine e faixa só aparecem na tela inicial (sem categoria escolhida e sem busca)
+  function mostrarRecursos() {
+    const cat = (typeof activeCat !== 'undefined') ? activeCat : '';
+    const busca = (typeof searchQ !== 'undefined') ? String(searchQ || '').trim() : '';
+    const inicio = !cat && !busca;
+    ['tab-vitrine', 'tab-faixa'].forEach(id => { const el = $(id); if (el) el.style.display = inicio ? '' : 'none'; });
+    // Com a vitrine, o "Mais vendidos" repetiria os mesmos pratos
+    const dest = document.querySelector('#menu-wrap .destaques-wrap');
+    if (dest) dest.style.display = ($('tab-vitrine') && inicio) ? 'none' : '';
+  }
+  if (menu) new MutationObserver(() => mostrarRecursos()).observe(menu, { childList: true });
+
+  // ── Descanso de tela ──
+  let dIdx = 0, dTimer = null, ocioso = null;
+  const D_TEMPO = 7000;
+  function prepararDescanso() {
+    const el = document.createElement('div'); el.id = 'tab-descanso';
+    const logo = document.getElementById('totem-sidebar-logo-img');
+    const nomeLoja = (document.getElementById('mesa-gate-storename') || {}).textContent || '';
+    el.innerHTML = tab.vit.map((i, k) => `<div class="td-slide${k ? '' : ' on'}"><img src="${esc(foto(i.image_url, 1800))}" alt="" decoding="async"></div>`).join('') + `
+      <div id="td-topo"><div id="td-marca">${logo && logo.src && logo.style.display !== 'none' ? `<img src="${esc(logo.src)}" alt="">` : ''}<span>${esc(nomeLoja && nomeLoja !== 'Bem-vindo(a)' ? nomeLoja : '')}</span></div><div id="td-hora"></div></div>
+      <div id="td-txt"><div id="td-cat"></div><div id="td-nome"></div><div id="td-desc"></div>
+        <div id="td-acoes"><span id="td-preco"></span><button class="td-btn" id="td-quero" type="button">Quero este</button><button class="td-btn" id="td-abrir" type="button">Abrir cardápio</button></div></div>
+      ${tab.vit.length > 1 ? `<div id="td-barras">${tab.vit.map(() => '<i><b></b></i>').join('')}</div>` : ''}`;
+    el.style.setProperty('--td-tempo', (D_TEMPO / 1000) + 's');
+    document.body.appendChild(el);
+    el.addEventListener('click', e => {
+      const id = tab.vit[dIdx]?.id;
+      if (e.target.closest('#td-abrir')) { acordar(); return; }
+      acordar();
+      if (id != null && typeof openItemModal === 'function') setTimeout(() => openItemModal(id), 250);
+    });
+    ['pointerdown', 'touchstart', 'keydown', 'wheel', 'scroll'].forEach(ev => window.addEventListener(ev, mexeu, { passive: true, capture: true }));
+    mexeu();
+  }
+  function mexeu() {
+    clearTimeout(ocioso);
+    ocioso = setTimeout(tentarDescansar, (tab.cfg.descanso_seg || 60) * 1000);
+  }
+  function algoAberto() {
+    return !!document.querySelector('.modal-overlay.on, .drawer-bg.on, .track-drawer-bg.on, #tab-mesa-bg.on, #tab-consumo-bg, .sug-bg, .auth-overlay.on, .account-overlay.on, .pag-overlay.on, .troco-overlay.on, .rating-overlay.on, #store-info-overlay.on, #agendamento-overlay.on, #tab-bloqueio');
+  }
+  function tentarDescansar() {
+    if (algoAberto()) { mexeu(); return; }
+    const el = $('tab-descanso'); if (!el) return;
+    el.classList.add('on'); irDescanso(0);
+  }
+  function irDescanso(n) {
+    const el = $('tab-descanso'); if (!el || !el.classList.contains('on')) return;
+    const total = tab.vit.length; dIdx = (n + total) % total;
+    const i = tab.vit[dIdx];
+    el.querySelectorAll('.td-slide').forEach((s, k) => s.classList.toggle('on', k === dIdx));
+    $('td-cat').textContent = nomeCat(i);
+    $('td-nome').textContent = i.name || '';
+    $('td-desc').textContent = i.description || '';
+    $('td-preco').innerHTML = brl(i.price);
+    $('td-hora').textContent = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    el.querySelectorAll('#td-barras i').forEach((b, k) => { b.className = k < dIdx ? 'feita' : ''; });
+    const atual = el.querySelectorAll('#td-barras i')[dIdx];
+    if (atual) { void atual.offsetWidth; atual.className = 'on'; }
+    clearTimeout(dTimer);
+    dTimer = setTimeout(() => irDescanso(dIdx + 1), D_TEMPO);
+  }
+  function acordar() {
+    const el = $('tab-descanso'); if (!el) return;
+    el.classList.remove('on'); clearTimeout(dTimer);
+    if (typeof abrirCardapioMesa === 'function') abrirCardapioMesa();
+    // Próximo cliente começa do início do cardápio (o carrinho fica como está)
+    const vazio = typeof cart === 'undefined' || !cart.length;
+    if (vazio) {
+      const tudo = document.querySelector('#cats-scroll .cat-btn[data-key=""]');
+      if (tudo && typeof filterCat === 'function' && (typeof activeCat !== 'undefined' && activeCat)) filterCat(tudo, '');
+      const inp = $('search-input'); if (inp && inp.value) { inp.value = ''; if (typeof onSearch === 'function') onSearch(''); }
+      window.scrollTo({ top: 0 });
+    }
+    mexeu();
+  }
 })();
 </script>
 
