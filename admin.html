@@ -5886,7 +5886,7 @@ function renderPixGeral() {
       <td style="font-weight:700">${fiscalMoney(l.valor_30d)}</td>
       <td>${fiscalMoney(l.valor_total)}<div style="font-size:11px;color:var(--muted)">${l.qtd_total || 0} ${l.qtd_total === 1 ? 'pagamento' : 'pagamentos'}</div></td>
       <td style="font-size:12px;color:var(--text-2)">${quando(l.ultimo_pagamento)}</td>
-      <td style="font-weight:700;color:${l.saldo_carteira > 0 ? 'var(--orange)' : 'var(--muted)'}">${fiscalMoney(l.saldo_carteira)}${l.saldo_carteira > 0 ? `<div><button class="btn bd bsm" style="margin-top:6px" onclick="abrirZerarSaldo('${escapeHtml(l.tenant_id)}')">Zerar saldo</button></div>` : ''}</td>
+      <td style="font-weight:700;color:${l.saldo_carteira > 0 ? 'var(--orange)' : 'var(--muted)'}">${fiscalMoney(l.saldo_carteira)}${l.saldo_carteira > 0 ? `<div><button class="btn bd bsm" style="margin-top:6px" onclick="abrirZerarSaldo('${escapeHtml(l.tenant_id)}')">Zerar saldo</button></div>` : ''}<div><button class="btn bg2 bsm" style="margin-top:6px" title="Zera disponível, total recebido e total sacado da carteira da loja" onclick="abrirZerarCarteira('${escapeHtml(l.tenant_id)}')">Zerar carteira</button></div></td>
       <td>${l.mp_proprio
         ? `<div style="font-size:11.5px;color:var(--text-2);white-space:nowrap">Token final ${escapeHtml(l.mp_token_final)}${l.mp_public_key ? '' : '<br><span style="color:var(--orange)">sem Public Key</span>'}</div><button class="btn bg2 bsm" style="margin-top:6px" onclick="verChavesMp('${escapeHtml(l.tenant_id)}')">Ver chaves</button>`
         : '<span style="font-size:12px;color:var(--muted)">Não cadastrado</span>'}</td>
@@ -6451,6 +6451,45 @@ async function confirmarZerarSaldo(tid) {
     if (!r.ok) throw new Error(d.error || 'Não foi possível zerar o saldo');
     document.getElementById('m-pxg-zerar')?.remove();
     toast('ok', `Saldo de ${fiscalMoney(d.valor)} zerado`);
+    carregarPixGeral();
+  } catch (e) {
+    toast('err', e.message);
+    if (btn) { btn.disabled = false; btn.textContent = 'Tentar de novo'; }
+  }
+}
+
+// Zerar a carteira inteira da loja (disponível, recebido e sacado)
+function abrirZerarCarteira(tid) {
+  const loja = _pxgLoja(tid);
+  _pxgModal('m-pxg-zcart', '460px', `<h2>Zerar carteira da loja</h2>
+    <div style="font-size:12px;color:var(--muted)">Loja</div>
+    <div style="font-weight:700;font-size:14px;margin-bottom:12px">${escapeHtml(loja.nome || '—')}</div>
+    <div style="font-size:12.5px;line-height:1.55;color:var(--text-2);margin-bottom:12px">
+      Em <b>Carteira e saques</b> da loja, ficam zerados o <b>saldo disponível</b>, o <b>total recebido</b> e o <b>total sacado</b>, e somem as listas de pagamentos e de saques de antes de hoje.
+      A partir de agora, a carteira conta só os pagamentos e saques novos.<br><br>
+      Nada é apagado do sistema: o histórico continua guardado e o seu registro de auditoria anota os valores de antes.
+    </div>
+    <div style="font-size:11.5px;font-weight:600;color:var(--muted);margin-bottom:5px">Observação (opcional)</div>
+    <input class="minput" id="pxg-zcart-obs" placeholder="Ex: acerto feito em 18/12" maxlength="300" style="width:100%;margin-bottom:12px">
+    <div style="font-size:11.5px;font-weight:600;color:var(--muted);margin-bottom:5px">Para confirmar, digite ZERAR</div>
+    <input class="minput" id="pxg-zcart-conf" placeholder="ZERAR" maxlength="10" style="width:100%;margin-bottom:16px" oninput="document.getElementById('pxg-zcart-btn').disabled = this.value.trim().toUpperCase() !== 'ZERAR'">
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button class="btn bg2 bsm" onclick="document.getElementById('m-pxg-zcart').remove()">Cancelar</button>
+      <button class="btn bd bsm" id="pxg-zcart-btn" disabled onclick="confirmarZerarCarteira('${escapeHtml(tid)}')">Zerar carteira</button>
+    </div>`);
+}
+async function confirmarZerarCarteira(tid) {
+  const btn = document.getElementById('pxg-zcart-btn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Zerando...'; }
+  try {
+    const r = await fetch('/api/admin/carteira/zerar-tudo', { method: 'POST', headers: adminAuthHeader(),
+      body: JSON.stringify({ tenant_id: tid, obs: document.getElementById('pxg-zcart-obs')?.value || '' }) });
+    if (r.status === 401) { toast('err', 'Sessão expirada'); setTimeout(doLogout, 1500); return; }
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'Não foi possível zerar a carteira');
+    document.getElementById('m-pxg-zcart')?.remove();
+    toast('ok', `Carteira zerada (antes: recebido ${fiscalMoney(d.antes?.total_recebido)}, sacado ${fiscalMoney(d.antes?.total_sacado)})`);
+    if (d.saques_pendentes > 0) toast('err', `Atenção: havia ${d.saques_pendentes} saque pendente dessa loja. Ele continua em Saques PIX para você aprovar ou recusar.`);
     carregarPixGeral();
   } catch (e) {
     toast('err', e.message);

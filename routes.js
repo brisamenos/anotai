@@ -543,6 +543,13 @@ function _parseWebhookWuz(raw, contentType) {
 // usar SEMPRE o global, senão o tenant pagaria a si mesmo.
 // Use apenas para: PIX/cartão de pedidos do restaurante.
 // ═══════════════════════════════════════════════════════
+// Carteira zerada pelo admin: pagamentos e saques de antes dessa data
+// (UTC, formato do banco) deixam de contar na carteira da loja.
+function _carteiraCorte(db, tid) {
+  try { return db.prepare('SELECT carteira_zerada_em FROM tenants WHERE id=?').get(tid)?.carteira_zerada_em || '1970-01-01 00:00:00' }
+  catch { return '1970-01-01 00:00:00' }
+}
+
 function _resolveMpForTenant(db, tenantId, MP_TOKEN_ENV) {
   const result = { mp_token: '', mp_public_key: '', source: 'none' }
   // Sanitizador defensivo: tokens podem ter sido salvos com aspas/espaços/quebras
@@ -8403,9 +8410,9 @@ module.exports = async function handleRoutes(req, res, ctx) {
       // Pix da taxa administrativa (caiu na conta da plataforma) não aparece para a loja
       const _semTaxaAdm = (() => { try { db.prepare('SELECT via_plataforma FROM pagamentos_pix LIMIT 0').all(); return ' AND COALESCE(via_plataforma,0)=0' } catch { return '' } })()
       // PIX aprovados
-      const pixRecebido  = db.prepare("SELECT COALESCE(SUM(valor_liquido),0) as v FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%'" + _semTaxaAdm).get(tid)?.v || 0
-      const pixTaxas     = db.prepare("SELECT COALESCE(SUM(taxa),0) as v FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%'" + _semTaxaAdm).get(tid)?.v || 0
-      const pixCount     = db.prepare("SELECT COUNT(*) as c FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%'" + _semTaxaAdm).get(tid)?.c || 0
+      const pixRecebido  = db.prepare("SELECT COALESCE(SUM(valor_liquido),0) as v FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%' AND datetime(created_at) > datetime(?)" + _semTaxaAdm).get(tid, _carteiraCorte(db, tid))?.v || 0
+      const pixTaxas     = db.prepare("SELECT COALESCE(SUM(taxa),0) as v FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%' AND datetime(created_at) > datetime(?)" + _semTaxaAdm).get(tid, _carteiraCorte(db, tid))?.v || 0
+      const pixCount     = db.prepare("SELECT COUNT(*) as c FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%' AND datetime(created_at) > datetime(?)" + _semTaxaAdm).get(tid, _carteiraCorte(db, tid))?.c || 0
       // Loja com taxa de serviço do Pix: o Pix que foi para a plataforma (repasse
       // da taxa) aparece no histórico, marcado como "taxa de serviço". Ele
       // continua fora do saldo e dos saques.
@@ -8413,7 +8420,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
       // do admin (e de qualquer outra programação) continuam escondidos.
       const _comTaxaServico = !!_semTaxaAdm && (() => { try { db.prepare('SELECT via_taxa_servico FROM pagamentos_pix LIMIT 0').all(); return true } catch { return false } })()
       const ultimosPix   = db.prepare("SELECT *, " + (_comTaxaServico ? "COALESCE(via_taxa_servico,0)" : "0") + " AS repasse_taxa_servico FROM pagamentos_pix WHERE tenant_id=? AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%'"
-        + (_comTaxaServico ? " AND (COALESCE(via_plataforma,0)=0 OR (COALESCE(via_taxa_servico,0)=1 AND status='aprovado'))" : _semTaxaAdm) + " ORDER BY created_at DESC LIMIT 10").all(tid)
+        + (_comTaxaServico ? " AND (COALESCE(via_plataforma,0)=0 OR (COALESCE(via_taxa_servico,0)=1 AND status='aprovado'))" : _semTaxaAdm) + " AND datetime(created_at) > datetime(?) ORDER BY created_at DESC LIMIT 10").all(tid, _carteiraCorte(db, tid))
       // Pix que pagou a taxa de serviço: quanto abateu e quanto ficou faltando
       if (ultimosPix.some(p => Number(p.repasse_taxa_servico) === 1)) {
         const rep = _taxaServicoRepasses(db, tid)
@@ -8422,16 +8429,16 @@ module.exports = async function handleRoutes(req, res, ctx) {
           if (r) { p.taxa_abatido = r.valor; p.taxa_faltava = r.faltava; p.taxa_falta_depois = r.falta_depois }
         }
       }
-      const pixPendentes = db.prepare("SELECT COUNT(*) as c, COALESCE(SUM(valor),0) as v FROM pagamentos_pix WHERE tenant_id=? AND status='pendente' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%'" + _semTaxaAdm).get(tid)
+      const pixPendentes = db.prepare("SELECT COUNT(*) as c, COALESCE(SUM(valor),0) as v FROM pagamentos_pix WHERE tenant_id=? AND status='pendente' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%'" + _semTaxaAdm + " AND datetime(created_at) > datetime(?)").get(tid, _carteiraCorte(db, tid))
 
       // Cartão online aprovados (taxa = 7% já descontada na hora do pagamento)
-      const cartaoRows   = db.prepare("SELECT COALESCE(SUM(valor),0) as bruto, COUNT(*) as c FROM pagamentos_cartao WHERE tenant_id=? AND status='aprovado'").get(tid)
+      const cartaoRows   = db.prepare("SELECT COALESCE(SUM(valor),0) as bruto, COUNT(*) as c FROM pagamentos_cartao WHERE tenant_id=? AND status='aprovado' AND datetime(created_at) > datetime(?)").get(tid, _carteiraCorte(db, tid))
       const cartaoBruto  = cartaoRows?.bruto || 0
       const cartaoCount  = cartaoRows?.c || 0
       const TAXA_CARTAO  = 0.07
       const cartaoLiq    = cartaoBruto * (1 - TAXA_CARTAO)
       const cartaoTaxas  = cartaoBruto * TAXA_CARTAO
-      const ultimosCartao= db.prepare("SELECT * FROM pagamentos_cartao WHERE tenant_id=? ORDER BY created_at DESC LIMIT 10").all(tid)
+      const ultimosCartao= db.prepare("SELECT * FROM pagamentos_cartao WHERE tenant_id=? AND datetime(created_at) > datetime(?) ORDER BY created_at DESC LIMIT 10").all(tid, _carteiraCorte(db, tid))
 
       // Total recebido = PIX líquido + Cartão líquido
       const totalRecebido = pixRecebido + cartaoLiq
@@ -8439,7 +8446,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
       const totalPagamentos = pixCount + cartaoCount
 
       // Saques já solicitados/pagos
-      const totalSacado   = db.prepare("SELECT COALESCE(SUM(valor_liquido),0) as v FROM saques WHERE tenant_id=? AND status IN ('pendente','aprovado','pago')").get(tid)?.v || 0
+      const totalSacado   = db.prepare("SELECT COALESCE(SUM(valor_liquido),0) as v FROM saques WHERE tenant_id=? AND status IN ('pendente','aprovado','pago') AND datetime(created_at) > datetime(?)").get(tid, _carteiraCorte(db, tid))?.v || 0
       const saldoDisp     = Math.max(0, totalRecebido - totalSacado)
 
       let taxaPix = 1.00
@@ -8543,21 +8550,21 @@ module.exports = async function handleRoutes(req, res, ctx) {
       try {
         resultado = db.transaction(() => {
           // PIX aprovados
-          const pixLiq  = db.prepare("SELECT COALESCE(SUM(valor_liquido),0) as v FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%'").get(tid)?.v || 0
+          const pixLiq  = db.prepare("SELECT COALESCE(SUM(valor_liquido),0) as v FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%' AND datetime(created_at) > datetime(?)").get(tid, _carteiraCorte(db, tid))?.v || 0
           // Cartão aprovados (desconta 7% taxa)
-          const cartaoB = db.prepare("SELECT COALESCE(SUM(valor),0) as v FROM pagamentos_cartao WHERE tenant_id=? AND status='aprovado'").get(tid)?.v || 0
+          const cartaoB = db.prepare("SELECT COALESCE(SUM(valor),0) as v FROM pagamentos_cartao WHERE tenant_id=? AND status='aprovado' AND datetime(created_at) > datetime(?)").get(tid, _carteiraCorte(db, tid))?.v || 0
           const cartaoLiq = cartaoB * 0.93
 
           const totalRecebido = pixLiq + cartaoLiq
-          const totalSacado   = db.prepare("SELECT COALESCE(SUM(valor_liquido),0) as v FROM saques WHERE tenant_id=? AND status IN ('pendente','aprovado','pago')").get(tid)?.v || 0
+          const totalSacado   = db.prepare("SELECT COALESCE(SUM(valor_liquido),0) as v FROM saques WHERE tenant_id=? AND status IN ('pendente','aprovado','pago') AND datetime(created_at) > datetime(?)").get(tid, _carteiraCorte(db, tid))?.v || 0
           const saldo = Math.max(0, totalRecebido - totalSacado)
 
           if (saldo < 1) return { err: 'Saldo insuficiente para saque' }
           const jaTemPendente = db.prepare("SELECT id FROM saques WHERE tenant_id=? AND status='pendente'").get(tid)
           if (jaTemPendente) return { err: 'Você já tem um saque pendente aguardando aprovação' }
 
-          const numPix    = db.prepare("SELECT COUNT(*) as c, COALESCE(SUM(taxa),0) as t FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%'").get(tid)
-          const numCartao = db.prepare("SELECT COUNT(*) as c FROM pagamentos_cartao WHERE tenant_id=? AND status='aprovado'").get(tid)
+          const numPix    = db.prepare("SELECT COUNT(*) as c, COALESCE(SUM(taxa),0) as t FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%' AND datetime(created_at) > datetime(?)").get(tid, _carteiraCorte(db, tid))
+          const numCartao = db.prepare("SELECT COUNT(*) as c FROM pagamentos_cartao WHERE tenant_id=? AND status='aprovado' AND datetime(created_at) > datetime(?)").get(tid, _carteiraCorte(db, tid))
           const numTotal  = (numPix?.c || 0) + (numCartao?.c || 0)
           const taxaTotal = (numPix?.t || 0) + (cartaoB * 0.07)
 
@@ -8590,7 +8597,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
     if (!tid) { send(res, 400, { error: 'x-tenant-id obrigatório' }); return true }
     if (!requireFinanceAccess(tid)) return true
     try {
-      const saques = db.prepare('SELECT * FROM saques WHERE tenant_id=? ORDER BY created_at DESC').all(tid)
+      const saques = db.prepare('SELECT * FROM saques WHERE tenant_id=? AND datetime(created_at) > datetime(?) ORDER BY created_at DESC').all(tid, _carteiraCorte(db, tid))
       send(res, 200, saques)
     } catch (e) { log('❌', '/api/saques/meus erro:', e.message); send(res, 500, { error: e.message }) }
     return true
@@ -8680,10 +8687,10 @@ module.exports = async function handleRoutes(req, res, ctx) {
       // se sobrar saldo de antes, queremos avisar pra ele sacar)
       let saldoCarteira = 0
       try {
-        const pixLiq  = db.prepare("SELECT COALESCE(SUM(valor_liquido),0) as v FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%'").get(tid)?.v || 0
-        const cartaoB = db.prepare("SELECT COALESCE(SUM(valor),0) as v FROM pagamentos_cartao WHERE tenant_id=? AND status='aprovado'").get(tid)?.v || 0
+        const pixLiq  = db.prepare("SELECT COALESCE(SUM(valor_liquido),0) as v FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%' AND datetime(created_at) > datetime(?)").get(tid, _carteiraCorte(db, tid))?.v || 0
+        const cartaoB = db.prepare("SELECT COALESCE(SUM(valor),0) as v FROM pagamentos_cartao WHERE tenant_id=? AND status='aprovado' AND datetime(created_at) > datetime(?)").get(tid, _carteiraCorte(db, tid))?.v || 0
         const totalRec = pixLiq + (cartaoB * 0.93)
-        const totalSac = db.prepare("SELECT COALESCE(SUM(valor_liquido),0) as v FROM saques WHERE tenant_id=? AND status IN ('pendente','aprovado','pago')").get(tid)?.v || 0
+        const totalSac = db.prepare("SELECT COALESCE(SUM(valor_liquido),0) as v FROM saques WHERE tenant_id=? AND status IN ('pendente','aprovado','pago') AND datetime(created_at) > datetime(?)").get(tid, _carteiraCorte(db, tid))?.v || 0
         saldoCarteira = Math.max(0, totalRec - totalSac)
       } catch {}
       send(res, 200, {
@@ -8858,10 +8865,11 @@ module.exports = async function handleRoutes(req, res, ctx) {
           MAX(CASE WHEN status='aprovado' THEN datetime(COALESCE(paid_at, created_at)) END) AS ultimo
         FROM pagamentos_pix WHERE COALESCE(mp_source,'global')='global' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%' GROUP BY tenant_id`).all())
       // Saldo ainda na carteira da loja: mesma conta de /api/carteira
-      const pixLiq = porTenant(db.prepare("SELECT tenant_id, COALESCE(SUM(valor_liquido),0) AS v FROM pagamentos_pix WHERE status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%' GROUP BY tenant_id").all())
+      const _CORTE = " AND datetime(x.created_at) > datetime(COALESCE((SELECT carteira_zerada_em FROM tenants tz WHERE tz.id=x.tenant_id),'1970-01-01'))"
+      const pixLiq = porTenant(db.prepare("SELECT tenant_id, COALESCE(SUM(valor_liquido),0) AS v FROM pagamentos_pix x WHERE status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%'" + _CORTE + " GROUP BY tenant_id").all())
       let cartao = {}
-      try { cartao = porTenant(db.prepare("SELECT tenant_id, COALESCE(SUM(valor),0) AS v FROM pagamentos_cartao WHERE status='aprovado' GROUP BY tenant_id").all()) } catch { /* tabela pode não existir em base antiga */ }
-      const sacado = porTenant(db.prepare("SELECT tenant_id, COALESCE(SUM(valor_liquido),0) AS v FROM saques WHERE status IN ('pendente','aprovado','pago') GROUP BY tenant_id").all())
+      try { cartao = porTenant(db.prepare("SELECT tenant_id, COALESCE(SUM(valor),0) AS v FROM pagamentos_cartao x WHERE status='aprovado'" + _CORTE + " GROUP BY tenant_id").all()) } catch { /* tabela pode não existir em base antiga */ }
+      const sacado = porTenant(db.prepare("SELECT tenant_id, COALESCE(SUM(valor_liquido),0) AS v FROM saques x WHERE status IN ('pendente','aprovado','pago')" + _CORTE + " GROUP BY tenant_id").all())
       // Chave "Receber na minha conta" (por loja) e o que já entrou por ela.
       // Protegido: se a migração ainda não rodou, a tela abre como antes.
       const naPlataforma = {}
@@ -8961,6 +8969,40 @@ module.exports = async function handleRoutes(req, res, ctx) {
     return true
   }
 
+  // ── Admin: zerar a carteira inteira de uma loja ──────────────
+  // Zera tudo o que a loja vê em "Carteira e saques": disponível, total
+  // recebido e total sacado. Não apaga nada do banco: a carteira passa a
+  // contar só os pagamentos e saques feitos depois deste momento.
+  if (req.method === 'POST' && upath === '/api/admin/carteira/zerar-tudo') {
+    const adm = validarSessaoAdmin(req)
+    if (!adm) { send(res, 401, { error: 'Não autorizado' }); return true }
+    const body = await readBody(req)
+    const tid = String(body?.tenant_id || '')
+    const obs = String(body?.obs || '').trim().slice(0, 300)
+    if (!tid) { send(res, 400, { error: 'tenant_id obrigatório' }); return true }
+    try {
+      const t = db.prepare('SELECT id, nome, slug FROM tenants WHERE id=?').get(tid)
+      if (!t) { send(res, 404, { error: 'Loja não encontrada' }); return true }
+      const corte = _carteiraCorte(db, tid)
+      const r2 = (v) => Math.round((parseFloat(v) || 0) * 100) / 100
+      const pix = db.prepare("SELECT COALESCE(SUM(valor_liquido),0) v FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%' AND datetime(created_at) > datetime(?)").get(tid, corte)?.v || 0
+      let cartao = 0
+      try { cartao = db.prepare("SELECT COALESCE(SUM(valor),0) v FROM pagamentos_cartao WHERE tenant_id=? AND status='aprovado' AND datetime(created_at) > datetime(?)").get(tid, corte)?.v || 0 } catch {}
+      const sacado = db.prepare("SELECT COALESCE(SUM(valor_liquido),0) v FROM saques WHERE tenant_id=? AND status IN ('pendente','aprovado','pago') AND datetime(created_at) > datetime(?)").get(tid, corte)?.v || 0
+      const antes = { total_recebido: r2(pix + cartao * 0.93), total_sacado: r2(sacado) }
+      antes.saldo_disponivel = r2(Math.max(0, antes.total_recebido - antes.total_sacado))
+      // Saque pendente de antes deixa de aparecer para a loja: avisa o admin
+      const pendentes = db.prepare("SELECT COUNT(*) c FROM saques WHERE tenant_id=? AND status='pendente' AND datetime(created_at) > datetime(?)").get(tid, corte)?.c || 0
+      const agora = db.prepare("SELECT datetime('now') d").get().d
+      db.prepare('UPDATE tenants SET carteira_zerada_em=? WHERE id=?').run(agora, tid)
+      marcarDirty()
+      _registrarAudit(adm, { acao: 'zerar_carteira_loja', alvo_tipo: 'tenant', alvo_id: tid, alvo_nome: t.nome || t.slug || tid, detalhes: { ...antes, saques_pendentes: pendentes, obs } }, req.headers)
+      log('💸', `[ADMIN] carteira zerada tenant=${tid} recebido=R$${antes.total_recebido.toFixed(2)} sacado=R$${antes.total_sacado.toFixed(2)}`)
+      send(res, 200, { ok: true, antes, saques_pendentes: pendentes, zerada_em: agora })
+    } catch (e) { log('❌', '/api/admin/carteira/zerar-tudo erro:', e.message); send(res, 500, { error: e.message }) }
+    return true
+  }
+
   // ── Admin: zerar o saldo a repassar de uma loja ──────────────
   // Não apaga pagamentos: registra um repasse já pago no valor do saldo,
   // então o histórico fica completo e a carteira da loja passa a mostrar zero.
@@ -8976,10 +9018,10 @@ module.exports = async function handleRoutes(req, res, ctx) {
       if (!t) { send(res, 404, { error: 'Loja não encontrada' }); return true }
       const r2 = (v) => Math.round((parseFloat(v) || 0) * 100) / 100
       const res2 = db.transaction(() => {
-        const pixLiq = db.prepare("SELECT COALESCE(SUM(valor_liquido),0) v FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%'").get(tid)?.v || 0
+        const pixLiq = db.prepare("SELECT COALESCE(SUM(valor_liquido),0) v FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%' AND datetime(created_at) > datetime(?)").get(tid, _carteiraCorte(db, tid))?.v || 0
         let cartao = 0
-        try { cartao = db.prepare("SELECT COALESCE(SUM(valor),0) v FROM pagamentos_cartao WHERE tenant_id=? AND status='aprovado'").get(tid)?.v || 0 } catch {}
-        const sacado = db.prepare("SELECT COALESCE(SUM(valor_liquido),0) v FROM saques WHERE tenant_id=? AND status IN ('pendente','aprovado','pago')").get(tid)?.v || 0
+        try { cartao = db.prepare("SELECT COALESCE(SUM(valor),0) v FROM pagamentos_cartao WHERE tenant_id=? AND status='aprovado' AND datetime(created_at) > datetime(?)").get(tid, _carteiraCorte(db, tid))?.v || 0 } catch {}
+        const sacado = db.prepare("SELECT COALESCE(SUM(valor_liquido),0) v FROM saques WHERE tenant_id=? AND status IN ('pendente','aprovado','pago') AND datetime(created_at) > datetime(?)").get(tid, _carteiraCorte(db, tid))?.v || 0
         const saldo = r2(Math.max(0, pixLiq + cartao * (1 - 0.07) - sacado))
         if (saldo <= 0) return { saldo: 0 }
         const agora = new Date().toISOString()
