@@ -2180,9 +2180,9 @@ function _garcomItensContaHtml(lista) {
   const grupos = [], porCat = new Map(), porChave = new Map();
   itens.forEach(i => {
     const cat = String(i.cat || i.cat_key || i.catKey || 'Outros').trim() || 'Outros';
-    const chave = [cat, i.name, parseFloat(i.price) || 0, i.obs || ''].join('|');
+    const chave = [cat, i.name, parseFloat(i.price) || 0, i.obs || '', i.pago ? 'pago' : ''].join('|');
     if (porChave.has(chave)) { porChave.get(chave).qty += (parseFloat(i.qty) || 1); return; }
-    const c = { name: i.name || '', price: parseFloat(i.price) || 0, obs: i.obs || '', qty: parseFloat(i.qty) || 1 };
+    const c = { name: i.name || '', price: parseFloat(i.price) || 0, obs: i.obs || '', qty: parseFloat(i.qty) || 1, pago: !!i.pago };
     porChave.set(chave, c);
     if (!porCat.has(cat)) { porCat.set(cat, grupos.length); grupos.push({ cat, items: [] }); }
     grupos[porCat.get(cat)].items.push(c);
@@ -2195,7 +2195,7 @@ function _garcomItensContaHtml(lista) {
       nome = 'Pizza meio a meio';
     }
     const obs = i.obs ? _garcomObsLista(i.obs, 18, !!sabores) : '';
-    return `<div style="margin-bottom:4px">${linha(`(${i.qty}) ${esc(nome)}`, money(i.price * i.qty))}${sabores}${obs}</div>`;
+    return `<div style="margin-bottom:4px">${linha(`(${i.qty}) ${esc(nome)}${i.pago ? ' (PAGO)' : ''}`, money(i.price * i.qty))}${sabores}${obs}</div>`;
   };
   const mostrarCat = grupos.length > 0; // sempre mostra a categoria
   return grupos.map(g =>
@@ -2327,6 +2327,7 @@ function _resumoClientesMesa(orders) {
 
 function _garcomPrintClientesHtml(orders) {
   const grupos = _resumoClientesMesa(orders);
+  const numMesa = _garcomMesaNumDosPedidos(orders);
   if (!grupos.some(g => g.label !== 'Mesa toda')) return '';
   return grupos.map(g => {
     const itemMap = {};
@@ -2336,9 +2337,19 @@ function _garcomPrintClientesHtml(orders) {
       itemMap[key].qty += (i.qty || 1);
     });
     const rows = _garcomItensContaHtml(g.items);
+    // Quanto esse cliente já pagou (por itens no garçom ou por valor no caixa)
+    const pagoCli = Math.min(g.total, Math.max(
+      _garcomPagoClienteMesa(numMesa, g.key),
+      g.items.filter(i => i.pago).reduce((s, i) => s + (parseFloat(i.price) || 0) * (parseInt(i.qty) || 1), 0)));
+    const faltaCli = Math.max(0, g.total - pagoCli);
+    const fmtR = v => 'R$ ' + v.toFixed(2).replace('.', ',');
+    const pagoHtml = pagoCli > 0.005
+      ? `<div style="display:flex;justify-content:space-between;margin:0 0 1px"><span>Já pago</span><span>- ${fmtR(pagoCli)}</span></div>
+         <div style="display:flex;justify-content:space-between;font-weight:bold;margin:0 0 5px"><span>Falta pagar</span><span>${fmtR(faltaCli)}</span></div>`
+      : '';
     return `<div style="font-weight:900;border-top:1px dashed #000;margin:6px 0 3px;padding-top:4px">${_garcomHtmlEscape(g.label).toUpperCase()}</div>
       ${rows}
-      <div style="display:flex;justify-content:space-between;font-weight:bold;margin:2px 0 5px"><span>Subtotal ${_garcomHtmlEscape(g.label)}</span><span>R$ ${g.total.toFixed(2).replace('.',',')}</span></div>`;
+      <div style="display:flex;justify-content:space-between;font-weight:bold;margin:2px 0 ${pagoHtml ? 1 : 5}px"><span>Subtotal ${_garcomHtmlEscape(g.label)}</span><span>R$ ${g.total.toFixed(2).replace('.',',')}</span></div>${pagoHtml}`;
   }).join('');
 }
 
@@ -3147,15 +3158,22 @@ async function openMesaDetail(num) {
   }
   // Recalcula total da mesa pelos itens NÃO cancelados e AINDA NÃO PAGOS
   // (itens já cobrados via "Cobrar itens específicos" não entram no valor em aberto)
-  const total   = orders.reduce((s,o) => {
+  let total     = orders.reduce((s,o) => {
     const its = _parseItems(o.items).filter(i => (i?.item_status || 'active') !== 'cancelado' && !i.pago);
     return s + its.reduce((a,i) => a + (parseFloat(i.price)||0) * (parseInt(i.qty)||1), 0);
   }, 0);
   // Valor já recebido (itens pagos parcialmente), só pra exibição informativa
-  const totalPagoParcial = orders.reduce((s,o) => {
+  let totalPagoParcial = orders.reduce((s,o) => {
     const its = _parseItems(o.items).filter(i => (i?.item_status || 'active') !== 'cancelado' && i.pago);
     return s + its.reduce((a,i) => a + (parseFloat(i.price)||0) * (parseInt(i.qty)||1), 0);
   }, 0);
+  // Pagamentos lançados por valor no caixa do gestor também contam como recebidos
+  const _avulsoMesa = _garcomPagoAvulsoMesa(num);
+  if (_avulsoMesa > 0.005) {
+    const _abat = Math.min(total, _avulsoMesa);
+    total = Math.max(0, Math.round((total - _abat) * 100) / 100);
+    totalPagoParcial += _avulsoMesa;
+  }
 
   const body = document.getElementById('mds-body');
   if (!orders.length) {
@@ -5551,7 +5569,46 @@ function calcularTotalMesa(orders) {
     }
     total += parseFloat(o.taxa || 0);
   });
+  // Pagamentos lançados por VALOR (no caixa do gestor) não marcam itens como
+  // pagos — então desconta aqui também, senão a conta e o fechamento da mesa
+  // cobravam de novo o que o cliente já pagou.
+  const avulso = _garcomPagoAvulsoMesa(_garcomMesaNumDosPedidos(orders));
+  if (avulso > 0.005) total = Math.max(0, Math.round((total - avulso) * 100) / 100);
   return total;
+}
+
+function _garcomMesaNumDosPedidos(orders) {
+  const o = (orders || [])[0];
+  if (!o) return 0;
+  return Number(o.mesa_num || parseInt((o.addr || '').replace('Mesa ', '') || '0')) || 0;
+}
+
+// Pagamentos da mesa registrados por valor (caixa do gestor). Os do garçom
+// ("Cobrar itens específicos") trazem a lista de itens e já marcam os itens
+// como pagos, por isso ficam de fora daqui (senão descontaria duas vezes).
+function _garcomPagoAvulsoMesa(num) {
+  if (!num) return 0;
+  const mesa = (tables || []).find(t => Number(t.num) === Number(num));
+  return _parseItems(mesa?.pagamentos_json)
+    .filter(p => p && !Array.isArray(p.itens))
+    .reduce((s, p) => s + (parseFloat(p.valor) || 0), 0);
+}
+
+// Quanto cada cliente da mesa já pagou (todas as formas de pagamento)
+function _garcomPagoClienteMesa(num, clienteKey) {
+  const mesa = (tables || []).find(t => Number(t.num) === Number(num));
+  return _parseItems(mesa?.pagamentos_json)
+    .filter(p => p && String(p.cliente_ref || '__mesa') === String(clienteKey || '__mesa'))
+    .reduce((s, p) => s + (parseFloat(p.valor) || 0), 0);
+}
+
+// Consumo total da mesa (inclui o que já foi pago), para a conta mostrar
+// "Consumo / Já pago / Falta pagar"
+function _garcomConsumoMesa(orders) {
+  return (orders || []).reduce((s, o) => {
+    const its = _parseItems(o.items).filter(i => (i?.item_status || 'active') !== 'cancelado');
+    return s + its.reduce((a, i) => a + (parseFloat(i.price) || 0) * (parseInt(i.qty) || 1), 0) + (parseFloat(o.taxa || 0));
+  }, 0);
 }
 
 // ══ COBRANÇA PARCIAL — cliente paga só alguns itens da mesa ═══════════════
@@ -6236,7 +6293,7 @@ async function imprimirContaMesa(num) {
   }
 
   const subtotal = calcularTotalMesa(orders);
-  if (!subtotal) { showToast('Nenhum item na mesa'); return; }
+  if (!subtotal) { showToast(_garcomConsumoMesa(orders) > 0 ? 'Essa mesa já está toda paga' : 'Nenhum item na mesa'); return; }
 
   // Verifica se há itens válidos (não cancelados)
   const _itemCheck = {};
@@ -6363,6 +6420,14 @@ async function confirmarImprimirConta() {
 
   // Sem linha de taxa separada — a taxa já aparece como item na lista acima
   const taxaLinha = '';
+  // Parte da mesa já paga (cliente que pagou antes): mostra o consumo, o que
+  // já foi pago e cobra só o que falta
+  const consumo = _garcomConsumoMesa(orders);
+  const jaPago = Math.max(0, Math.round((consumo - total) * 100) / 100);
+  const pagoLinhas = jaPago > 0.005
+    ? `<div style="display:flex;justify-content:space-between"><span>Consumo total</span><span>R$ ${consumo.toFixed(2).replace('.',',')}</span></div>
+       <div style="display:flex;justify-content:space-between"><span>Já pago</span><span>- R$ ${jaPago.toFixed(2).replace('.',',')}</span></div>`
+    : '';
 
   const html = `
     <div class="print-ticket" style="font-size:${fontSize}px">
@@ -6375,9 +6440,9 @@ async function confirmarImprimirConta() {
       <hr style="border:none;border-top:1px dashed #000;margin:4px 0">
       ${itensPorClienteHtml || _garcomItensContaHtml(orders.flatMap(o => _parseItems(o.items)))}
       <hr style="border:none;border-top:1px dashed #000;margin:4px 0">
-      ${taxaLinha}
+      ${taxaLinha}${pagoLinhas}
       <div style="display:flex;justify-content:space-between;font-weight:900;font-size:1.05em">
-        <span>TOTAL</span><span>R$ ${total.toFixed(2).replace('.',',')}</span>
+        <span>${pagoLinhas ? 'FALTA PAGAR' : 'TOTAL'}</span><span>R$ ${total.toFixed(2).replace('.',',')}</span>
       </div>
       <hr style="border:none;border-top:1px dashed #000;margin:4px 0">
       <div style="text-align:center;font-size:0.85em">${rodape}</div>

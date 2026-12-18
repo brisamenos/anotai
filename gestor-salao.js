@@ -22,7 +22,7 @@ function _salaoResumoClientesMesa(orders) {
   return [...grupos.values()];
 }
 
-function _salaoPrintClientesHtml(orders) {
+function _salaoPrintClientesHtml(orders, mesa) {
   const grupos = _salaoResumoClientesMesa(orders);
   if (!grupos.some(g => g.label !== 'Mesa toda')) return '';
   return grupos.map(g => {
@@ -38,9 +38,18 @@ function _salaoPrintClientesHtml(orders) {
       const obs = i.obs ? (typeof _obsListaHtml === 'function' ? _obsListaHtml(i.obs, _salaoEscape, 12) : `<div style="padding-left:12px;font-size:0.88em">↳ ${_salaoEscape(i.obs)}</div>`) : '';
       return `<div style="margin-bottom:4px"><div style="font-weight:bold;word-break:break-word">${i.qty}x ${_salaoEscape((i.name || '').toUpperCase())}<span style="float:right">R$ ${(i.price * i.qty).toFixed(2).replace('.',',')}</span></div>${obs}</div>`;
     }).join('');
+    // Quanto esse cliente já pagou (caixa ou garçom)
+    const pagoCli = Math.min(g.total, Math.max(
+      (mesa && typeof mesaPagoPorCliente === 'function') ? mesaPagoPorCliente(mesa, g.key) : 0,
+      g.items.filter(i => i.pago).reduce((s, i) => s + (parseFloat(i.price) || 0) * (parseInt(i.qty) || 1), 0)));
+    const faltaCli = Math.max(0, g.total - pagoCli);
+    const pagoHtml = pagoCli > 0.005
+      ? `<div style="display:flex;justify-content:space-between;margin:0 0 1px"><span>Já pago</span><span>- R$ ${pagoCli.toFixed(2).replace('.',',')}</span></div>
+         <div style="display:flex;justify-content:space-between;font-weight:bold;margin:0 0 5px"><span>Falta pagar</span><span>R$ ${faltaCli.toFixed(2).replace('.',',')}</span></div>`
+      : '';
     return `<div style="font-weight:900;border-top:1px dashed #000;margin:6px 0 3px;padding-top:4px">${_salaoEscape(g.label).toUpperCase()}</div>
       ${rows}
-      <div style="display:flex;justify-content:space-between;font-weight:bold;margin:2px 0 5px"><span>Subtotal ${_salaoEscape(g.label)}</span><span>R$ ${g.total.toFixed(2).replace('.',',')}</span></div>`;
+      <div style="display:flex;justify-content:space-between;font-weight:bold;margin:2px 0 ${pagoHtml ? 1 : 5}px"><span>Subtotal ${_salaoEscape(g.label)}</span><span>R$ ${g.total.toFixed(2).replace('.',',')}</span></div>${pagoHtml}`;
   }).join('');
 }
 
@@ -2437,8 +2446,19 @@ async function gestorImprimirContaMesa() {
   const taxaCheck = document.getElementById('mesa-detalhe-taxa-check');
   const sub = _detalheMesaSubtotal;
   const pct = _taxaServicoPct || 0;
-  const taxa = taxaCheck?.checked ? sub * pct / 100 : 0;
-  const total = sub + taxa;
+  // Parte da mesa que já foi paga (ex.: um cliente pagou e o outro ficou).
+  // A conta cobra só o que falta: pagamentos lançados no caixa ou pelo garçom.
+  const mesaT = (tables || []).find(x => parseInt(x.num) === parseInt(num));
+  const pagoItens = _detalheMesaOrders.reduce((s, o) => s + _parseItems(o.items)
+    .filter(i => (i?.item_status || 'active') !== 'cancelado' && i.pago)
+    .reduce((a, i) => a + (parseFloat(i.price) || 0) * (parseInt(i.qty) || 1), 0), 0);
+  const pagoMesa = typeof mesaPagoTotal === 'function' ? mesaPagoTotal(mesaT) : 0;
+  const jaPago = Math.min(sub, Math.round(Math.max(pagoMesa, pagoItens) * 100) / 100);
+  const base = Math.max(0, sub - jaPago);
+  const taxa = taxaCheck?.checked ? base * pct / 100 : 0;
+  const total = base + taxa;
+  // Itens já pagos saem marcados na conta
+  const ordersConta = _detalheMesaOrders.map(o => ({ ...o, items: _parseItems(o.items).map(i => i && i.pago ? { ...i, name: `${i.name} (PAGO)` } : i) }));
 
   // Monta itens consolidados
   const itemMap = {};
@@ -2453,7 +2473,7 @@ async function gestorImprimirContaMesa() {
   });
   const itens = Object.values(itemMap);
   if (!itens.length) { sbToast('err', 'Sem itens para imprimir'); return; }
-  const itensPorClienteHtml = _salaoPrintClientesHtml(_detalheMesaOrders);
+  const itensPorClienteHtml = _salaoPrintClientesHtml(ordersConta, mesaT);
 
   const nome = (typeof _nomeLojaImpressao === 'function' ? _nomeLojaImpressao() : 'RESTAURANTE');
   const dataHora = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
@@ -2461,10 +2481,15 @@ async function gestorImprimirContaMesa() {
   const renderItem = i =>
     `<div style="margin-bottom:4px"><div style="font-weight:bold;word-break:break-word">${i.qty}x ${_salaoEscape((i.name || '').toUpperCase())}<span style="float:right">R$ ${i.total.toFixed(2).replace('.',',')}</span></div></div>`;
 
-  const taxaLinha = taxa > 0
-    ? `<div style="display:flex;justify-content:space-between;font-size:0.9em"><span>Subtotal</span><span>R$ ${sub.toFixed(2).replace('.',',')}</span></div>
-       <div style="display:flex;justify-content:space-between;font-size:0.9em"><span>Taxa serviço (${pct}%)</span><span>R$ ${taxa.toFixed(2).replace('.',',')}</span></div>`
+  const fmtR = v => 'R$ ' + v.toFixed(2).replace('.',',');
+  const pagoLinhas = jaPago > 0.005
+    ? `<div style="display:flex;justify-content:space-between;font-size:0.9em"><span>Consumo total</span><span>${fmtR(sub)}</span></div>
+       <div style="display:flex;justify-content:space-between;font-size:0.9em"><span>Já pago</span><span>- ${fmtR(jaPago)}</span></div>`
     : '';
+  const taxaLinha = pagoLinhas + (taxa > 0
+    ? `<div style="display:flex;justify-content:space-between;font-size:0.9em"><span>Subtotal${jaPago > 0.005 ? ' a pagar' : ''}</span><span>${fmtR(base)}</span></div>
+       <div style="display:flex;justify-content:space-between;font-size:0.9em"><span>Taxa serviço (${pct}%)</span><span>R$ ${taxa.toFixed(2).replace('.',',')}</span></div>`
+    : '');
 
   const html = `
     <div class="print-ticket" style="font-size:12px">
@@ -2474,11 +2499,11 @@ async function gestorImprimirContaMesa() {
       <div>Mesa: <b>${num}</b></div>
       <div>Data: ${dataHora}</div>
       <hr style="border:none;border-top:1px dashed #000;margin:4px 0">
-      ${itensPorClienteHtml || (typeof _printItensContaHtml === 'function' ? _printItensContaHtml(_detalheMesaOrders.flatMap(o => _parseItems(o.items)), _salaoEscape) : itens.map(renderItem).join(''))}
+      ${itensPorClienteHtml || (typeof _printItensContaHtml === 'function' ? _printItensContaHtml(ordersConta.flatMap(o => _parseItems(o.items)), _salaoEscape) : itens.map(renderItem).join(''))}
       <hr style="border:none;border-top:1px dashed #000;margin:4px 0">
       ${taxaLinha}
       <div style="display:flex;justify-content:space-between;font-weight:900;font-size:1.05em">
-        <span>TOTAL</span><span>R$ ${total.toFixed(2).replace('.',',')}</span>
+        <span>${jaPago > 0.005 ? 'FALTA PAGAR' : 'TOTAL'}</span><span>R$ ${total.toFixed(2).replace('.',',')}</span>
       </div>
       <hr style="border:none;border-top:1px dashed #000;margin:4px 0">
       <div style="text-align:center;font-size:0.85em">Obrigado pela preferência!</div>
