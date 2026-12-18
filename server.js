@@ -1424,6 +1424,9 @@ const MIGRATIONS = [
   { version:114, description:'admin pode zerar a carteira da loja (conta só o que vier depois)', up:[
     `ALTER TABLE tenants ADD COLUMN carteira_zerada_em TEXT`
   ]},
+  { version:115, description:'admin corrige pagamento Pix: chave onde o Pix caiu (pix_destino)', up:[
+    `ALTER TABLE pagamentos_pix ADD COLUMN pix_destino TEXT`
+  ]},
 ]
 
 function runMigrations() {

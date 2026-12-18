@@ -5886,7 +5886,7 @@ function renderPixGeral() {
       <td style="font-weight:700">${fiscalMoney(l.valor_30d)}</td>
       <td>${fiscalMoney(l.valor_total)}<div style="font-size:11px;color:var(--muted)">${l.qtd_total || 0} ${l.qtd_total === 1 ? 'pagamento' : 'pagamentos'}</div></td>
       <td style="font-size:12px;color:var(--text-2)">${quando(l.ultimo_pagamento)}</td>
-      <td style="font-weight:700;color:${l.saldo_carteira > 0 ? 'var(--orange)' : 'var(--muted)'}">${fiscalMoney(l.saldo_carteira)}${l.saldo_carteira > 0 ? `<div><button class="btn bd bsm" style="margin-top:6px" onclick="abrirZerarSaldo('${escapeHtml(l.tenant_id)}')">Zerar saldo</button></div>` : ''}<div><button class="btn bg2 bsm" style="margin-top:6px" title="Zera disponível, total recebido e total sacado da carteira da loja" onclick="abrirZerarCarteira('${escapeHtml(l.tenant_id)}')">Zerar carteira</button></div></td>
+      <td style="font-weight:700;color:${l.saldo_carteira > 0 ? 'var(--orange)' : 'var(--muted)'}">${fiscalMoney(l.saldo_carteira)}${l.saldo_carteira > 0 ? `<div><button class="btn bd bsm" style="margin-top:6px" onclick="abrirZerarSaldo('${escapeHtml(l.tenant_id)}')">Zerar saldo</button></div>` : ''}<div><button class="btn bg2 bsm" style="margin-top:6px" title="Zera disponível, total recebido e total sacado da carteira da loja" onclick="abrirZerarCarteira('${escapeHtml(l.tenant_id)}')">Zerar carteira</button></div><div><button class="btn bg2 bsm" style="margin-top:6px" title="Apaga do histórico todos os saques desta loja" onclick="abrirApagarSaquesLoja('${escapeHtml(l.tenant_id)}')">Apagar saques</button></div></td>
       <td>${l.mp_proprio
         ? `<div style="font-size:11.5px;color:var(--text-2);white-space:nowrap">Token final ${escapeHtml(l.mp_token_final)}${l.mp_public_key ? '' : '<br><span style="color:var(--orange)">sem Public Key</span>'}</div><button class="btn bg2 bsm" style="margin-top:6px" onclick="verChavesMp('${escapeHtml(l.tenant_id)}')">Ver chaves</button>`
         : '<span style="font-size:12px;color:var(--muted)">Não cadastrado</span>'}</td>
@@ -6497,6 +6497,125 @@ async function confirmarZerarCarteira(tid) {
   }
 }
 
+// ── Corrigir pagamentos Pix (erros de lançamento) ──
+const _pxhSel = new Set();
+function _pxhAtualizarSel() {
+  const bar = document.getElementById('pxh-sel'); if (!bar) return;
+  bar.style.display = _pxhSel.size ? 'flex' : 'none';
+  const t = document.getElementById('pxh-sel-txt');
+  if (t) t.textContent = `${_pxhSel.size} ${_pxhSel.size === 1 ? 'pagamento selecionado' : 'pagamentos selecionados'}`;
+}
+function _pxhMarcar(id, on) { on ? _pxhSel.add(id) : _pxhSel.delete(id); _pxhAtualizarSel(); }
+function _pxhMarcarTodos(on) {
+  _pxhSel.clear();
+  if (on) _pxhRows.filter(p => p.origem !== 'plano').forEach(p => _pxhSel.add(p.id));
+  document.querySelectorAll('.pxh-ck').forEach(c => { c.checked = on; });
+  const todos = document.getElementById('pxh-todos'); if (todos) todos.checked = !!on;
+  _pxhAtualizarSel();
+}
+function abrirCorrigirPix(id) {
+  const ids = id ? [id] : [..._pxhSel];
+  if (!ids.length) { toast('err', 'Selecione os pagamentos'); return; }
+  const um = id ? _pxhRows.find(p => p.id === id) : null;
+  const sel = 'class="minput" style="width:100%;margin-bottom:12px"';
+  _pxgModal('m-pxh-corr', '470px', `<h2>Corrigir ${ids.length === 1 ? 'pagamento' : ids.length + ' pagamentos'}</h2>
+    ${um ? `<div style="font-size:12.5px;color:var(--text-2);margin-bottom:12px">${escapeHtml(um.loja || '')} · ${fiscalMoney(um.valor)} · ${escapeHtml(um.payer_name || 'sem nome')}</div>` : `<div style="font-size:12.5px;color:var(--text-2);margin-bottom:12px">A mudança vale para todos os pagamentos marcados.</div>`}
+    <div style="font-size:11.5px;font-weight:600;color:var(--muted);margin-bottom:5px">Para onde foi o pagamento</div>
+    <select id="pxc-conta" ${sel}>
+      <option value="">Não mudar</option>
+      <option value="global">Online, na conta da plataforma (entra na carteira da loja)</option>
+      <option value="tenant">Online, na conta própria da loja (Mercado Pago dela)</option>
+      <option value="manual">Pix manual, direto na chave da loja (fora da carteira)</option>
+    </select>
+    <div style="font-size:11.5px;font-weight:600;color:var(--muted);margin-bottom:5px">Status</div>
+    <select id="pxc-status" ${sel}>
+      <option value="">Não mudar</option><option value="aprovado">Aprovado</option><option value="pendente">Pendente</option>
+      <option value="cancelado">Cancelado</option><option value="rejeitado">Rejeitado</option>
+    </select>
+    <div style="font-size:11.5px;font-weight:600;color:var(--muted);margin-bottom:5px">Chave Pix onde o pagamento caiu</div>
+    <input class="minput" id="pxc-chave" placeholder="Deixe vazio para não mudar" maxlength="140" style="width:100%;margin-bottom:6px" value="${um && um.pix_destino ? escapeHtml(um.pix_destino) : ''}">
+    <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-2);margin-bottom:12px"><input type="checkbox" id="pxc-limpar"> Tirar a chave que está anotada</label>
+    <div style="font-size:11.5px;line-height:1.5;color:var(--muted);margin-bottom:16px">Pix manual não entra no saldo da carteira da loja (o dinheiro já caiu direto na chave dela). Cada correção fica registrada na auditoria, com o que era antes.</div>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button class="btn bg2 bsm" onclick="document.getElementById('m-pxh-corr').remove()">Cancelar</button>
+      <button class="btn bp bsm" id="pxc-btn" onclick='confirmarCorrigirPix(${JSON.stringify(ids)}, ${um && um.pix_destino ? 'true' : 'false'})'>Salvar correção</button>
+    </div>`);
+}
+async function confirmarCorrigirPix(ids, tinhaChave) {
+  const conta = document.getElementById('pxc-conta')?.value || '';
+  const status = document.getElementById('pxc-status')?.value || '';
+  const chave = (document.getElementById('pxc-chave')?.value || '').trim();
+  const limpar = !!document.getElementById('pxc-limpar')?.checked;
+  const body = { ids };
+  if (conta) body.conta = conta;
+  if (status) body.status = status;
+  if (limpar) body.pix_destino = '';
+  else if (chave) body.pix_destino = chave;
+  if (!conta && !status && !('pix_destino' in body)) { toast('err', 'Escolha o que mudar'); return; }
+  const btn = document.getElementById('pxc-btn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Salvando...'; }
+  try {
+    const r = await fetch('/api/admin/pix-pagamentos/corrigir', { method: 'POST', headers: adminAuthHeader(), body: JSON.stringify(body) });
+    if (r.status === 401) { toast('err', 'Sessão expirada'); setTimeout(doLogout, 1500); return; }
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'Não foi possível corrigir');
+    document.getElementById('m-pxh-corr')?.remove();
+    toast('ok', `${d.alterados} ${d.alterados === 1 ? 'pagamento corrigido' : 'pagamentos corrigidos'}`);
+    carregarHistoricoPix();
+    if (typeof carregarPixGeral === 'function') carregarPixGeral();
+  } catch (e) {
+    toast('err', e.message);
+    if (btn) { btn.disabled = false; btn.textContent = 'Tentar de novo'; }
+  }
+}
+
+// ── Apagar saques do histórico (lançados errado) ──
+async function _excluirSaques(body) {
+  const r = await fetch('/api/admin/saques/excluir', { method: 'POST', headers: adminAuthHeader(), body: JSON.stringify(body) });
+  if (r.status === 401) { toast('err', 'Sessão expirada'); setTimeout(doLogout, 1500); return null; }
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error || 'Não foi possível apagar');
+  return d;
+}
+async function excluirSaqueAdmin(id) {
+  if (!confirm('Apagar este saque do histórico?\n\nEle some da lista de saques da loja e deixa de contar como sacado (o saldo disponível da loja volta a incluir esse valor). A cópia fica na auditoria.')) return;
+  try {
+    const d = await _excluirSaques({ id });
+    if (!d) return;
+    toast('ok', 'Saque apagado');
+    if (typeof carregarSaquesAdmin === 'function') { carregarSaquesAdmin('pendente'); carregarSaquesAdmin('pago'); }
+  } catch (e) { toast('err', e.message); }
+}
+function abrirApagarSaquesLoja(tid) {
+  const loja = _pxgLoja(tid);
+  _pxgModal('m-pxg-asaq', '440px', `<h2>Apagar saques da loja</h2>
+    <div style="font-size:12px;color:var(--muted)">Loja</div>
+    <div style="font-weight:700;font-size:14px;margin-bottom:12px">${escapeHtml(loja.nome || '—')}</div>
+    <div style="font-size:12.5px;line-height:1.55;color:var(--text-2);margin-bottom:12px">
+      Todos os saques desta loja (pendentes, pagos e cancelados) somem do histórico. O que era contado como sacado deixa de contar, então o saldo disponível da loja pode subir. Se quiser deixar tudo em zero, use também <b>Zerar carteira</b>.<br><br>A cópia de cada saque apagado fica na auditoria.
+    </div>
+    <div style="font-size:11.5px;font-weight:600;color:var(--muted);margin-bottom:5px">Para confirmar, digite APAGAR</div>
+    <input class="minput" placeholder="APAGAR" maxlength="10" style="width:100%;margin-bottom:16px" oninput="document.getElementById('pxg-asaq-btn').disabled = this.value.trim().toUpperCase() !== 'APAGAR'">
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button class="btn bg2 bsm" onclick="document.getElementById('m-pxg-asaq').remove()">Cancelar</button>
+      <button class="btn bd bsm" id="pxg-asaq-btn" disabled onclick="confirmarApagarSaquesLoja('${escapeHtml(tid)}')">Apagar saques</button>
+    </div>`);
+}
+async function confirmarApagarSaquesLoja(tid) {
+  const btn = document.getElementById('pxg-asaq-btn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Apagando...'; }
+  try {
+    const d = await _excluirSaques({ tenant_id: tid, todos: true });
+    if (!d) return;
+    document.getElementById('m-pxg-asaq')?.remove();
+    toast('ok', `${d.excluidos} ${d.excluidos === 1 ? 'saque apagado' : 'saques apagados'} (${fiscalMoney(d.valor)})`);
+    carregarPixGeral();
+  } catch (e) {
+    toast('err', e.message);
+    if (btn) { btn.disabled = false; btn.textContent = 'Tentar de novo'; }
+  }
+}
+
 let _pxhRows = [], _pxhTotal = 0;
 function abrirHistoricoPix(tid) {
   const lojas = (_pxgDados?.lojas || []).slice().sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
@@ -6516,7 +6635,7 @@ function abrirHistoricoPix(tid) {
       <select id="pxh-origem" ${sel} onchange="carregarHistoricoPix()">
         <option value="">Todas as contas</option><option value="global">Conta da plataforma</option>
         <option value="plataforma">Na sua conta, ligado por você</option>
-        <option value="tenant">Conta própria da loja</option><option value="plano">Mensalidades</option>
+        <option value="tenant">Conta própria da loja</option><option value="manual">Pix manual (direto na loja)</option><option value="plano">Mensalidades</option>
       </select>
       <input type="date" id="pxh-de" ${sel} value="${ymd(ini)}" onchange="carregarHistoricoPix()" title="De">
       <input type="date" id="pxh-ate" ${sel} value="${ymd(hoje)}" onchange="carregarHistoricoPix()" title="Até">
@@ -6525,10 +6644,15 @@ function abrirHistoricoPix(tid) {
       <button class="btn bg2 bsm" onclick="exportarHistoricoPix()" style="margin-left:auto">Exportar CSV</button>
     </div>
     <div id="pxh-resumo" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:14px"></div>
+    <div id="pxh-sel" style="display:none;align-items:center;gap:10px;margin-bottom:10px;padding:9px 12px;border-radius:10px;background:var(--surface2,var(--s2));border:1px solid var(--border)">
+      <span id="pxh-sel-txt" style="font-size:12.5px;font-weight:700"></span>
+      <button class="btn bp bsm" onclick="abrirCorrigirPix()">Corrigir selecionados</button>
+      <button class="btn bg2 bsm" onclick="_pxhMarcarTodos(false)">Limpar seleção</button>
+    </div>
     <div style="overflow:auto;max-height:46vh;border:1px solid var(--border);border-radius:10px">
       <table style="width:100%;min-width:980px">
-        <thead><tr><th>Data</th><th>Loja</th><th>Pedido</th><th>Pagador</th><th>Valor</th><th>Taxa</th><th>Líquido</th><th>Status</th><th>Conta</th><th>ID Mercado Pago</th></tr></thead>
-        <tbody id="pxh-tbody"><tr><td colspan="10" style="text-align:center;padding:28px;color:var(--muted)">Carregando...</td></tr></tbody>
+        <thead><tr><th style="width:30px"><input type="checkbox" id="pxh-todos" title="Marcar todos os carregados" onchange="_pxhMarcarTodos(this.checked)"></th><th>Data</th><th>Loja</th><th>Pedido</th><th>Pagador</th><th>Valor</th><th>Taxa</th><th>Líquido</th><th>Status</th><th>Conta</th><th>ID Mercado Pago</th><th></th></tr></thead>
+        <tbody id="pxh-tbody"><tr><td colspan="12" style="text-align:center;padding:28px;color:var(--muted)">Carregando...</td></tr></tbody>
       </table>
     </div>
     <div id="pxh-mais" style="text-align:center;margin-top:12px"></div>`);
@@ -6541,7 +6665,7 @@ function _pxhParams(offset, limit) {
 async function carregarHistoricoPix(mais) {
   const tbody = document.getElementById('pxh-tbody');
   if (!tbody) return;
-  if (!mais) { _pxhRows = []; tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;padding:28px;color:var(--muted)">Carregando...</td></tr>'; }
+  if (!mais) { _pxhRows = []; _pxhSel.clear(); _pxhAtualizarSel(); tbody.innerHTML = '<tr><td colspan="12" style="text-align:center;padding:28px;color:var(--muted)">Carregando...</td></tr>'; }
   try {
     const r = await fetch('/api/admin/pix-historico?' + _pxhParams(_pxhRows.length, 100), { headers: adminAuthHeader() });
     if (r.status === 401) { toast('err', 'Sessão expirada'); setTimeout(doLogout, 1500); return; }
@@ -6557,23 +6681,25 @@ async function carregarHistoricoPix(mais) {
       card('Pendentes', String(m.qtd_pendente || 0), 'aguardando pagamento', 'var(--text-2)');
     renderHistoricoPix();
   } catch (e) {
-    tbody.innerHTML = `<tr><td colspan="10" style="text-align:center;padding:28px;color:var(--danger)">Erro: ${escapeHtml(e.message)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="12" style="text-align:center;padding:28px;color:var(--danger)">Erro: ${escapeHtml(e.message)}</td></tr>`;
   }
 }
 function renderHistoricoPix() {
   const tbody = document.getElementById('pxh-tbody');
   if (!tbody) return;
   if (!_pxhRows.length) {
-    tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;padding:28px;color:var(--muted)">Nenhum pagamento Pix encontrado com esses filtros.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="12" style="text-align:center;padding:28px;color:var(--muted)">Nenhum pagamento Pix encontrado com esses filtros.</td></tr>';
     document.getElementById('pxh-mais').innerHTML = '';
     return;
   }
   const quando = v => { if (!v) return '—'; const dt = new Date(String(v).replace(' ', 'T') + (/[zZ]|[+-]\d\d:?\d\d$/.test(String(v)) ? '' : 'Z')); return isNaN(dt) ? '—' : dt.toLocaleDateString('pt-BR') + ' ' + dt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); };
   const st = { aprovado: ['bg-green', 'Aprovado'], pendente: ['bg-orange', 'Pendente'], rejeitado: ['bg-red', 'Rejeitado'], cancelado: ['bg-gray', 'Cancelado'] };
-  const conta = { global: 'Plataforma', tenant: 'Própria da loja', plano: 'Mensalidade' };
+  const conta = { global: 'Plataforma', tenant: 'Própria da loja', manual: 'Pix manual (direto na loja)', plano: 'Mensalidade' };
   tbody.innerHTML = _pxhRows.map(p => {
     const [cls, txt] = st[p.status] || ['bg-gray', p.status || '—'];
+    const podeCorrigir = p.origem !== 'plano';
     return `<tr>
+      <td>${podeCorrigir ? `<input type="checkbox" class="pxh-ck" value="${p.id}" ${_pxhSel.has(p.id) ? 'checked' : ''} onchange="_pxhMarcar(${p.id}, this.checked)">` : ''}</td>
       <td style="font-size:12px;white-space:nowrap">${quando(p.created_at)}${p.paid_at && p.status === 'aprovado' ? `<div style="font-size:11px;color:var(--muted)">pago ${quando(p.paid_at)}</div>` : ''}</td>
       <td><div style="font-weight:600">${escapeHtml(p.loja || p.tenant_id)}</div></td>
       <td>${p.order_id ? '#' + escapeHtml(p.order_id) : '—'}</td>
@@ -6582,8 +6708,9 @@ function renderHistoricoPix() {
       <td style="font-size:12px;white-space:nowrap">${p.origem === 'global' && !p.via_plataforma ? fiscalMoney(p.taxa) : '—'}</td>
       <td style="font-size:12px;white-space:nowrap">${p.origem === 'global' && !p.via_plataforma ? fiscalMoney(p.valor_liquido) : '—'}</td>
       <td><span class="badge ${cls}">${txt}</span></td>
-      <td style="font-size:12px">${conta[p.origem] || '—'}${p.via_plataforma ? '<div style="font-size:11px;color:var(--accent)">ligado por você</div>' : ''}</td>
+      <td style="font-size:12px">${conta[p.origem] || '—'}${p.via_plataforma ? '<div style="font-size:11px;color:var(--accent)">ligado por você</div>' : ''}${p.pix_destino ? `<div style="font-size:11px;color:var(--text-2)">caiu em: ${escapeHtml(p.pix_destino)}</div>` : ''}</td>
       <td style="font-size:11.5px;font-family:monospace;color:var(--text-2)">${escapeHtml(p.mp_payment_id || '—')}</td>
+      <td>${podeCorrigir ? `<button class="btn bg2 bsm" onclick="abrirCorrigirPix(${p.id})">Corrigir</button>` : ''}</td>
     </tr>`;
   }).join('');
   const resta = _pxhTotal - _pxhRows.length;
@@ -7594,6 +7721,7 @@ function _renderSaquesPendentes(saques) {
           <button class="btn bg2 bsm btn-icon" onclick="navigator.clipboard.writeText('${s.pix_key}').then(()=>toast('ok','Chave PIX copiada!'))" title="Copiar chave PIX"></button>
           <button class="btn bp bsm" onclick="abrirModalPagarSaque(${s.id},'${(s.tenant_nome||'').replace(/'/g,"\\'")}','${s.valor_liquido}','${s.pix_key}','${s.pix_key_tipo}')">Pagar</button>
           <button class="btn bd bsm btn-icon" onclick="atualizarSaque(${s.id},'cancelado','Cancelado pelo administrador')" title="Cancelar">✕</button>
+          <button class="btn bg2 bsm" onclick="excluirSaqueAdmin(${s.id})" title="Apagar este saque do histórico">Excluir</button>
         </div>
       </td>
     </tr>`).join('');
@@ -7609,7 +7737,7 @@ function _renderSaquesPagos(saques) {
       <td style="font-weight:700;color:var(--success)">R$ ${parseFloat(s.valor_liquido).toFixed(2).replace('.',',')}</td>
       <td style="font-size:12.5px">${s.pix_key_tipo?.toUpperCase()}: ${s.pix_key}</td>
       <td style="font-size:12px;color:var(--muted)">${s.paid_at ? new Date(s.paid_at).toLocaleString('pt-BR') : '—'}</td>
-      <td style="font-size:12px;color:var(--muted)">${s.obs_admin||'—'}</td>
+      <td style="font-size:12px;color:var(--muted)">${s.obs_admin||'—'}<div><button class="btn bg2 bsm" style="margin-top:4px" onclick="excluirSaqueAdmin(${s.id})" title="Apagar este saque do histórico">Excluir</button></div></td>
     </tr>`).join('');
 }
 

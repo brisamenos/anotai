@@ -8410,9 +8410,9 @@ module.exports = async function handleRoutes(req, res, ctx) {
       // Pix da taxa administrativa (caiu na conta da plataforma) não aparece para a loja
       const _semTaxaAdm = (() => { try { db.prepare('SELECT via_plataforma FROM pagamentos_pix LIMIT 0').all(); return ' AND COALESCE(via_plataforma,0)=0' } catch { return '' } })()
       // PIX aprovados
-      const pixRecebido  = db.prepare("SELECT COALESCE(SUM(valor_liquido),0) as v FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%' AND datetime(created_at) > datetime(?)" + _semTaxaAdm).get(tid, _carteiraCorte(db, tid))?.v || 0
-      const pixTaxas     = db.prepare("SELECT COALESCE(SUM(taxa),0) as v FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%' AND datetime(created_at) > datetime(?)" + _semTaxaAdm).get(tid, _carteiraCorte(db, tid))?.v || 0
-      const pixCount     = db.prepare("SELECT COUNT(*) as c FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%' AND datetime(created_at) > datetime(?)" + _semTaxaAdm).get(tid, _carteiraCorte(db, tid))?.c || 0
+      const pixRecebido  = db.prepare("SELECT COALESCE(SUM(valor_liquido),0) as v FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%' AND COALESCE(mp_source,'')<>'manual' AND datetime(created_at) > datetime(?)" + _semTaxaAdm).get(tid, _carteiraCorte(db, tid))?.v || 0
+      const pixTaxas     = db.prepare("SELECT COALESCE(SUM(taxa),0) as v FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%' AND COALESCE(mp_source,'')<>'manual' AND datetime(created_at) > datetime(?)" + _semTaxaAdm).get(tid, _carteiraCorte(db, tid))?.v || 0
+      const pixCount     = db.prepare("SELECT COUNT(*) as c FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%' AND COALESCE(mp_source,'')<>'manual' AND datetime(created_at) > datetime(?)" + _semTaxaAdm).get(tid, _carteiraCorte(db, tid))?.c || 0
       // Loja com taxa de serviço do Pix: o Pix que foi para a plataforma (repasse
       // da taxa) aparece no histórico, marcado como "taxa de serviço". Ele
       // continua fora do saldo e dos saques.
@@ -8550,7 +8550,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
       try {
         resultado = db.transaction(() => {
           // PIX aprovados
-          const pixLiq  = db.prepare("SELECT COALESCE(SUM(valor_liquido),0) as v FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%' AND datetime(created_at) > datetime(?)").get(tid, _carteiraCorte(db, tid))?.v || 0
+          const pixLiq  = db.prepare("SELECT COALESCE(SUM(valor_liquido),0) as v FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%' AND COALESCE(mp_source,'')<>'manual' AND datetime(created_at) > datetime(?)").get(tid, _carteiraCorte(db, tid))?.v || 0
           // Cartão aprovados (desconta 7% taxa)
           const cartaoB = db.prepare("SELECT COALESCE(SUM(valor),0) as v FROM pagamentos_cartao WHERE tenant_id=? AND status='aprovado' AND datetime(created_at) > datetime(?)").get(tid, _carteiraCorte(db, tid))?.v || 0
           const cartaoLiq = cartaoB * 0.93
@@ -8563,7 +8563,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
           const jaTemPendente = db.prepare("SELECT id FROM saques WHERE tenant_id=? AND status='pendente'").get(tid)
           if (jaTemPendente) return { err: 'Você já tem um saque pendente aguardando aprovação' }
 
-          const numPix    = db.prepare("SELECT COUNT(*) as c, COALESCE(SUM(taxa),0) as t FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%' AND datetime(created_at) > datetime(?)").get(tid, _carteiraCorte(db, tid))
+          const numPix    = db.prepare("SELECT COUNT(*) as c, COALESCE(SUM(taxa),0) as t FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%' AND COALESCE(mp_source,'')<>'manual' AND datetime(created_at) > datetime(?)").get(tid, _carteiraCorte(db, tid))
           const numCartao = db.prepare("SELECT COUNT(*) as c FROM pagamentos_cartao WHERE tenant_id=? AND status='aprovado' AND datetime(created_at) > datetime(?)").get(tid, _carteiraCorte(db, tid))
           const numTotal  = (numPix?.c || 0) + (numCartao?.c || 0)
           const taxaTotal = (numPix?.t || 0) + (cartaoB * 0.07)
@@ -8687,7 +8687,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
       // se sobrar saldo de antes, queremos avisar pra ele sacar)
       let saldoCarteira = 0
       try {
-        const pixLiq  = db.prepare("SELECT COALESCE(SUM(valor_liquido),0) as v FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%' AND datetime(created_at) > datetime(?)").get(tid, _carteiraCorte(db, tid))?.v || 0
+        const pixLiq  = db.prepare("SELECT COALESCE(SUM(valor_liquido),0) as v FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%' AND COALESCE(mp_source,'')<>'manual' AND datetime(created_at) > datetime(?)").get(tid, _carteiraCorte(db, tid))?.v || 0
         const cartaoB = db.prepare("SELECT COALESCE(SUM(valor),0) as v FROM pagamentos_cartao WHERE tenant_id=? AND status='aprovado' AND datetime(created_at) > datetime(?)").get(tid, _carteiraCorte(db, tid))?.v || 0
         const totalRec = pixLiq + (cartaoB * 0.93)
         const totalSac = db.prepare("SELECT COALESCE(SUM(valor_liquido),0) as v FROM saques WHERE tenant_id=? AND status IN ('pendente','aprovado','pago') AND datetime(created_at) > datetime(?)").get(tid, _carteiraCorte(db, tid))?.v || 0
@@ -8866,7 +8866,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
         FROM pagamentos_pix WHERE COALESCE(mp_source,'global')='global' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%' GROUP BY tenant_id`).all())
       // Saldo ainda na carteira da loja: mesma conta de /api/carteira
       const _CORTE = " AND datetime(x.created_at) > datetime(COALESCE((SELECT carteira_zerada_em FROM tenants tz WHERE tz.id=x.tenant_id),'1970-01-01'))"
-      const pixLiq = porTenant(db.prepare("SELECT tenant_id, COALESCE(SUM(valor_liquido),0) AS v FROM pagamentos_pix x WHERE status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%'" + _CORTE + " GROUP BY tenant_id").all())
+      const pixLiq = porTenant(db.prepare("SELECT tenant_id, COALESCE(SUM(valor_liquido),0) AS v FROM pagamentos_pix x WHERE status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%' AND COALESCE(mp_source,'')<>'manual'" + _CORTE + " GROUP BY tenant_id").all())
       let cartao = {}
       try { cartao = porTenant(db.prepare("SELECT tenant_id, COALESCE(SUM(valor),0) AS v FROM pagamentos_cartao x WHERE status='aprovado'" + _CORTE + " GROUP BY tenant_id").all()) } catch { /* tabela pode não existir em base antiga */ }
       const sacado = porTenant(db.prepare("SELECT tenant_id, COALESCE(SUM(valor_liquido),0) AS v FROM saques x WHERE status IN ('pendente','aprovado','pago')" + _CORTE + " GROUP BY tenant_id").all())
@@ -8985,7 +8985,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
       if (!t) { send(res, 404, { error: 'Loja não encontrada' }); return true }
       const corte = _carteiraCorte(db, tid)
       const r2 = (v) => Math.round((parseFloat(v) || 0) * 100) / 100
-      const pix = db.prepare("SELECT COALESCE(SUM(valor_liquido),0) v FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%' AND datetime(created_at) > datetime(?)").get(tid, corte)?.v || 0
+      const pix = db.prepare("SELECT COALESCE(SUM(valor_liquido),0) v FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%' AND COALESCE(mp_source,'')<>'manual' AND datetime(created_at) > datetime(?)").get(tid, corte)?.v || 0
       let cartao = 0
       try { cartao = db.prepare("SELECT COALESCE(SUM(valor),0) v FROM pagamentos_cartao WHERE tenant_id=? AND status='aprovado' AND datetime(created_at) > datetime(?)").get(tid, corte)?.v || 0 } catch {}
       const sacado = db.prepare("SELECT COALESCE(SUM(valor_liquido),0) v FROM saques WHERE tenant_id=? AND status IN ('pendente','aprovado','pago') AND datetime(created_at) > datetime(?)").get(tid, corte)?.v || 0
@@ -9018,7 +9018,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
       if (!t) { send(res, 404, { error: 'Loja não encontrada' }); return true }
       const r2 = (v) => Math.round((parseFloat(v) || 0) * 100) / 100
       const res2 = db.transaction(() => {
-        const pixLiq = db.prepare("SELECT COALESCE(SUM(valor_liquido),0) v FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%' AND datetime(created_at) > datetime(?)").get(tid, _carteiraCorte(db, tid))?.v || 0
+        const pixLiq = db.prepare("SELECT COALESCE(SUM(valor_liquido),0) v FROM pagamentos_pix WHERE tenant_id=? AND status='aprovado' AND COALESCE(payer_name,'') NOT LIKE 'PLANO:%' AND COALESCE(mp_source,'')<>'manual' AND datetime(created_at) > datetime(?)").get(tid, _carteiraCorte(db, tid))?.v || 0
         let cartao = 0
         try { cartao = db.prepare("SELECT COALESCE(SUM(valor),0) v FROM pagamentos_cartao WHERE tenant_id=? AND status='aprovado' AND datetime(created_at) > datetime(?)").get(tid, _carteiraCorte(db, tid))?.v || 0 } catch {}
         const sacado = db.prepare("SELECT COALESCE(SUM(valor_liquido),0) v FROM saques WHERE tenant_id=? AND status IN ('pendente','aprovado','pago') AND datetime(created_at) > datetime(?)").get(tid, _carteiraCorte(db, tid))?.v || 0
@@ -9589,6 +9589,71 @@ module.exports = async function handleRoutes(req, res, ctx) {
   }
 
   // ── Admin: histórico de pagamentos Pix ───────────────────────
+  // ── Admin: corrigir pagamentos Pix (erros de lançamento) ──────
+  // Muda a conta (plataforma / conta própria da loja / Pix manual direto na
+  // chave da loja), o status e a chave onde o Pix caiu, de um ou vários
+  // pagamentos de uma vez. Cada mudança fica na auditoria com o valor de antes.
+  if (req.method === 'POST' && upath === '/api/admin/pix-pagamentos/corrigir') {
+    const adm = validarSessaoAdmin(req)
+    if (!adm) { send(res, 401, { error: 'Não autorizado' }); return true }
+    const body = await readBody(req)
+    const ids = (Array.isArray(body?.ids) ? body.ids : []).map(Number).filter(n => Number.isInteger(n) && n > 0).slice(0, 1000)
+    if (!ids.length) { send(res, 400, { error: 'Nenhum pagamento escolhido' }); return true }
+    const conta = String(body?.conta || '')
+    const status = String(body?.status || '')
+    const temDestino = Object.prototype.hasOwnProperty.call(body || {}, 'pix_destino')
+    const destino = String(body?.pix_destino || '').trim().slice(0, 140)
+    if (conta && !['global', 'tenant', 'manual'].includes(conta)) { send(res, 400, { error: 'Conta inválida' }); return true }
+    if (status && !['aprovado', 'pendente', 'rejeitado', 'cancelado'].includes(status)) { send(res, 400, { error: 'Status inválido' }); return true }
+    if (!conta && !status && !temDestino) { send(res, 400, { error: 'Nada para mudar' }); return true }
+    try {
+      const sel = db.prepare('SELECT id, tenant_id, valor, status, mp_source, pix_destino, payer_name FROM pagamentos_pix WHERE id=?')
+      const antes = ids.map(id => sel.get(id)).filter(Boolean).filter(p => !String(p.payer_name || '').startsWith('PLANO:'))
+      if (!antes.length) { send(res, 404, { error: 'Pagamentos não encontrados' }); return true }
+      const sets = [], args = []
+      if (conta) { sets.push('mp_source=?'); args.push(conta) }
+      if (status) { sets.push('status=?'); args.push(status) }
+      if (temDestino) { sets.push('pix_destino=?'); args.push(destino || null) }
+      const up = db.prepare(`UPDATE pagamentos_pix SET ${sets.join(', ')} WHERE id=?`)
+      db.transaction(() => { for (const p of antes) up.run(...args, p.id) })()
+      marcarDirty()
+      const lojas = [...new Set(antes.map(p => p.tenant_id))]
+      _registrarAudit(adm, { acao: 'corrigir_pagamentos_pix', alvo_tipo: 'tenant', alvo_id: lojas.join(','), alvo_nome: lojas.length === 1 ? (db.prepare('SELECT nome FROM tenants WHERE id=?').get(lojas[0])?.nome || lojas[0]) : `${lojas.length} lojas`,
+        detalhes: { mudou: { conta: conta || undefined, status: status || undefined, pix_destino: temDestino ? destino : undefined },
+          antes: antes.map(p => ({ id: p.id, valor: p.valor, status: p.status, conta: p.mp_source || 'global', pix_destino: p.pix_destino || '' })) } }, req.headers)
+      log('🛠️', `[ADMIN] ${antes.length} pagamento(s) Pix corrigido(s) lojas=${lojas.join(',')}`)
+      send(res, 200, { ok: true, alterados: antes.length })
+    } catch (e) { log('❌', '/api/admin/pix-pagamentos/corrigir erro:', e.message); send(res, 500, { error: e.message }) }
+    return true
+  }
+
+  // ── Admin: excluir saques do histórico (lançados errado) ──────
+  // Um saque (id) ou todos os saques de uma loja (tenant_id + todos:true).
+  // A cópia de cada saque apagado fica na auditoria.
+  if (req.method === 'POST' && upath === '/api/admin/saques/excluir') {
+    const adm = validarSessaoAdmin(req)
+    if (!adm) { send(res, 401, { error: 'Não autorizado' }); return true }
+    const body = await readBody(req)
+    const id = parseInt(body?.id) || 0
+    const tid = String(body?.tenant_id || '')
+    try {
+      const lista = id
+        ? [db.prepare('SELECT * FROM saques WHERE id=?').get(id)].filter(Boolean)
+        : (tid && body?.todos === true ? db.prepare('SELECT * FROM saques WHERE tenant_id=?').all(tid) : [])
+      if (!lista.length) { send(res, 404, { error: id ? 'Saque não encontrado' : 'Essa loja não tem saques' }); return true }
+      const del = db.prepare('DELETE FROM saques WHERE id=?')
+      db.transaction(() => { for (const s of lista) del.run(s.id) })()
+      marcarDirty()
+      for (const s of lista) { try { sseBroadcast('saques-admin', 'saques:DELETE', { id: s.id }); sseBroadcast(`saques-rt:${s.tenant_id}`, 'saques:DELETE', { id: s.id }) } catch {} }
+      const loja = lista[0].tenant_id
+      _registrarAudit(adm, { acao: 'excluir_saques', alvo_tipo: 'tenant', alvo_id: loja, alvo_nome: lista[0].tenant_nome || loja,
+        detalhes: { quantidade: lista.length, saques: lista.map(s => ({ id: s.id, valor: s.valor_liquido, status: s.status, pix_key: s.pix_key, criado: s.created_at, pago: s.paid_at, obs: s.obs_admin })) } }, req.headers)
+      log('🗑️', `[ADMIN] ${lista.length} saque(s) excluído(s) tenant=${loja}`)
+      send(res, 200, { ok: true, excluidos: lista.length, valor: Math.round(lista.reduce((t, s) => t + (parseFloat(s.valor_liquido) || 0), 0) * 100) / 100 })
+    } catch (e) { log('❌', '/api/admin/saques/excluir erro:', e.message); send(res, 500, { error: e.message }) }
+    return true
+  }
+
   if (req.method === 'GET' && upath === '/api/admin/pix-historico') {
     if (!validarSessaoAdmin(req)) { send(res, 401, { error: 'Não autorizado' }); return true }
     try {
@@ -9606,6 +9671,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
       if (origem === 'plano') where.push("COALESCE(p.payer_name,'') LIKE 'PLANO:%'")
       else if (origem === 'tenant') where.push("COALESCE(p.mp_source,'global')='tenant' AND COALESCE(p.payer_name,'') NOT LIKE 'PLANO:%'")
       else if (origem === 'global') where.push("COALESCE(p.mp_source,'global')='global' AND COALESCE(p.payer_name,'') NOT LIKE 'PLANO:%'")
+      else if (origem === 'manual') where.push("COALESCE(p.mp_source,'')='manual'")
       // Pix que caíram na conta da plataforma pela chave "Receber na minha conta"
       const _temViaPlat = (() => { try { db.prepare('SELECT via_plataforma FROM pagamentos_pix LIMIT 0').all(); return true } catch { return false } })()
       if (origem === 'plataforma') where.push(_temViaPlat ? 'COALESCE(p.via_plataforma,0)=1' : '0')
@@ -9616,7 +9682,8 @@ module.exports = async function handleRoutes(req, res, ctx) {
       const W = where.length ? 'WHERE ' + where.join(' AND ') : ''
       const base = `FROM pagamentos_pix p LEFT JOIN tenants t ON t.id=p.tenant_id ${W}`
       const rows = db.prepare(`SELECT p.id, p.tenant_id, t.nome AS loja, t.slug, p.order_id, p.mp_payment_id, p.valor, p.taxa, p.valor_liquido,
-          p.status, p.payer_name, COALESCE(p.mp_source,'global') AS mp_source, ${_temViaPlat ? 'COALESCE(p.via_plataforma,0)' : '0'} AS via_plataforma, p.created_at, p.paid_at
+          p.status, p.payer_name, COALESCE(p.mp_source,'global') AS mp_source, ${_temViaPlat ? 'COALESCE(p.via_plataforma,0)' : '0'} AS via_plataforma, p.created_at, p.paid_at,
+          ${(() => { try { db.prepare('SELECT pix_destino FROM pagamentos_pix LIMIT 0').all(); return 'p.pix_destino' } catch { return 'NULL' } })()} AS pix_destino
         ${base} ORDER BY p.created_at DESC, p.id DESC LIMIT ? OFFSET ?`).all(...args, limit, offset)
       const tot = db.prepare(`SELECT COUNT(*) AS qtd,
           SUM(CASE WHEN p.status='aprovado' THEN 1 ELSE 0 END) AS qtd_aprovado,
@@ -9628,7 +9695,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
       const r2 = (v) => Math.round((parseFloat(v) || 0) * 100) / 100
       send(res, 200, { ok: true, total: tot.qtd || 0, limit, offset,
         resumo: { qtd_aprovado: tot.qtd_aprovado || 0, valor_aprovado: r2(tot.valor_aprovado), taxas: r2(tot.taxas), liquido: r2(tot.liquido), qtd_pendente: tot.qtd_pendente || 0 },
-        rows: rows.map(r => ({ ...r, origem: String(r.payer_name || '').startsWith('PLANO:') ? 'plano' : (r.mp_source === 'tenant' ? 'tenant' : 'global'),
+        rows: rows.map(r => ({ ...r, origem: String(r.payer_name || '').startsWith('PLANO:') ? 'plano' : (r.mp_source === 'tenant' ? 'tenant' : r.mp_source === 'manual' ? 'manual' : 'global'),
           payer_name: String(r.payer_name || '').startsWith('PLANO:') ? 'Mensalidade ' + String(r.payer_name).slice(6) : (r.payer_name === 'MP_PROPRIO' ? '' : (r.payer_name || '')) })) })
     } catch (e) { log('❌', '/api/admin/pix-historico erro:', e.message); send(res, 500, { error: e.message }) }
     return true

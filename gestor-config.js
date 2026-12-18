@@ -781,6 +781,7 @@ function _renderPixHistorico(pagamentos) {
       <div>
         <div style="font-weight:600;font-size:13px">${_fmtR(p.valor)} <span style="font-weight:500;color:var(--muted);font-size:12.5px">líquido ${_fmtR(p.valor_liquido)}${_crtPct > 0 && parseFloat(p.taxa || 0) > 0 ? ` · taxa ${String(Math.round(parseFloat(p.taxa) / parseFloat(p.valor || 1) * 100) || _crtPct).replace('.', ',')}% (${_fmtR(p.taxa)})` : ''}</span></div>
         <div style="font-size:12.5px;color:var(--muted);margin-top:2px">${p.payer_name||'—'} · Pedido #${_orderNum(p.order_id||0)} · ${new Date(p.created_at).toLocaleDateString('pt-BR')}</div>
+        ${p.mp_source === 'manual' || p.pix_destino ? `<div style="font-size:12px;color:var(--text-2,var(--muted));margin-top:3px">${p.mp_source === 'manual' ? 'Pix manual, direto na chave da loja' : 'Pix online'}${p.pix_destino ? ` · caiu em: ${String(p.pix_destino).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}` : ''}</div>` : ''}
       </div>
       <div style="display:flex;align-items:center;gap:6px">
         <span style="font-size:11px;font-weight:700;padding:3px 10px;border-radius:99px;${badge[p.status]||badge.pendente}" id="pix-status-${p.mp_payment_id}">${p.status}</span>
