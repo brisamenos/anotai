@@ -2748,85 +2748,179 @@ body[data-segmento="acougue"] .closed-banner-lg.show{display:flex}
 }
 
 /* ══════════════════════════════════════════════════════════════
-   LAYOUT DE TOTEM — exclusivo desse arquivo (totem.html)
-   Categorias, busca e navegação ficam fixas numa faixa à ESQUERDA;
-   o lado direito (hero + produtos) usa o espaço largo da tela.
-   Mesma estrutura em tela larga (totem deitado) e estreita (tablet
-   em pé) — só muda a largura da faixa, pra caber categoria com nome
-   comprido mesmo numa tela menor.
+   LAYOUT DE TABLET (exclusivo do totem.html)
+   Moldura escura com: faixa de categorias em botões à esquerda, barra
+   no topo (mesa, busca, meu consumo e pedido) e o cardápio num painel
+   claro, com os produtos em grade de cartões com foto em cima.
 ══════════════════════════════════════════════════════════════ */
-:root{ --totem-sidebar-w: 360px; }
+:root{ --tab-rail:132px; --tab-top:84px; --tab-moldura:#141217; --tab-moldura-2:#1e1b22; }
 
-body{
-  padding-bottom:0;
-  padding-left:var(--totem-sidebar-w);
+html.tab body{
+  padding:var(--tab-top) 0 0 var(--tab-rail);
+  background:var(--bg);
 }
-
-/* Faixa esquerda — marca + busca + categorias, fixa, com scroll próprio */
-.sticky-bar{
-  position:fixed;top:0;left:0;right:auto;bottom:132px;width:var(--totem-sidebar-w);
-  display:flex;flex-direction:column;
-  background:var(--s1);border-right:1px solid var(--border);border-bottom:none;border-left:none;
-  padding:24px 18px 12px;overflow-y:auto;z-index:200;
+/* Fundo escuro da moldura atrás da barra e da faixa */
+html.tab body::before{
+  content:"";position:fixed;inset:0 auto 0 0;width:var(--tab-rail);background:var(--tab-moldura);z-index:190;
 }
-#totem-sidebar-brand{ margin-bottom:20px!important;padding-bottom:18px!important }
-#totem-sidebar-logo{ width:48px!important;height:48px!important;border-radius:12px!important }
-#totem-sidebar-name{ font-size:18px!important }
-.search-panel{ max-height:none!important;overflow:visible;flex-shrink:0 }
-.search-wrap{ margin:0 0 18px }
-.cats-scroll{
-  display:flex;flex-direction:column;overflow-x:visible;overflow-y:auto;
-  padding:0;gap:10px;flex:1;
-}
-/* Categorias bem maiores — é o elemento mais importante dessa faixa */
-.cat-btn{
-  width:100%;justify-content:flex-start;padding:18px 20px;
-  font-size:16.5px;font-weight:700;border-radius:14px;
-  min-height:60px;
-}
-.cats-scroll.carousel{ flex-direction:column;padding:0;gap:10px }
-.cats-scroll.carousel .cat-btn{
-  flex-direction:row;width:100%;text-align:left;padding:14px 16px;
-  min-width:0;border-radius:14px;gap:14px;min-height:60px;
-}
-.cat-btn-icon, .cat-btn-pill-icon{ width:38px!important;height:38px!important }
-.cats-scroll.carousel .cat-btn-icon{ width:42px!important;height:42px!important }
-
-/* Navegação — reaproveita o componente de sempre, só reposiciona pra
-   ficar embaixo da faixa de categorias, dentro da mesma coluna esquerda. */
-.bottom-nav{
-  position:fixed;right:auto;left:0;bottom:0;width:var(--totem-sidebar-w);
-  max-width:none;margin:0;z-index:201;
-  border-top:1px solid var(--border);border-right:1px solid var(--border);
+/* Canto arredondado do painel (encontro da barra com a faixa) */
+#tab-canto{
+  position:fixed;top:var(--tab-top);left:var(--tab-rail);width:26px;height:26px;z-index:190;pointer-events:none;
+  background:radial-gradient(circle at 100% 100%,transparent 25.5px,var(--tab-moldura) 26px);
 }
 
-/* Botão do carrinho — sobe pra dentro da coluna esquerda, acima da navegação */
-.cart-float{
-  right:auto;left:20px;transform:none;
-  bottom:calc(76px + env(safe-area-inset-bottom,0px));
-  width:calc(var(--totem-sidebar-w) - 40px);
+/* ── Barra do topo ── */
+#tab-top{
+  position:fixed;top:0;left:var(--tab-rail);right:0;height:var(--tab-top);z-index:300;
+  display:flex;align-items:center;gap:14px;padding:0 22px 0 6px;background:var(--tab-moldura);color:#fff;
 }
-.cart-float .cart-btn{ width:100%;justify-content:center }
+#tab-mesa{
+  display:inline-flex;align-items:center;gap:9px;height:48px;padding:0 20px;border:none;border-radius:14px;
+  background:var(--accent);color:var(--accent-ink,#fff);font-family:inherit;font-size:16px;font-weight:800;cursor:pointer;flex-shrink:0;
+  box-shadow:0 6px 18px color-mix(in srgb,var(--accent) 35%,transparent);
+}
+#tab-mesa svg{flex-shrink:0}
+#tab-mesa.vazia{background:transparent;border:2px dashed rgba(255,255,255,.35);color:#fff;box-shadow:none}
+#tab-busca{flex:1;min-width:120px;max-width:460px}
+html.tab #search-panel{max-height:none!important;overflow:visible;opacity:1!important;transform:none!important;padding:0!important;margin:0!important;background:transparent!important;border:none!important}
+html.tab #search-panel .search-wrap{margin:0;height:48px;border-radius:14px;background:rgba(255,255,255,.08);border:1.5px solid rgba(255,255,255,.16)}
+html.tab #search-panel .search-input{color:#fff;font-size:15.5px;background:transparent}
+html.tab #search-panel .search-input::placeholder{color:rgba(255,255,255,.55)}
+html.tab #search-panel .search-icon{color:rgba(255,255,255,.6)}
+html.tab #search-panel .search-close-btn{display:none}
+#tab-acoes{margin-left:auto;display:flex;align-items:center;gap:12px;flex-shrink:0}
+.tab-acao{
+  display:inline-flex;align-items:center;gap:12px;height:52px;padding:0 8px 0 18px;border-radius:16px;cursor:pointer;
+  background:rgba(255,255,255,.06);border:1.5px solid rgba(255,255,255,.12);color:#fff;font-family:inherit;font-size:15.5px;font-weight:700;
+}
+.tab-acao .tab-ico{width:38px;height:38px;border-radius:11px;background:#fff;color:#1b1820;display:flex;align-items:center;justify-content:center;position:relative}
+#tab-pedido .tab-ico{background:var(--accent);color:var(--accent-ink,#fff)}
+#tab-pedido-qtd{
+  position:absolute;top:-7px;right:-7px;min-width:22px;height:22px;padding:0 6px;border-radius:99px;background:#fff;color:var(--accent);
+  font-size:12px;font-weight:900;display:none;align-items:center;justify-content:center;box-shadow:0 0 0 2px var(--tab-moldura);
+}
+#tab-pedido.tem #tab-pedido-qtd{display:flex}
+#tab-pedido-total{font-size:13px;font-weight:600;opacity:.75;margin-left:-4px}
 
-/* Cartão da loja simplificado — só logo, banner e nome. Endereço, tempo de
-   entrega, avaliação e pedido mínimo não fazem sentido aqui: o cliente já
-   está dentro do estabelecimento, sentado, olhando o totem. */
-.hero-address-inline, .hero-meta, .trust-bar{ display:none!important }
+/* ── Faixa de categorias ── */
+html.tab .sticky-bar{
+  position:fixed;top:0;left:0;bottom:0;right:auto;width:var(--tab-rail);z-index:250;
+  display:flex;flex-direction:column;align-items:center;
+  background:var(--tab-moldura);border:none;padding:14px 12px 18px;overflow-y:auto;overflow-x:hidden;
+  scrollbar-width:none;
+}
+html.tab .sticky-bar::-webkit-scrollbar{display:none}
+html.tab #totem-sidebar-brand{border:none!important;margin:0 0 16px!important;padding:0!important;justify-content:center}
+html.tab #totem-sidebar-logo{width:58px!important;height:58px!important;border-radius:16px!important;background:#fff!important}
+html.tab #totem-sidebar-name{display:none}
+html.tab .cats-scroll, html.tab .cats-scroll.carousel{
+  display:flex;flex-direction:column;align-items:stretch;gap:12px;width:100%;padding:0;overflow:visible;flex:none;
+}
+html.tab .cats-scroll .cat-btn, html.tab .cats-scroll.carousel .cat-btn{
+  width:100%;min-height:96px;margin:0;padding:12px 6px 10px;border-radius:18px;border:none;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;text-align:center;
+  background:#fff;color:var(--accent);box-shadow:0 2px 0 rgba(0,0,0,.25);
+  font-size:11.5px;font-weight:800;line-height:1.15;letter-spacing:.2px;text-transform:uppercase;white-space:normal;word-break:break-word;
+  transition:transform .15s ease,background .15s ease;
+}
+html.tab .cats-scroll .cat-btn:active{transform:scale(.95)}
+html.tab .cats-scroll .cat-btn.on{background:var(--accent);color:var(--accent-ink,#fff);box-shadow:0 8px 22px color-mix(in srgb,var(--accent) 40%,transparent)}
+html.tab .cat-btn .tab-cat-ico{width:34px;height:34px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+html.tab .cat-btn .tab-cat-ico img{width:40px;height:40px;border-radius:12px;object-fit:cover}
+html.tab .cat-btn .cat-btn-icon, html.tab .cat-btn .cat-btn-pill-icon{display:none!important}
+html.tab .cat-btn .tab-cat-nome{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;max-width:100%}
 
-/* Telas estreitas (tablet em pé/retrato): mesma faixa lateral, só mais
-   fina, pra sobrar espaço de verdade pro cardápio numa tela menor. */
-@media (max-width:900px){
-  :root{ --totem-sidebar-w: 220px; }
-  .cat-btn{ font-size:13.5px;padding:14px 12px;min-height:52px }
-  .cats-scroll.carousel .cat-btn{ padding:10px 10px;min-height:52px;gap:10px }
-  #totem-sidebar-name{ font-size:15px!important }
-  .bnav-item span:last-child{ font-size:9px }
+/* ── O que não faz sentido no tablet da mesa ── */
+html.tab .hero, html.tab .trust-bar, html.tab .bottom-nav, html.tab .cart-float, html.tab #cats-showcase{display:none!important}
+
+/* ── Painel do cardápio ── */
+html.tab .promo-banner, html.tab .cupom-faixa, html.tab .closed-banner, html.tab .closed-banner-lg{margin-left:28px!important;margin-right:28px!important}
+html.tab .promo-banner{margin-top:24px!important}
+html.tab #menu-wrap{padding:6px 28px 40px;max-width:none}
+html.tab #menu-wrap .section-label, html.tab .destaques-wrap .section-label{
+  font-family:inherit;font-size:24px;font-weight:900;letter-spacing:.2px;text-transform:uppercase;color:var(--accent);
+}
+html.tab .tab-titulo{font-size:26px;font-weight:900;letter-spacing:.2px;text-transform:uppercase;color:var(--accent);margin:20px 0 2px}
+html.tab .section-qtd{font-size:12px;font-weight:600;color:var(--muted);text-transform:none;letter-spacing:0;margin-left:10px}
+html.tab .section{margin-top:22px}
+
+/* Grade de cartões (foto em cima) */
+html.tab .item-grid{display:grid!important;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:18px;margin-top:14px}
+html.tab .item-card{
+  flex-direction:column-reverse;align-items:stretch;gap:0;padding:0;border:none!important;border-radius:20px;overflow:hidden;
+  background:var(--s1);box-shadow:0 1px 2px rgba(0,0,0,.05),0 8px 24px rgba(20,16,30,.07);
+  transition:transform .15s ease;
+}
+html.tab .item-card:active{transform:scale(.98)}
+html.tab .item-img{width:100%;height:auto;aspect-ratio:4/3;border-radius:0;font-size:52px;background:var(--s2)}
+html.tab .item-img.sem-foto .prod-ph, html.tab .dest-img .prod-ph{display:flex;align-items:center;justify-content:center;width:100%;height:100%;opacity:.28}
+html.tab .item-img.sem-foto .prod-ph svg, html.tab .dest-img .prod-ph svg{width:30%;height:auto;max-width:90px}
+html.tab .item-fav-btn{display:none}
+html.tab .item-promo-badge{top:12px;left:12px;font-size:11px;padding:4px 10px;border-radius:99px}
+html.tab .item-body{padding:14px 16px 16px;display:flex;flex-direction:column;flex:1}
+html.tab .item-name{font-size:15px;font-weight:900;text-transform:uppercase;letter-spacing:.2px;color:var(--accent);line-height:1.25;margin-bottom:5px;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+html.tab .item-desc{font-size:13px;margin-bottom:12px}
+html.tab .item-foot{margin-top:auto;gap:10px}
+html.tab .item-price{font-family:inherit;font-size:19px;font-weight:900;color:var(--text)}
+html.tab .item-add-btn{
+  margin-left:auto;width:44px;height:44px;border:none;background:var(--accent);color:var(--accent-ink,#fff);
+  box-shadow:0 6px 16px color-mix(in srgb,var(--accent) 35%,transparent);
+}
+html.tab .item-add-btn svg{width:20px;height:20px}
+html.tab .item-cupom-tag{margin-top:10px;align-self:flex-start}
+
+/* Mais vendidos: cartões maiores */
+html.tab .destaques-wrap{padding:18px 0 4px}
+html.tab .destaques-scroll{gap:16px;padding-bottom:8px}
+html.tab .dest-card{width:220px;min-width:220px;border-radius:20px;border:none;box-shadow:0 1px 2px rgba(0,0,0,.05),0 8px 24px rgba(20,16,30,.07)}
+html.tab .dest-img{height:150px}
+html.tab .dest-name{font-size:14px;text-transform:uppercase;color:var(--accent)}
+html.tab .dest-price{font-family:inherit;font-size:17px;color:var(--text)}
+
+/* Alerta de acompanhamento do pedido: abaixo da barra do topo */
+html.tab .track-fab{top:calc(var(--tab-top) + 14px);right:22px}
+html.tab #toast-area{bottom:32px;left:calc(50% + var(--tab-rail) / 2)}
+
+/* Escolher a mesa do tablet */
+#tab-mesa-bg{position:fixed;inset:0;z-index:9400;background:rgba(10,8,14,.6);display:none;align-items:center;justify-content:center;padding:24px}
+#tab-mesa-bg.on{display:flex}
+#tab-mesa-box{width:min(620px,100%);max-height:calc(100vh - 48px);overflow:auto;background:var(--s1);color:var(--text);border-radius:24px;padding:26px 26px 22px;box-shadow:0 30px 80px rgba(0,0,0,.45)}
+#tab-mesa-box h3{font-size:22px;font-weight:900;margin:0 0 4px}
+#tab-mesa-box p{font-size:14px;color:var(--muted);margin:0 0 18px;line-height:1.45}
+#tab-mesa-grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:10px}
+#tab-mesa-grade button{height:60px;border-radius:14px;border:1.5px solid var(--border2);background:var(--s2);color:var(--text);font-family:inherit;font-size:19px;font-weight:800;cursor:pointer}
+#tab-mesa-grade button.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink,#fff)}
+#tab-mesa-rodape{display:flex;align-items:center;gap:10px;margin-top:18px}
+#tab-mesa-outro{flex:1;height:48px;border-radius:14px;border:1.5px solid var(--border2);background:var(--s2);color:var(--text);font-family:inherit;font-size:16px;padding:0 14px}
+#tab-mesa-rodape button{height:48px;padding:0 20px;border-radius:14px;border:none;font-family:inherit;font-size:15px;font-weight:800;cursor:pointer}
+#tab-mesa-ok{background:var(--accent);color:var(--accent-ink,#fff)}
+#tab-mesa-cancelar{background:var(--s2);color:var(--text)}
+
+/* Tablet em pé ou tela menor */
+@media (max-width:1100px){
+  :root{ --tab-rail:112px; }
+  .tab-acao .tab-txt{display:none}
+  .tab-acao{padding:0 7px}
+  html.tab .item-grid{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
+}
+@media (max-width:820px){
+  :root{ --tab-rail:100px; --tab-top:76px; }
+  #tab-top{gap:10px;padding-right:14px}
+  #tab-mesa{height:44px;padding:0 14px;font-size:15px}
+  html.tab .cats-scroll .cat-btn{min-height:86px;font-size:10.5px}
+  html.tab #menu-wrap{padding:4px 18px 32px}
+  html.tab .promo-banner, html.tab .cupom-faixa, html.tab .closed-banner, html.tab .closed-banner-lg{margin-left:18px!important;margin-right:18px!important}
+  html.tab .item-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+  #tab-pedido-total{display:none}
 }
 @media (max-width:560px){
-  :root{ --totem-sidebar-w: 96px; }
-  #totem-sidebar-name, .search-wrap{ display:none!important }
-  .cat-btn{ flex-direction:column;text-align:center;font-size:10px;line-height:1.15;padding:10px 3px;gap:4px;min-height:56px;white-space:normal;word-break:break-word }
-  .bnav-item span:last-child{ display:none }
+  :root{ --tab-rail:84px; --tab-top:68px; }
+  #tab-mesa .tab-mesa-txt{display:none}
+  html.tab .cats-scroll .cat-btn{min-height:76px;padding:10px 4px 8px;font-size:9.5px;border-radius:14px}
+  html.tab .cat-btn .tab-cat-ico{width:26px;height:26px}
+  html.tab .item-grid{grid-template-columns:1fr}
+  #tab-acoes{gap:8px}
 }
 
 
@@ -2841,6 +2935,7 @@ body{
 .oferta-relogio-modal svg{width:14px;height:14px}
 </style>
 <script src="/api-client.js"></script>
+<script>document.documentElement.classList.add('tab');</script>
 </head>
 <body>
 
@@ -2872,6 +2967,38 @@ body{
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M4 6h16M4 12h16M4 18h11" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
       Ver Cardápio
     </button>
+  </div>
+</div>
+
+<!-- TABLET: barra do topo, canto do painel e seletor da mesa -->
+<div id="tab-top">
+  <button id="tab-mesa" type="button" onclick="tabAbrirMesa()" class="vazia">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M3 9h18M5 9v10M19 9v10M8 9V6h8v3M9 13h6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <span class="tab-mesa-txt" id="tab-mesa-txt">Escolher mesa</span>
+  </button>
+  <div id="tab-busca"></div>
+  <div id="tab-acoes">
+    <button class="tab-acao" id="tab-consumo" type="button" onclick="tabMeuConsumo()">
+      <span class="tab-txt">Meu consumo</span>
+      <span class="tab-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 8h6M9 12h6M9 16h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
+    </button>
+    <button class="tab-acao" id="tab-pedido" type="button" onclick="openCart()">
+      <span class="tab-txt">Pedido</span><span class="tab-txt" id="tab-pedido-total"></span>
+      <span class="tab-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M5 8h14l-1.2 11.2a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8L5 8z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 8V6a3 3 0 0 1 6 0v2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span id="tab-pedido-qtd">0</span></span>
+    </button>
+  </div>
+</div>
+<div id="tab-canto"></div>
+<div id="tab-mesa-bg" onclick="if(event.target===this)tabFecharMesa()">
+  <div id="tab-mesa-box">
+    <h3>Qual é a mesa deste tablet?</h3>
+    <p>O número fica salvo neste aparelho e já vai preenchido nos pedidos.</p>
+    <div id="tab-mesa-grade"></div>
+    <div id="tab-mesa-rodape">
+      <input id="tab-mesa-outro" type="number" inputmode="numeric" min="1" max="999" placeholder="Outro número">
+      <button id="tab-mesa-cancelar" type="button" onclick="tabFecharMesa()">Cancelar</button>
+      <button id="tab-mesa-ok" type="button" onclick="tabSalvarMesa()">Salvar</button>
+    </div>
   </div>
 </div>
 
@@ -4011,6 +4138,174 @@ function abrirCardapioMesa() {
     tentativas++;
     if (_tentar() || tentativas > 20) clearInterval(t);
   }, 300);
+})();
+
+/* ══════════════════════════════════════════════════════════════
+   TABLET — barra do topo, ícones das categorias, mesa fixa do
+   aparelho e "Meu consumo" (pedidos feitos neste tablet)
+══════════════════════════════════════════════════════════════ */
+(function tabletLayout() {
+  const $ = id => document.getElementById(id);
+  const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const qs = new URLSearchParams(location.search);
+  const lojaChave = () => (qs.get('slug') || qs.get('tenant') || location.pathname.replace(/\W+/g, '') || 'loja');
+  const kMesa = () => 'ef_tablet_mesa_' + lojaChave();
+  const kConsumo = () => 'ef_tablet_consumo_' + lojaChave();
+  const ler = (k, padrao) => { try { const v = localStorage.getItem(k); return v == null ? padrao : v; } catch (e) { return padrao; } };
+  const gravar = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} };
+  const brl = v => 'R$ ' + (Number(v) || 0).toFixed(2).replace('.', ',');
+
+  // Busca vai para a barra do topo
+  const busca = $('search-panel'), alvo = $('tab-busca');
+  if (busca && alvo) { alvo.appendChild(busca); busca.classList.add('on'); }
+
+  // ── Mesa deste tablet (?mesa=5 no link também configura) ──
+  const daUrl = parseInt(qs.get('mesa'));
+  if (daUrl > 0) gravar(kMesa(), String(daUrl));
+  const mesaAtual = () => parseInt(ler(kMesa(), '')) || 0;
+  function pintarMesa() {
+    const n = mesaAtual(), b = $('tab-mesa');
+    if (!b) return;
+    b.classList.toggle('vazia', !n);
+    $('tab-mesa-txt').textContent = n ? 'Mesa ' + n : 'Escolher mesa';
+  }
+  let _mesaEscolhida = 0;
+  window.tabAbrirMesa = function () {
+    _mesaEscolhida = mesaAtual();
+    let html = '';
+    for (let n = 1; n <= 40; n++) html += `<button type="button" class="${n === _mesaEscolhida ? 'on' : ''}" onclick="tabMarcarMesa(${n}, this)">${n}</button>`;
+    $('tab-mesa-grade').innerHTML = html;
+    $('tab-mesa-outro').value = _mesaEscolhida > 40 ? _mesaEscolhida : '';
+    $('tab-mesa-bg').classList.add('on');
+  };
+  window.tabMarcarMesa = function (n, el) {
+    _mesaEscolhida = n; $('tab-mesa-outro').value = '';
+    document.querySelectorAll('#tab-mesa-grade button').forEach(b => b.classList.toggle('on', b === el));
+  };
+  window.tabFecharMesa = function () { $('tab-mesa-bg').classList.remove('on'); };
+  window.tabSalvarMesa = function () {
+    const outro = parseInt($('tab-mesa-outro').value);
+    const n = outro > 0 ? outro : _mesaEscolhida;
+    if (!n) { if (typeof showToast === 'function') showToast('Escolha o número da mesa'); return; }
+    gravar(kMesa(), String(n)); pintarMesa(); preencherMesaCheckout(); tabFecharMesa();
+  };
+  // Já deixa a mesa preenchida no fechamento do pedido
+  function preencherMesaCheckout() {
+    const n = mesaAtual(), f = $('f-mesa');
+    if (!n || !f) return;
+    if (typeof deliveryType !== 'undefined' && deliveryType !== 'mesa') return;
+    f.value = n;
+    if (typeof _marcarMesaSelecionada === 'function') _marcarMesaSelecionada(n);
+  }
+  const _envolver = (nome, depois) => {
+    const t = setInterval(() => {
+      const orig = window[nome];
+      if (typeof orig !== 'function' || orig.__tab) return;
+      clearInterval(t);
+      const novo = function () { const r = orig.apply(this, arguments); try { depois.apply(this, arguments); } catch (e) {} return r; };
+      novo.__tab = true; window[nome] = novo;
+    }, 200);
+    setTimeout(() => clearInterval(t), 15000);
+  };
+  _envolver('setDelivery', () => setTimeout(preencherMesaCheckout, 0));
+  _envolver('openCart', () => setTimeout(preencherMesaCheckout, 60));
+
+  // ── Botão "Pedido": quantidade e total do carrinho ──
+  function pintarPedido() {
+    const qtd = parseInt(($('cart-badge') || {}).textContent) || 0;
+    const tot = ($('cart-total-float') || {}).textContent || '0,00';
+    $('tab-pedido').classList.toggle('tem', qtd > 0);
+    $('tab-pedido-qtd').textContent = qtd;
+    $('tab-pedido-total').textContent = qtd > 0 ? 'R$ ' + tot : '';
+  }
+  ['cart-badge', 'cart-total-float'].forEach(id => { const el = $(id); if (el) new MutationObserver(pintarPedido).observe(el, { childList: true, characterData: true, subtree: true }); });
+
+  // ── Meu consumo: pedidos feitos neste tablet nas últimas 8 horas ──
+  const consumo = () => {
+    let l = []; try { l = JSON.parse(ler(kConsumo(), '[]')) || []; } catch (e) {}
+    const corte = Date.now() - 8 * 3600e3;
+    return l.filter(p => p && p.ts > corte);
+  };
+  _envolver('startTracking', function (orderId, items, client, addr, status, orderNum, details) {
+    const l = consumo().filter(p => p.id !== orderId);
+    l.push({ id: orderId, num: orderNum || null, ts: Date.now(), mesa: mesaAtual() || null, total: Number(details && details.total) || 0,
+      itens: (items || []).map(i => ({ n: i.name || i.nome || '', q: Number(i.qty || i.quantidade || 1) || 1, p: Number(i.price ?? i.preco ?? 0) || 0 })) });
+    gravar(kConsumo(), JSON.stringify(l.slice(-30)));
+  });
+  window.tabMeuConsumo = function () {
+    const l = consumo();
+    let bg = $('tab-consumo-bg');
+    if (!bg) {
+      bg = document.createElement('div'); bg.id = 'tab-consumo-bg'; bg.className = 'on';
+      bg.style.cssText = 'position:fixed;inset:0;z-index:9400;background:rgba(10,8,14,.6);display:flex;align-items:center;justify-content:center;padding:24px';
+      bg.onclick = e => { if (e.target === bg) bg.remove(); };
+      document.body.appendChild(bg);
+    }
+    const total = l.reduce((s, p) => s + p.total, 0);
+    const hora = ts => new Date(ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    bg.innerHTML = `<div style="width:min(560px,100%);max-height:calc(100vh - 48px);overflow:auto;background:var(--s1);color:var(--text);border-radius:24px;padding:26px;box-shadow:0 30px 80px rgba(0,0,0,.45)">
+      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:6px">
+        <div><div style="font-size:22px;font-weight:900">Meu consumo</div>
+        <div style="font-size:13.5px;color:var(--muted);margin-top:3px">Pedidos feitos neste tablet${mesaAtual() ? ' · Mesa ' + mesaAtual() : ''}</div></div>
+        <button type="button" onclick="document.getElementById('tab-consumo-bg').remove()" style="width:40px;height:40px;border-radius:12px;border:none;background:var(--s2);color:var(--text);font-size:18px;cursor:pointer">✕</button>
+      </div>
+      ${l.length ? l.slice().reverse().map(p => `
+        <div style="border-top:1px solid var(--border);padding:14px 0">
+          <div style="display:flex;justify-content:space-between;font-weight:800;font-size:15px;margin-bottom:6px"><span>${p.num ? 'Pedido #' + String(p.num).padStart(3, '0') : 'Pedido'} · ${hora(p.ts)}</span><span>${brl(p.total)}</span></div>
+          ${p.itens.map(i => `<div style="display:flex;justify-content:space-between;font-size:14px;color:var(--muted);line-height:1.6"><span>${i.q}x ${esc(i.n)}</span><span>${brl(i.p * i.q)}</span></div>`).join('')}
+        </div>`).join('') + `
+        <div style="border-top:2px solid var(--text);padding-top:14px;display:flex;justify-content:space-between;font-size:18px;font-weight:900"><span>Total</span><span>${brl(total)}</span></div>
+        <div style="font-size:12.5px;color:var(--muted);margin-top:10px;line-height:1.5">Para fechar a conta, chame o garçom.</div>`
+      : `<div style="padding:30px 0 10px;text-align:center;color:var(--muted);font-size:15px;line-height:1.5">Nenhum pedido feito neste tablet ainda.<br>Escolha os itens e toque em Pedido.</div>`}
+    </div>`;
+  };
+
+  // ── Ícones das categorias (traço simples, no lugar dos emojis) ──
+  const ico = d => `<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  const ICONES = [
+    [/^tudo$/, ico('<rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.8"/>')],
+    [/pizza|esfiha|esfirra|brotinho|calzone/, ico('<path d="M12 21 3.5 6.5a14 14 0 0 1 17 0L12 21z"/><path d="M5.6 9.8a11 11 0 0 1 12.8 0"/><circle cx="11" cy="12" r="1"/><circle cx="13.5" cy="15.5" r="1"/>')],
+    [/a[çc]a[ií]|sorvete|gelad|sobremesa|doce|torta|bolo|milk.?shake|frozen/, ico('<path d="M7 10a5 5 0 0 1 10 0"/><path d="M6 10h12l-1.6 10.2a1 1 0 0 1-1 .8H8.6a1 1 0 0 1-1-.8L6 10z"/><path d="M12 5V3"/>')],
+    [/bebida|refri|suco|drink|[áa]gua|cerveja|chopp|vinho|dose|caf[eé]|ch[áa]\b/, ico('<path d="M6 7h12l-1.4 13.1a1 1 0 0 1-1 .9H8.4a1 1 0 0 1-1-.9L6 7z"/><path d="M14 7l2-4h3"/><path d="M6.6 12h10.8"/>')],
+    [/hamb|burg|lanche|sandu|smash|x-|cachorro|hot.?dog|misto/, ico('<path d="M4 10a8 5 0 0 1 16 0z"/><path d="M3.5 13.5h17"/><path d="M4.5 16.5h15a0 0 0 0 1 0 0 2.5 2.5 0 0 1-2.5 2.5H7a2.5 2.5 0 0 1-2.5-2.5z"/>')],
+    [/por[çc]|batata|frit|petisco|onion|aperitivo|tira.?gosto/, ico('<path d="M6 10h12l-1.6 10a1 1 0 0 1-1 .9H8.6a1 1 0 0 1-1-.9L6 10z"/><path d="M8 10V4.5M10.7 10V3.5M13.3 10V3.5M16 10V4.5"/>')],
+    [/combo|promo|kit|oferta/, ico('<path d="M4 9h16v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V9z"/><path d="M3 5.5h18V9H3z"/><path d="M12 5.5V21"/><path d="M12 5.5C10 2 7 3 8.5 5.5M12 5.5C14 2 17 3 15.5 5.5"/>')],
+    [/salgad|pastel|coxinha|empad|tapioca|crepe|panqueca/, ico('<path d="M3.5 15.5a8.5 7 0 0 1 17 0z"/><path d="M3.5 15.5h17"/><path d="M6.5 15.5l1-2M10 15.5l.6-2.4M14 15.5l-.6-2.4M17.5 15.5l-1-2"/>')],
+    [/refei|prato|marmita|almo[çc]o|jantar|executivo|grelhad|carne|frango|peixe|massa|macarr/, ico('<circle cx="12" cy="13" r="6.5"/><circle cx="12" cy="13" r="3.5"/><path d="M3 4v5.5M3 7h0M4.8 4v16M21 4c-1.5 1.5-2 3.5-2 6h2v10"/>')],
+    [/sushi|japon|temaki|poke/, ico('<ellipse cx="12" cy="9" rx="7" ry="3"/><path d="M5 9v6c0 1.7 3.1 3 7 3s7-1.3 7-3V9"/><ellipse cx="12" cy="9" rx="3" ry="1.2"/>')],
+  ];
+  const PADRAO = ico('<path d="M7 3v8a2 2 0 0 0 2 2v8M7 3v5M10 3v5M4 3v5a3 3 0 0 0 3 3"/><path d="M17 21V3c-2 1-3 3.5-3 7v3h3"/>');
+  function decorarCats() {
+    document.querySelectorAll('#cats-scroll .cat-btn').forEach(b => {
+      if (b.dataset.tab) return;
+      const img = b.querySelector('img');
+      const nome = (b.textContent || '').replace(/^[^\p{L}\p{N}]+/u, '').trim();
+      const chave = nome.toLowerCase();
+      const icone = img ? `<img src="${esc(img.getAttribute('src'))}" alt="">` : ((ICONES.find(([re]) => re.test(chave)) || [null, PADRAO])[1]);
+      b.innerHTML = `<span class="tab-cat-ico">${icone}</span><span class="tab-cat-nome">${esc(nome)}</span>`;
+      b.dataset.tab = '1';
+    });
+  }
+  const cats = $('cats-scroll');
+  if (cats) { new MutationObserver(decorarCats).observe(cats, { childList: true }); decorarCats(); }
+
+  // Título da categoria escolhida (o cardápio normal não mostra no filtro)
+  function tituloCategoria() {
+    const wrap = $('menu-wrap'); if (!wrap) return;
+    const velho = wrap.querySelector('.tab-titulo'); if (velho) velho.remove();
+    const cat = (typeof activeCat !== 'undefined') ? activeCat : '';
+    const busca = (typeof searchQ !== 'undefined') ? String(searchQ || '').trim() : '';
+    let txt = '';
+    if (busca) txt = 'Resultados para “' + busca + '”';
+    else if (cat) { const b = document.querySelector('#cats-scroll .cat-btn.on .tab-cat-nome'); txt = b ? b.textContent : cat; }
+    if (!txt) return;
+    const h = document.createElement('div'); h.className = 'tab-titulo'; h.textContent = txt;
+    wrap.insertBefore(h, wrap.firstChild);
+  }
+  const menu = $('menu-wrap');
+  if (menu) new MutationObserver(muts => { if (muts.some(m => [...m.addedNodes].some(n => !(n.classList && n.classList.contains('tab-titulo'))))) tituloCategoria(); }).observe(menu, { childList: true });
+
+  pintarMesa(); pintarPedido();
 })();
 </script>
 
