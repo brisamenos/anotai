@@ -2763,6 +2763,8 @@ async function cpCarregarTabletSplash() {
       const r = await fetch('/api/tenant-slug', { headers: { 'x-tenant-id': _sessao?.tenant_id || '' } });
       if (r.ok) slug = (await r.json()).slug || '';
     } catch (e) {}
+    const appLink = document.getElementById('cp-tablet-app-link'); if (appLink) appLink.textContent = window.location.host + '/app-tablet';
+    const codLoja = document.getElementById('cp-tablet-codigo'); if (codLoja) codLoja.textContent = slug || '-';
     if (linkInp) linkInp.value = slug
       ? `${window.location.origin}/totem.html?slug=${encodeURIComponent(slug)}`
       : `${window.location.origin}/totem.html?tenant=${encodeURIComponent(_sessao?.tenant_id || '')}`;

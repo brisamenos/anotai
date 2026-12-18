@@ -1,0 +1,68 @@
+# Monta o app Android do tablet da mesa (pasta app-tablet-android).
+# Roda sozinho quando a pasta do app muda. Com a chave de assinatura nos
+# segredos do GitHub (MESA_KEYSTORE_B64 e MESA_KEY_PASS), o app assinado
+# vai para a raiz do projeto como estimafood-mesa.apk e o sistema entrega
+# em /app-tablet. Sem a chave, monta só uma versão de teste (em Actions).
+name: Gerar app do tablet
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'app-tablet-android/**'
+      - '.github/workflows/gerar-app-tablet.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  montar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Chave de assinatura
+        env:
+          MESA_KEYSTORE_B64: ${{ secrets.MESA_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$MESA_KEYSTORE_B64" ]; then
+            echo "$MESA_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/mesa.jks"
+            echo "MESA_KEYSTORE_FILE=$RUNNER_TEMP/mesa.jks" >> "$GITHUB_ENV"
+            echo "ASSINADO=1" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Sem a chave MESA_KEYSTORE_B64: montando só uma versão de teste, que não vai para o sistema."
+          fi
+
+      - name: Montar o app
+        env:
+          MESA_KEY_PASS: ${{ secrets.MESA_KEY_PASS }}
+        run: gradle -p app-tablet-android assembleRelease --no-daemon
+
+      - name: Guardar o app
+        uses: actions/upload-artifact@v4
+        with:
+          name: cardapio-de-mesa-apk
+          path: app-tablet-android/app/build/outputs/apk/release/*.apk
+
+      - name: Colocar o app no sistema
+        if: env.ASSINADO == '1'
+        run: |
+          cp app-tablet-android/app/build/outputs/apk/release/app-release.apk estimafood-mesa.apk
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add estimafood-mesa.apk
+          git commit -m "App do tablet: versão 1.0.${{ github.run_number }} [skip ci]" || exit 0
+          git pull --rebase origin main
+          git push origin HEAD:main

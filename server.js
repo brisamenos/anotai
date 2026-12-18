@@ -4622,7 +4622,7 @@ function linkCardapioTenant(tid) {
 }
 
 // Nomes que não podem virar link curto de loja (são páginas/rotas do sistema)
-const _SLUG_RESERVADO = new Set(['admin', 'gestor', 'login', 'api', 'app', 'garcom', 'entregador', 'cozinha', 'kds', 'tv', 'app-tv',
+const _SLUG_RESERVADO = new Set(['admin', 'gestor', 'login', 'api', 'app', 'garcom', 'entregador', 'cozinha', 'kds', 'tv', 'app-tv', 'app-tablet',
   'totem', 'site', 'l', 'c', 'cardapio', 'uploads', 'webhook', 'sse', 'mobile', 'outdoor', 'index', 'estimafood', 'indicador',
   'vissetv', 'marca-vissetv', 'bf-assets', 'node_modules', 'data', 'favicon', 'manifest', 'robots', 'sitemap', '_global', 'system'])
 function _slugServeLinkCurto(slug) {
@@ -10461,7 +10461,7 @@ async function _handleOgImage(req, res, upath) {
 // O que a rota de arquivos estáticos (no fim do servidor) se recusa a entregar.
 // Uploads não passam por ela: saem por /uploads/, direto da pasta de uploads.
 const _ESTATICO_BLOQUEADO = new RegExp([
-  '(^|/)(data|\\.dev-data|node_modules|\\.git|\\.github|app-tv-android)(/|$)',
+  '(^|/)(data|\\.dev-data|node_modules|\\.git|\\.github|app-tv-android|app-tablet-android)(/|$)',
   '\\.(jks|keystore|kts|gradle)$',
   '\\.(db|db-wal|db-shm|sqlite|sqlite3|sql|log|env|bak)$',
   '^/?(server|routes|site-admin|marketing-flows|suporte-vendas-bot|tenant-wa|wuzapi|order-message|phone-utils|limpar-links-externos|limpar-movimentos-cancelados|tv-indoor|outdoor|outdoor-cobranca|fotos-externas|wa-card-foto|estima|estima-dados|hub-connector)\\.js$',
@@ -11367,6 +11367,16 @@ const server = http.createServer(async (req,res) => {
   if(req.method==='GET'&&(upath==='/tv'||upath==='/tv/')){
     const fpath=path.join(__dirname,'tv.html')
     if(fs.existsSync(fpath)){serveStatic(req,res,fpath,'.html');return}
+  }
+  // App Android do tablet da mesa (Cardápio de Mesa): estimafood-mesa.apk na raiz ou nos uploads
+  if(req.method==='GET'&&(upath==='/app-tablet'||upath==='/app-tablet.apk')){
+    const fpath=['estimafood-mesa.apk'].flatMap(n=>[path.join(UPLOADS_DIR,n),path.join(__dirname,n)]).find(f=>fs.existsSync(f))
+    if(!fpath){ res.writeHead(404,{'Content-Type':'text/html; charset=utf-8'}); res.end('<meta name="viewport" content="width=device-width"><p style="font-family:sans-serif;padding:24px">O app do tablet ainda não está disponível. Fale com a EstimaFood.</p>'); return }
+    res.setHeader('Content-Type','application/vnd.android.package-archive')
+    res.setHeader('Content-Disposition','attachment; filename="cardapio-de-mesa.apk"')
+    res.setHeader('Content-Length',fs.statSync(fpath).size)
+    res.setHeader('Cache-Control','no-cache')
+    fs.createReadStream(fpath).pipe(res); return
   }
   // App Android da TV (VisseTV): coloque o vissetv.apk na pasta de uploads
   // (ou na pasta do projeto) e a TV baixa por este endereço curto
