@@ -706,6 +706,8 @@ body { font-family:'DM Sans',sans-serif; background:var(--bg); color:var(--text)
   transition:all .25s; pointer-events:none;
 }
 .toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
+/* Aviso do tablet da mesa: texto maior, quebra linha e destaque */
+.toast.tablet { white-space:normal; width:max-content; max-width:calc(100vw - 32px); text-align:center; font-size:14px; font-weight:700; padding:13px 20px; border-color:var(--accent); bottom:86px; }
 
 /* ── EMPTY ─────────────────────────────── */
 .empty { text-align:center; padding:50px 20px; color:var(--muted); font-size:14px; }
@@ -914,6 +916,15 @@ body { font-family:'DM Sans',sans-serif; background:var(--bg); color:var(--text)
 @keyframes pronto-pulse-tag {
   0%,100% { box-shadow: 0 2px 0 0 rgba(52,211,153,.45) inset; }
   50%      { box-shadow: 0 2px 6px 0 rgba(52,211,153,0) inset; }
+}
+.mesa-status-tag.conta {
+  background: rgba(96,165,250,.16); color: #60a5fa;
+  border-color: rgba(96,165,250,.9);
+  animation: conta-pulse-tag 1s ease-in-out infinite;
+}
+@keyframes conta-pulse-tag {
+  0%,100% { box-shadow: 0 2px 0 0 rgba(96,165,250,.5) inset; }
+  50%      { box-shadow: 0 2px 6px 0 rgba(96,165,250,0) inset; }
 }
 .mesa-status-tag.pendente {
   background: rgba(196,149,106,.16); color: var(--amber);
@@ -2892,6 +2903,11 @@ function subscribeRealtime() {
   const chMesas = sb.channel('garcom-mesas-' + gid)
     .on('postgres_changes', { event:'*', schema:'public', table:'mesas' }, async p => {
       if (p.eventType === 'UPDATE' && p.new?.num) {
+        // Cliente pediu a conta pelo tablet da mesa
+        const _antes = tables.find(t => t.num === parseInt(p.new.num));
+        if (_mesaContaPedida(p.new) && p.new.chamado_em !== _antes?.chamado_em) {
+          _avisoTablet(`Mesa ${p.new.num} pediu a conta pelo tablet`);
+        }
         // Atualiza apenas a mesa que mudou (cirúrgico)
         await refreshMesa(p.new.num);
       } else {
@@ -2911,6 +2927,24 @@ function subscribeRealtime() {
   const chOrders = sb.channel('garcom-orders-' + gid)
     .on('postgres_changes', { event:'*', schema:'public', table:'orders' }, p => {
       const _hasMyItems = (order) => _garcomOrderDoGarcom(order);
+
+      // Pedido feito no tablet da mesa: avisa o garçom (bebida pronta já pode levar)
+      let _idsTabletNovos = new Set();
+      try {
+        if (p.new?.mesa_num && (p.eventType === 'INSERT' || p.eventType === 'UPDATE')) {
+          const _prevO = myOrders.find(o => o.id === p.new.id) || allMesaOrders.find(o => o.id === p.new.id);
+          const _jaTinha = new Set(_parseItems(_prevO?.items).map(i => i.item_id));
+          const _novosTab = _parseItems(p.new.items).filter(i => i.origem === 'tablet' && !_jaTinha.has(i.item_id));
+          if (_novosTab.length) {
+            _idsTabletNovos = new Set(_novosTab.map(i => i.item_id));
+            const _cont = {};
+            _novosTab.forEach(i => { _cont[i.name] = (_cont[i.name] || 0) + (parseInt(i.qty) || 1); });
+            const _resumo = Object.entries(_cont).map(([n, q]) => q + 'x ' + n).join(', ');
+            const _bebidas = _novosTab.filter(i => i.item_status === 'pronto').length;
+            _avisoTablet(`Mesa ${p.new.mesa_num} pediu pelo tablet: ${_resumo}${_bebidas ? '. Bebida pronta para levar.' : ''}`);
+          }
+        }
+      } catch (e) {}
 
       if (p.eventType === 'INSERT') {
         // Sempre adiciona em allMesaOrders (se mesa)
@@ -2960,7 +2994,7 @@ function subscribeRealtime() {
         // Notifica garçom quando item fica pronto para servir
         if (p.new.status === 'mesa_aberta' && p.eventType === 'UPDATE') {
           const prevProntos = _prevCachedOrder ? _parseItems(_prevCachedOrder.items).filter(i => i.item_status === 'pronto').length : 0;
-          const newProntos  = _parseItems(p.new.items).filter(i => i.item_status === 'pronto').length;
+          const newProntos  = _parseItems(p.new.items).filter(i => i.item_status === 'pronto' && !_idsTabletNovos.has(i.item_id)).length;
           if (newProntos > prevProntos) {
             const novos = _parseItems(p.new.items).filter(i => i.item_status === 'pronto').slice(-(newProntos - prevProntos));
             const nomes = novos.map(i => i.name).join(', ');
@@ -3105,7 +3139,9 @@ function renderMesas() {
     const hasPendente = !hasPronto && mesaOrders.some(o =>
       _parseItems(o.items).some(it => it.item_status === 'producao' || it.item_status === 'analise')
     );
-    const prontoBadge = hasPronto ? `<div class="mesa-status-tag pronto">SERVIR</div>`
+    const contaPedida = !waiting && _mesaContaPedida(t);
+    const prontoBadge = contaPedida ? `<div class="mesa-status-tag conta">PEDIU A CONTA</div>`
+                       : hasPronto ? `<div class="mesa-status-tag pronto">SERVIR</div>`
                        : hasPendente ? `<div class="mesa-status-tag pendente">PRODUÇÃO</div>` : '';
 
     const onclick = free
@@ -3113,7 +3149,7 @@ function renderMesas() {
       : `openMesaDetail(${t.num})`;
 
     return `<div class="mesa-block-outer">
-      <div class="mesa-block ${cls}${hasPronto ? ' pronto-led' : ''}${hasPendente ? ' pendente-led' : ''}${(hasPronto||hasPendente) ? ' has-tag' : ''}" style="animation-delay:${i*.04}s" onclick="${onclick}">
+      <div class="mesa-block ${cls}${hasPronto ? ' pronto-led' : ''}${hasPendente ? ' pendente-led' : ''}${(hasPronto||hasPendente||contaPedida) ? ' has-tag' : ''}" style="animation-delay:${i*.04}s" onclick="${onclick}">
       <div class="mesa-block-icon" style="background:${dotCor}"></div>
       <div class="mesa-block-num">${t.num}</div>
       ${t.nome ? `<div style="font-size:9.5px;color:var(--muted);font-weight:600;margin-top:-2px">${t.nome}</div>` : ''}
@@ -3136,6 +3172,13 @@ async function openMesaDetail(num) {
   _detailMesaNum = num;
   const mesa    = tables.find(t => t.num === num);
   const waiting = mesa?.status === 'waiting';
+  // Garçom abriu a mesa que pediu a conta pelo tablet: o aviso foi atendido
+  if (_mesaContaPedida(mesa)) {
+    showToast(`Mesa ${num} pediu a conta pelo tablet`, null, 4000);
+    mesa.chamado_em = null;
+    sb.from('mesas').update({ chamado_em: null, chamado_tipo: null }).eq('num', num).eq('tenant_id', _garcomTenantId).then(() => {}, () => {});
+    renderMesas();
+  }
 
   // Atualiza cabeçalho
   const badge = document.getElementById('mds-num-badge');
@@ -7146,12 +7189,29 @@ function confirmPz() {
 
 // ══ TOAST ════════════════════════════════
 let toastTimer;
-function showToast(msg) {
+function showToast(msg, msg2, ms) {
+  // Algumas chamadas mandam (ícone, mensagem): usa a mensagem
+  if (!msg && typeof msg2 === 'string') msg = msg2;
   const t = document.getElementById('toast');
   document.getElementById('toast-msg').textContent = msg;
   t.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(()=>t.classList.remove('show'), 2500);
+  toastTimer = setTimeout(()=>t.classList.remove('show'), ms || 2500);
+}
+// Aviso que vem do tablet da mesa (pedido novo ou conta pedida): som, vibração e aviso mais longo
+function _avisoTablet(msg) {
+  try { _tocarSomPronto(); } catch (e) {}
+  try { navigator.vibrate && navigator.vibrate([180, 90, 180]); } catch (e) {}
+  const t = document.getElementById('toast');
+  t.classList.add('tablet');
+  showToast(msg, null, 7000);
+  clearTimeout(window._avisoTabletTimer);
+  window._avisoTabletTimer = setTimeout(() => t.classList.remove('tablet'), 7400);
+}
+// Conta pedida pelo tablet e ainda não atendida
+function _mesaContaPedida(t) {
+  if (!t || !t.chamado_em || t.status === 'free') return false;
+  return !t.opened_at || String(t.chamado_em) >= String(t.opened_at);
 }
 // ══ RÁDIO PUSH-TO-TALK (FAB flutuante) ═══
 document.addEventListener('pointerdown', (e) => {

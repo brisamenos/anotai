@@ -9027,6 +9027,36 @@ module.exports = async function handleRoutes(req, res, ctx) {
       }) || null
     }
 
+    // Conta pedida pelo tablet e ainda não atendida (vale só para a mesa aberta agora)
+    const _tabChamadoAtivo = m => {
+      if (!m || !m.chamado_em || m.status === 'free') return false
+      return !m.opened_at || String(m.chamado_em) >= String(m.opened_at)
+    }
+
+    // Cliente pede a conta pelo tablet: avisa o app do garçom e o gestor
+    if (req.method === 'POST' && upath === '/api/tablet/chamar') {
+      try {
+        const body = await readBody(req) || {}
+        const l = _tabLoja(body)
+        if (l.erro) { send(res, l.erro[0], { error: l.erro[1] }); return true }
+        const num = parseInt(body.mesa)
+        const mesa = num > 0 ? db.prepare('SELECT * FROM mesas WHERE tenant_id=? AND num=?').get(l.tid, num) : null
+        if (!mesa) { send(res, 404, { error: 'Mesa não encontrada' }); return true }
+        if (!_tabMesaAberta(mesa)) { send(res, 409, { error: 'Esta mesa ainda não tem pedido. Faça um pedido primeiro.' }); return true }
+        const tipo = body.tipo === 'garcom' ? 'garcom' : 'conta'
+        // Já avisou há menos de 1 minuto: não repete o aviso
+        if (_tabChamadoAtivo(mesa) && mesa.chamado_tipo === tipo && Date.now() - new Date(mesa.chamado_em).getTime() < 60000) {
+          send(res, 200, { ok: true, repetido: true }); return true
+        }
+        const agora = new Date().toISOString()
+        db.prepare('UPDATE mesas SET chamado_em=?, chamado_tipo=?, updated_at=? WHERE tenant_id=? AND num=?').run(agora, tipo, agora, l.tid, num)
+        try { marcarDirty() } catch {}
+        try { emit(l.tid, 'mesas', parseRow('mesas', db.prepare('SELECT * FROM mesas WHERE tenant_id=? AND num=?').get(l.tid, num)), 'UPDATE') } catch {}
+        send(res, 200, { ok: true })
+      } catch (e) { send(res, 500, { error: 'Não consegui avisar agora. Chame o garçom.' }) }
+      return true
+    }
+
     // Lista das mesas (para o garçom escolher a mesa no tablet)
     if (req.method === 'GET' && upath === '/api/tablet/mesas') {
       try {
@@ -9061,7 +9091,8 @@ module.exports = async function handleRoutes(req, res, ctx) {
         const total = Math.round(itens.reduce((s, i) => s + i.preco * i.qtd, 0) * 100) / 100
         let pago = 0
         try { pago = (JSON.parse(mesa.pagamentos_json || '[]') || []).reduce((s, p) => s + (parseFloat(p && p.valor) || 0), 0) } catch {}
-        send(res, 200, { mesa: num, aberta, opened_at: aberta ? (mesa.opened_at || '') : '', itens, total, pago: Math.round(pago * 100) / 100 })
+        send(res, 200, { mesa: num, aberta, opened_at: aberta ? (mesa.opened_at || '') : '', itens, total, pago: Math.round(pago * 100) / 100,
+          conta_pedida: aberta && _tabChamadoAtivo(mesa) })
       } catch (e) { send(res, 500, { error: e.message }) }
       return true
     }

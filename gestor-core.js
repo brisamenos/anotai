@@ -1644,6 +1644,17 @@ function subscribeOrders() {
 
   const chMesas = sb.channel('mesas-rt')
     .on('postgres_changes', {event:'*', schema:'public', table:'mesas'}, async p => {
+      // Cliente pediu a conta pelo tablet da mesa
+      try {
+        const _n = p.new;
+        const _antes = (typeof tables !== 'undefined' ? tables : []).find(t => t.num === _n?.num);
+        const _ativo = _n && _n.chamado_em && _n.status !== 'free' && (!_n.opened_at || String(_n.chamado_em) >= String(_n.opened_at));
+        if (p.eventType === 'UPDATE' && _ativo && _n.chamado_em !== _antes?.chamado_em) {
+          showToast('', `Mesa ${_n.num} pediu a conta pelo tablet`);
+          sendBrowserNotif(`Mesa ${_n.num} pediu a conta`, 'Pedido feito pelo tablet da mesa');
+          playOrderSound();
+        }
+      } catch (e) {}
       // Notifica o gestor quando garçom envia mesa para pagamento
       if (p.eventType === 'UPDATE' && p.new?.status === 'waiting' && p.old?.status !== 'waiting') {
         const mesaNum = p.new.num;
