@@ -11352,20 +11352,23 @@ module.exports = async function handleRoutes(req, res, ctx) {
   .print-ticket { padding:0 2px; width:100%; overflow:visible; word-wrap:break-word; overflow-wrap:break-word }
   @media print { @page { margin:0 } }
 </style></head><body>${job.html}</body></html>`
+        const fmt = job.format || 'A4'
+        // Mede na largura da bobina: medida numa tela larga (800px) a comanda
+        // parecia mais curta e o fim do pedido longo saía cortado
+        if (fmt === '80mm' || fmt === '58mm') await page.setViewport({ width: Math.round(parseInt(fmt) / 25.4 * 96), height: 1000 })
         await page.setContent(fullHtml, { waitUntil: 'networkidle0' })
         const pdfOpts = {
           printBackground: true,
           margin: { top:'2mm', bottom:'3mm', left:'0', right:'0' }
         }
-        const fmt = job.format || 'A4'
         if (fmt === '80mm' || fmt === '58mm') {
           pdfOpts.width  = fmt
-          pdfOpts.height = (await page.evaluate(() => document.body.scrollHeight + 20)) + 'px'
+          pdfOpts.height = (await page.evaluate(() => Math.max(document.body.scrollHeight, document.documentElement.scrollHeight) + 40)) + 'px'
         } else {
           pdfOpts.format = fmt
         }
         const pdfBuf = await page.pdf(pdfOpts)
-        pdfBase64 = pdfBuf.toString('base64')
+        pdfBase64 = Buffer.from(pdfBuf).toString('base64')
       } finally {
         await browser.close()
       }
@@ -11461,6 +11464,8 @@ module.exports = async function handleRoutes(req, res, ctx) {
   @media print { @page { margin:0 } }
 </style></head><body>${body.html}</body></html>`
 
+        // Mede na largura da bobina (antes media numa tela de 800px e o fim do pedido longo era cortado)
+        if (fmt === '80mm' || fmt === '58mm') await page.setViewport({ width: Math.round(parseInt(fmt) / 25.4 * 96), height: 1000 })
         await page.setContent(fullHtml, { waitUntil: 'networkidle0' })
         log('🖨️', '[PRINT] Página renderizada | formato:', fmt)
 
@@ -11470,12 +11475,12 @@ module.exports = async function handleRoutes(req, res, ctx) {
         }
         if (fmt === '80mm' || fmt === '58mm') {
           pdfOpts.width  = fmt
-          pdfOpts.height = (await page.evaluate(() => document.body.scrollHeight + 24)) + 'px'
+          pdfOpts.height = (await page.evaluate(() => Math.max(document.body.scrollHeight, document.documentElement.scrollHeight) + 40)) + 'px'
         } else {
           pdfOpts.format = fmt
         }
         const pdfBuf = await page.pdf(pdfOpts)
-        pdfBase64 = pdfBuf.toString('base64')
+        pdfBase64 = Buffer.from(pdfBuf).toString('base64')
         log('✅', '[PRINT] PDF gerado | tamanho:', Math.round(pdfBuf.length / 1024) + 'KB')
       } finally {
         await browser.close()

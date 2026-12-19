@@ -11370,7 +11370,7 @@ const server = http.createServer(async (req,res) => {
   }
   // App Android do tablet da mesa (Cardápio de Mesa): estimafood-mesa.apk na raiz ou nos uploads
   if(req.method==='GET'&&(upath==='/app-tablet'||upath==='/app-tablet.apk')){
-    const fpath=['estimafood-mesa.apk'].flatMap(n=>[path.join(UPLOADS_DIR,n),path.join(__dirname,n)]).find(f=>fs.existsSync(f))
+    const fpath=['estimafood-mesa.apk','app-tablet.apk'].flatMap(n=>[path.join(UPLOADS_DIR,n),path.join(__dirname,n)]).find(f=>fs.existsSync(f))
     if(!fpath){ res.writeHead(404,{'Content-Type':'text/html; charset=utf-8'}); res.end('<meta name="viewport" content="width=device-width"><p style="font-family:sans-serif;padding:24px">O app do tablet ainda não está disponível. Fale com a EstimaFood.</p>'); return }
     res.setHeader('Content-Type','application/vnd.android.package-archive')
     res.setHeader('Content-Disposition','attachment; filename="cardapio-de-mesa.apk"')
