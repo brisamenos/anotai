@@ -152,7 +152,7 @@ async function printHtml(html, format, printerName) {
     const page = await browser.newPage();
     // Mede na largura da bobina (numa tela larga o pedido longo parecia mais curto e saía cortado)
     const fmtLarg = format || FORMAT;
-    if (fmtLarg === '80mm' || fmtLarg === '58mm') await page.setViewport({ width: Math.round(parseInt(fmtLarg) / 25.4 * 96), height: 1000 });
+    if (fmtLarg === '80mm' || fmtLarg === '58mm') await page.setViewport({ width: Math.round(parseInt(fmtLarg) / 25.4 * 96), height: 60 });
     await page.setContent(wrapHtml(html), { waitUntil: 'networkidle0' });
 
     const pdfOpts = {

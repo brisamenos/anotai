@@ -11355,7 +11355,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
         const fmt = job.format || 'A4'
         // Mede na largura da bobina: medida numa tela larga (800px) a comanda
         // parecia mais curta e o fim do pedido longo saía cortado
-        if (fmt === '80mm' || fmt === '58mm') await page.setViewport({ width: Math.round(parseInt(fmt) / 25.4 * 96), height: 1000 })
+        if (fmt === '80mm' || fmt === '58mm') await page.setViewport({ width: Math.round(parseInt(fmt) / 25.4 * 96), height: 60 })
         await page.setContent(fullHtml, { waitUntil: 'networkidle0' })
         const pdfOpts = {
           printBackground: true,
@@ -11465,7 +11465,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
 </style></head><body>${body.html}</body></html>`
 
         // Mede na largura da bobina (antes media numa tela de 800px e o fim do pedido longo era cortado)
-        if (fmt === '80mm' || fmt === '58mm') await page.setViewport({ width: Math.round(parseInt(fmt) / 25.4 * 96), height: 1000 })
+        if (fmt === '80mm' || fmt === '58mm') await page.setViewport({ width: Math.round(parseInt(fmt) / 25.4 * 96), height: 60 })
         await page.setContent(fullHtml, { waitUntil: 'networkidle0' })
         log('🖨️', '[PRINT] Página renderizada | formato:', fmt)
 
