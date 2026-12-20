@@ -4204,7 +4204,11 @@ function _buildTicketHtml(order, cfg) {
   const BANNER = (content, bg, style='') =>
     D(`text-align:center;font-weight:bold;background:${bg};color:#fff;padding:5px 4px;margin:5px 0;${style}`, content);
   // Rótulo de seção (estilo Anota AI: texto à esquerda, semi-bold)
-  const SECTION = (label) => D('font-weight:bold;font-size:1.1em;margin:6px 0 4px', label);
+  // break-after:avoid — se o pedido longo for dividido em páginas, o título
+  // ("Cliente", "Pagamento") nunca fica sozinho no fim de uma página.
+  const SECTION = (label) => D('font-weight:bold;font-size:1.1em;margin:6px 0 4px;break-after:avoid;page-break-after:avoid', label);
+  // Bloco que não deve ser partido entre páginas (dados do cliente, pagamento)
+  const BLOCO = (...parts) => D('break-inside:avoid;page-break-inside:avoid', parts.join(''));
 
   // ── Tipo de entrega ─────────────────────────────────────
   const _tipoPedido = _printOrderType(order);
@@ -4474,18 +4478,20 @@ function _buildTicketHtml(order, cfg) {
       HR(),
 
       // ── 4) Cliente ──
-      SECTION('Cliente'),
-      D('margin-top:1px', 'Nome: ' + (order.client || '—')),
-      (isMesa && order.garcom_nome) ? D('margin-top:1px', 'Garçom: ' + order.garcom_nome) : '',
-      phoneLine,
-      pedidosClienteLine,
-      (addrLine && !isMesa) ? D('margin-top:3px', (isRetira ? 'Retirada: ' : 'Entrega: ') + _addrParts.full) : '',
-      refLine,
+      BLOCO(
+        SECTION('Cliente'),
+        D('margin-top:1px', 'Nome: ' + (order.client || '—')),
+        (isMesa && order.garcom_nome) ? D('margin-top:1px', 'Garçom: ' + order.garcom_nome) : '',
+        phoneLine,
+        pedidosClienteLine,
+        (addrLine && !isMesa) ? D('margin-top:3px', (isRetira ? 'Retirada: ' : 'Entrega: ') + _addrParts.full) : '',
+        refLine
+      ),
       HR(),
 
       // ── 5) Pagamento ── (na comanda do garçom a loja pode desligar:
       // aí sai só mesa, cliente e itens, pra gastar menos papel)
-      _printMostraPagamento(order) ? H(
+      _printMostraPagamento(order) ? BLOCO(
         SECTION('Pagamento'),
         D('margin-top:1px', 'Forma de Pagamento: ' + pagNome),
         cobrarBanner,
