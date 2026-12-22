@@ -11122,6 +11122,21 @@ const server = http.createServer(async (req,res) => {
         if (!it) { send(res, 200, { ok:false, error:'O produto deste cupom não está mais no cardápio' }); return }
         if (!cup.produto_nome) cup.produto_nome = it.name
       }
+      // Prêmio da raspadinha: o cliente tem o tempo que o gestor configurou
+      // (contado de quando ganhou) para fazer o pedido. 1 minuto de folga para
+      // quem já estava finalizando quando o relógio zerou.
+      if (cup.origem === 'raspadinha') {
+        try {
+          const rc = db.prepare('SELECT raspadinha_config FROM store_config WHERE tenant_id=?').get(tid)
+          const cfgR = rc && rc.raspadinha_config ? JSON.parse(rc.raspadinha_config) : {}
+          const minR = parseInt(cfgR.validade_min, 10) || ((parseInt(cfgR.validade_horas, 10) || 24) * 60)
+          const jg = db.prepare('SELECT fim_em FROM raspadinha_jogos WHERE tenant_id=? AND cupom_code=?').get(tid, cup.code)
+          if (jg && jg.fim_em) {
+            const lim = new Date(String(jg.fim_em).replace(' ', 'T') + 'Z').getTime() + minR * 60000 + 60000
+            if (Date.now() > lim) { send(res, 200, { ok:false, error:'O tempo para usar o prêmio da raspadinha acabou' }); return }
+          }
+        } catch (_) {}
+      }
       // Expiração
       if (cup.expires_at && String(cup.expires_at).trim()) {
         const exp = new Date(String(cup.expires_at).replace(' ', 'T') + (String(cup.expires_at).includes('Z') ? '' : 'Z'))

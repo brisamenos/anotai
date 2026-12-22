@@ -17,7 +17,7 @@ const RASPA_PADRAO = {
   pedir_whatsapp: true,
   abrir_sozinha: true,
   frequencia: 'unica',
-  validade_horas: 24,
+  validade_min: 5,
   pedido_minimo: 0,
   premios: [
     { id: 'noel', tipo: 'produto', produto_id: null, valor: 0, ganhadores: 2, a_cada: 10 },
@@ -142,10 +142,11 @@ function _rpEsqueleto() {
             </select>
           </div>
           <div>
-            <label class="form-label" for="rp-val">O prêmio vale por</label>
-            <select class="form-input" id="rp-val" onchange="raspadinhaCampo('validade_horas', +this.value)">
-              <option value="2">2 horas</option><option value="6">6 horas</option><option value="12">12 horas</option>
-              <option value="24">1 dia</option><option value="48">2 dias</option><option value="72">3 dias</option><option value="168">7 dias</option>
+            <label class="form-label" for="rp-val">Tempo para fazer o pedido depois de ganhar</label>
+            <select class="form-input" id="rp-val" onchange="raspadinhaCampo('validade_min', +this.value)">
+              <option value="3">3 minutos</option><option value="5">5 minutos</option><option value="10">10 minutos</option><option value="15">15 minutos</option>
+              <option value="20">20 minutos</option><option value="30">30 minutos</option><option value="60">1 hora</option><option value="120">2 horas</option>
+              <option value="360">6 horas</option><option value="720">12 horas</option><option value="1440">1 dia</option><option value="2880">2 dias</option>
             </select>
           </div>
           <div>
@@ -153,6 +154,7 @@ function _rpEsqueleto() {
             <input class="form-input" id="rp-min" type="number" min="0" step="0.01" placeholder="Sem mínimo" oninput="raspadinhaCampo('pedido_minimo', parseFloat(this.value) || 0)">
           </div>
         </div>
+        <div class="rp-g-aviso">Quem ganha vê um relógio com os minutos e segundos correndo. Se não fizer o pedido até zerar, perde o prêmio. Se você diminuir esse tempo, a mudança vale também para quem já ganhou e ainda não pediu.</div>
         <label class="rp-g-check">
           <input type="checkbox" id="rp-wa" onchange="raspadinhaCampo('pedir_whatsapp', this.checked)">
           <span><b>Pedir o WhatsApp para raspar</b> (recomendado)
@@ -186,6 +188,7 @@ function _rpEsqueleto() {
   <style>
     .rp-g-grid{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px;margin-top:14px;align-items:start}
     .rp-g-lado{position:sticky;top:12px}
+    .rp-g-aviso{margin-top:12px;padding:10px 12px;border-radius:10px;background:rgba(220,38,38,.08);border:1px solid rgba(220,38,38,.25);font-size:12.5px;line-height:1.45;color:var(--text)}
     .rp-g-check{display:flex;align-items:flex-start;gap:10px;margin-top:12px;cursor:pointer;font-size:13px}
     .rp-g-check input{width:17px;height:17px;margin-top:1px;flex-shrink:0}
     .rp-g-check span span{display:block;color:var(--muted);font-size:12px;margin-top:2px}
@@ -232,7 +235,12 @@ function _rpPreencher() {
   set('rp-sub', c.subtitulo || '');
   set('rp-chances', String(c.chances || 3));
   set('rp-freq', c.frequencia || 'unica');
-  set('rp-val', String(c.validade_horas || 24));
+  // Configs antigas guardavam horas: mostra em minutos (a lista tem 1 dia, 2 dias)
+  const vmin = parseInt(c.validade_min, 10) || ((parseInt(c.validade_horas, 10) || 24) * 60);
+  const sel = document.getElementById('rp-val');
+  if (sel && ![...sel.options].some(o => +o.value === vmin)) sel.insertAdjacentHTML('beforeend', `<option value="${vmin}">${vmin >= 60 ? (vmin / 60) + ' horas' : vmin + ' minutos'}</option>`);
+  c.validade_min = vmin;
+  set('rp-val', String(vmin));
   set('rp-min', c.pedido_minimo ? c.pedido_minimo : '');
   const wa = document.getElementById('rp-wa'); if (wa) wa.checked = c.pedir_whatsapp !== false;
   const ab = document.getElementById('rp-abrir'); if (ab) ab.checked = c.abrir_sozinha !== false;
@@ -374,7 +382,8 @@ async function raspadinhaSalvar(silencioso) {
   const cfg = {
     ativo: !!c.ativo, titulo: String(c.titulo || 'Raspe e ganhe').trim().slice(0, 40), subtitulo: String(c.subtitulo || '').trim().slice(0, 90),
     chances: Math.min(9, Math.max(1, parseInt(c.chances, 10) || 3)), pedir_whatsapp: c.pedir_whatsapp !== false, abrir_sozinha: c.abrir_sozinha !== false,
-    frequencia: c.frequencia || 'unica', validade_horas: parseInt(c.validade_horas, 10) || 24, pedido_minimo: Math.max(0, parseFloat(c.pedido_minimo) || 0),
+    frequencia: c.frequencia || 'unica', validade_min: Math.max(1, parseInt(c.validade_min, 10) || 5),
+    validade_horas: Math.max(1, Math.ceil((parseInt(c.validade_min, 10) || 5) / 60)), pedido_minimo: Math.max(0, parseFloat(c.pedido_minimo) || 0),
     premios: c.premios.map(p => ({
       id: p.id, tipo: p.tipo, produto_id: p.tipo === 'produto' ? Number(p.produto_id) : null,
       valor: p.tipo === 'percent' || p.tipo === 'fixed' ? (parseFloat(p.valor) || 0) : 0,
@@ -400,7 +409,7 @@ async function raspadinhaVerComoCliente() {
   if (erro) { sbToast('err', erro); return; }
   const c = _rpCfg;
   window.raspadinhaPrevia({
-    titulo: c.titulo, subtitulo: c.subtitulo, chances: c.chances, frequencia: c.frequencia, pedido_minimo: c.pedido_minimo,
+    titulo: c.titulo, subtitulo: c.subtitulo, chances: c.chances, frequencia: c.frequencia, pedido_minimo: c.pedido_minimo, validade_min: c.validade_min,
     premios: c.premios.map(p => {
       const it = p.tipo === 'produto' ? _rpProduto(p.produto_id) : null;
       return { tipo: p.tipo, valor: p.valor, figura: _rpFigura(p).s, texto: _rpTexto(p), produto: it ? { id: it.id, nome: it.name, foto: it.image_url || '' } : null };

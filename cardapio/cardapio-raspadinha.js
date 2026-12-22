@@ -44,12 +44,32 @@
     return dia(est.quando) === dia(Date.now());
   }
   function dataPremio(p) { return new Date(String(p.expires_at).replace(' ', 'T') + (String(p.expires_at).includes('Z') ? '' : 'Z')); }
-  function premioValido(p) {
-    if (!p || !p.code) return false;
-    if (!p.expires_at) return true;
+  // Prazo do prêmio no relógio DESTE aparelho: o servidor diz quantos
+  // segundos faltam (restam_seg) e a contagem parte daí, mesmo que o
+  // relógio do celular esteja adiantado ou atrasado.
+  function marcarPrazo(p) {
+    if (!p) return p;
+    if (typeof p.restam_seg === 'number' && p.code) { p.prazo = Date.now() + p.restam_seg * 1000; delete p.restam_seg; }
+    return p;
+  }
+  function prazoMs(p) {
+    if (!p) return 0;
+    if (p.prazo) return p.prazo;
+    if (!p.expires_at) return 0;
     const t = dataPremio(p).getTime();
+    return isNaN(t) ? 0 : t;
+  }
+  function premioValido(p) {
+    if (!p || !p.code || p.usado) return false;
+    const t = prazoMs(p);
     return !(t && t < Date.now());
   }
+  function relogio(ms) {
+    const s = Math.max(0, Math.ceil(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
+    const d2 = n => String(n).padStart(2, '0');
+    return h ? `${h}:${d2(m)}:${d2(x)}` : `${d2(m)}:${d2(x)}`;
+  }
+  const svgRelogio = '<svg viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true"><circle cx="12" cy="13" r="8" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M12 9v4.5l3 2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M9.5 2.8h5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
   function textoValidade(p) {
     if (!p || !p.expires_at) return '';
     const d = dataPremio(p);
@@ -323,7 +343,25 @@
 .rp-aviso .rp-av-s{font-size:12px;color:rgba(255,255,255,.8);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rp-aviso .rp-av-btn{flex-shrink:0;padding:9px 14px;border-radius:999px;font-weight:800;font-size:13px;background:linear-gradient(180deg,#e63b35,#c21d1d);box-shadow:0 3px 0 #8f1212}
 .rp-aviso.premio .rp-av-btn{background:#f1c24b;color:#3a2600;box-shadow:0 3px 0 #b88a1d}
-@media(prefers-reduced-motion:reduce){.rp-cel.cai,.rp-cel.achou .rp-fig,.rp-ganhou,.rp-ganhou .rp-prod,.rp-ganhou .rp-mini{animation:none}
+.rp-av-tempo{display:flex!important;align-items:center;gap:5px;color:#ffe08a!important;font-weight:700}
+.rp-av-tempo b{font-variant-numeric:tabular-nums;font-size:13px}
+.rp-av-tempo.acabando{color:#ffb4a8!important}
+.rp-relogio{position:relative;display:inline-flex;align-items:center;gap:8px;margin-top:9px;padding:7px 14px 7px 10px;border-radius:999px;background:#b4231f;color:#fff;font-size:13px;font-weight:700;box-shadow:0 4px 12px rgba(180,35,31,.3)}
+.rp-relogio .rp-rel-ic{display:flex;font-size:18px}
+.rp-relogio b{font-size:19px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:.5px}
+.rp-relogio.acabando{animation:rppulso 1s ease-in-out infinite}
+@keyframes rppulso{50%{transform:scale(1.06)}}
+#rp-pilula{position:fixed;left:50%;top:calc(10px + env(safe-area-inset-top,0px));transform:translateX(-50%);z-index:2147482990;display:flex;align-items:center;gap:8px;
+  max-width:calc(100% - 20px);padding:7px 7px 7px 12px;border:0;border-radius:999px;cursor:pointer;font-family:'DM Sans',sans-serif;color:#fff;
+  background:linear-gradient(180deg,#c62a24,#9e1717);box-shadow:0 8px 24px rgba(120,10,10,.4),0 0 0 2px rgba(255,224,138,.55);animation:rpdesce .4s cubic-bezier(.2,.9,.25,1) both}
+@keyframes rpdesce{from{transform:translate(-50%,-30px);opacity:0}}
+#rp-pilula .rp-pl-ic{display:flex;font-size:18px;color:#ffe08a}
+#rp-pilula .rp-pl-t{font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#rp-pilula b{font-size:16px;font-weight:800;font-variant-numeric:tabular-nums;color:#ffe08a}
+#rp-pilula .rp-pl-bt{padding:6px 12px;border-radius:999px;background:#fff;color:#9e1717;font-size:12.5px;font-weight:800}
+#rp-pilula.acabando{animation:rppulsop 1s ease-in-out infinite}
+@keyframes rppulsop{50%{box-shadow:0 8px 24px rgba(120,10,10,.4),0 0 0 5px rgba(255,224,138,.8)}}
+@media(prefers-reduced-motion:reduce){#rp-pilula,.rp-relogio.acabando,.rp-cel.cai,.rp-cel.achou .rp-fig,.rp-ganhou,.rp-ganhou .rp-prod,.rp-ganhou .rp-mini{animation:none}
   .rp-noel .rp-noel-olhos,.rp-noel .rp-noel-pompom,.rp-selo .rp-noel,.rp-cel.achou .rp-noel,.rp-ganhou .rp-luz,.rp-cel.achou::after{animation:none}}
 `;
     document.head.appendChild(st);
@@ -530,7 +568,7 @@
     if (!$bg) return;
     if (!d.ok) {
       if (d.ja_jogou) {
-        gravarEstado({ quando: Date.now(), status: d.status, token: d.token, raspadas: d.raspadas, tabuleiro: d.tabuleiro, premio: d.premio, telefone: phone });
+        gravarEstado({ quando: Date.now(), status: d.status, token: d.token, raspadas: d.raspadas, tabuleiro: d.tabuleiro, premio: marcarPrazo(d.premio), telefone: phone });
         const f = q('.rp-form'); if (f) f.remove();
         const m = q('.rp-trava-msg'); if (m) m.remove();
         const bx = q('.rp-box'); if (bx) bx.classList.add('jogando');
@@ -693,7 +731,7 @@
       el.classList.add('achou'); somAchou(); vibrar([30, 40, 60]);
       el.setAttribute('aria-label', `Bloquinho ${i + 1}: ${figuraTexto(d.figura)}`);
     } else { somVazio(); el.setAttribute('aria-label', `Bloquinho ${i + 1}: não foi`); }
-    gravarEstado({ ...(lerEstado() || {}), quando: Date.now(), status: d.status, token: j.token, raspadas: j.raspadas, tabuleiro: d.tabuleiro || null, premio: d.premio || null });
+    gravarEstado({ ...(lerEstado() || {}), quando: Date.now(), status: d.status, token: j.token, raspadas: j.raspadas, tabuleiro: d.tabuleiro || null, premio: marcarPrazo(d.premio) || null });
     travarSeAcabou();
     if (d.status !== 'jogando') setTimeout(() => mostrarFinal(d, {}), d.status === 'ganhou' ? 1100 : 650);
     else {
@@ -730,8 +768,9 @@
     $bg.querySelectorAll('.rp-cel').forEach(el => { el.classList.remove('trava'); el.tabIndex = -1; });
     desenharChances();
     const res = q('.rp-res'), dep = q('.rp-depois');
-    const p = d.premio;
+    const p = marcarPrazo(d.premio);
     if (d.status === 'ganhou' && p) {
+      if (!RP.previa && p.code) { const e0 = lerEstado() || {}; gravarEstado({ ...e0, status: 'ganhou', premio: p }); ligarRelogio(); }
       const valido = RP.previa || premioValido(p);
       if (!o.jaTinha) { festa(); }
       const palco = q('.rp-palco');
@@ -743,11 +782,11 @@
       ganhou.innerHTML = `<div class="rp-luz" aria-hidden="true"></div>${fotoProd}${prod ? `<div class="rp-mini" aria-hidden="true">${svgNoel()}</div>` : ''}
         <div class="rp-k">${p.figura === 'noel' ? 'Você achou o Papai Noel!' : 'Você ganhou!'}</div>
         <div class="rp-p">${esc(p.texto)}</div>
-        <div class="rp-v">${valido ? esc(RP.previa ? 'Prévia: o cupom não é criado' : textoValidade(p)) : 'Este prêmio já foi usado ou venceu'}</div>`;
+        ${valido ? `<div class="rp-relogio"><span class="rp-rel-ic">${svgRelogio}</span><b data-rp-relogio>${relogio(prazoMs(p) - Date.now())}</b><span>para fazer o pedido</span></div>` : `<div class="rp-v">${p.usado ? 'Este prêmio já foi usado no seu pedido' : 'O tempo acabou e este prêmio expirou'}</div>`}`;
       palco.appendChild(ganhou);
       const ehProd = p.tipo === 'produto' && prod;
       res.innerHTML = valido ? `<button class="rp-cta rp-usar" type="button">${ehProd ? `Pegar meu ${esc(nomeCurto(prod.nome))}` : 'Usar no meu pedido'}</button>
-        <div class="rp-d" style="margin-top:10px">${ehProd ? 'Escolha como quer o seu e coloque no carrinho: ele sai de graça.' : 'O desconto entra sozinho no carrinho.'}${p.min_order ? ` Pedido mínimo de ${dinheiro(p.min_order)}.` : ''}</div>` : '';
+        <div class="rp-d" style="margin-top:10px">${ehProd ? 'Escolha como quer o seu e coloque no carrinho: ele sai de graça.' : 'O desconto entra sozinho no carrinho.'}${p.min_order ? ` Pedido mínimo de ${dinheiro(p.min_order)}.` : ''} Se o tempo acabar antes de você fazer o pedido, o prêmio é perdido.</div>` : '';
       const usar = q('.rp-usar'); if (usar) usar.onclick = () => usarPremio(p);
       if (usar) setTimeout(() => { try { usar.scrollIntoView({ behavior: calmo() ? 'auto' : 'smooth', block: 'end' }); } catch (e) {} }, o.jaTinha ? 0 : 900);
       if (dep) dep.textContent = 'Ver o cardápio';
@@ -807,6 +846,8 @@
     guardarPremio(p);
     fechar();
     const prodId = p.tipo === 'produto' && p.produto ? Number(p.produto.id) : 0;
+    const jaNoCarrinho = prodId && typeof cart !== 'undefined' && Array.isArray(cart) && cart.some(i => Number(i.id) === prodId);
+    if (jaNoCarrinho && typeof openCart === 'function') { setTimeout(() => openCart(), 380); return; }
     const existe = prodId && typeof allItems !== 'undefined' && Array.isArray(allItems) && allItems.some(x => Number(x.id) === prodId);
     if (existe && typeof openItemModal === 'function') {
       setTimeout(() => { try { openItemModal(allItems.find(x => Number(x.id) === prodId).id); } catch (e) {} }, 380);
@@ -831,7 +872,7 @@
     if (j._sorteio >= 0 && k === j._revela) {
       const p = c.premios[j._sorteio];
       figura = fig(p); status = 'ganhou';
-      premio = { tipo: p.tipo, valor: p.valor, figura: p.figura, texto: p.texto, produto: p.produto, code: 'PREVIA' };
+      premio = { tipo: p.tipo, valor: p.valor, figura: p.figura, texto: p.texto, produto: p.produto, code: 'PREVIA', prazo: Date.now() + (c.validade_min || 5) * 60000 };
     } else if (k >= c.chances) status = 'perdeu';
     let tabuleiro = null;
     if (status !== 'jogando') {
@@ -872,9 +913,8 @@
     const p = temPremio ? est.premio : null;
     $aviso.classList.toggle('premio', !!p);
     if (p) {
-      const val = textoValidade(p);
       const img = p.produto && p.produto.foto ? `<img class="rp-av-foto" src="${esc(foto(p.produto.foto, 120))}" alt="">` : `<span class="rp-av-noel">${svgNoel()}</span>`;
-      $aviso.innerHTML = img + `<span class="rp-av-txt"><span class="rp-av-t">Seu prêmio: ${esc(p.texto)}</span><span class="rp-av-s">${val ? esc(val) + ' · ' : ''}entra sozinho no carrinho</span></span><span class="rp-av-btn">Usar</span>`;
+      $aviso.innerHTML = img + `<span class="rp-av-txt"><span class="rp-av-t">Seu prêmio: ${esc(p.texto)}</span><span class="rp-av-s rp-av-tempo">${svgRelogio} Faltam <b data-rp-relogio>${relogio(prazoMs(p) - Date.now())}</b> para pedir</span></span><span class="rp-av-btn">Usar</span>`;
       $aviso.setAttribute('aria-label', `Seu prêmio da raspadinha: ${p.texto}. Toque para usar.`);
       $aviso.onclick = () => usarPremio(p);
     } else {
@@ -910,6 +950,91 @@
     })();
   }
 
+  // ── Relógio do prêmio ─────────────────────────────────────────
+  // Quem ganhou tem X minutos (o gestor escolhe) para fazer o pedido.
+  // Enquanto o prêmio vale, aparece uma pílula no topo com o tempo correndo
+  // (minutos e segundos), o cartão do cardápio e a tela do prêmio também.
+  // Zerou sem pedido: o prêmio é perdido e sai do carrinho. O servidor
+  // confere o mesmo prazo na hora de fechar o pedido.
+  let _relT = 0, _pedidoBase;
+  function ligarRelogio() {
+    if (RP.previa || _relT) return;
+    _pedidoBase = window._lastOrderNum;
+    _relT = setInterval(tique, 1000);
+    tique();
+  }
+  function desligarRelogio() { clearInterval(_relT); _relT = 0; const pl = document.getElementById('rp-pilula'); if (pl) pl.remove(); }
+  function tique() {
+    const est = lerEstado(), p = est && est.premio;
+    if (!p || est.status !== 'ganhou' || p.usado) { desligarRelogio(); return; }
+    const falta = prazoMs(p) - Date.now();
+    if (falta <= 0) { expirar(est); return; }
+    const txt = relogio(falta);
+    document.querySelectorAll('[data-rp-relogio]').forEach(el => { el.textContent = txt; });
+    document.querySelectorAll('.rp-relogio,.rp-av-tempo,#rp-pilula').forEach(el => el.classList.toggle('acabando', falta < 60000));
+    pilula(p, txt);
+    // Fez um pedido depois de ganhar? Confere se o prêmio foi usado nele
+    if (window._lastOrderNum && window._lastOrderNum !== _pedidoBase) { _pedidoBase = window._lastOrderNum; conferirUso(p); }
+  }
+  function pilula(p, txt) {
+    let pl = document.getElementById('rp-pilula');
+    if (RP.aberta) { if (pl) pl.remove(); return; }
+    if (!pl) {
+      css();
+      pl = document.createElement('button');
+      pl.type = 'button'; pl.id = 'rp-pilula';
+      pl.onclick = () => { const e = lerEstado(); if (e && e.premio) usarPremio(e.premio); };
+      document.body.appendChild(pl);
+    }
+    const curto = p.tipo === 'produto' && p.produto ? nomeCurto(p.produto.nome) : 'desconto';
+    pl.innerHTML = `<span class="rp-pl-ic">${svgRelogio}</span><span class="rp-pl-t">Seu ${esc(curto === 'prêmio' ? 'prêmio' : curto)} grátis expira em</span><b data-rp-relogio>${txt}</b><span class="rp-pl-bt">Pedir</span>`;
+    if (p.tipo !== 'produto') pl.querySelector('.rp-pl-t').textContent = `Seu ${p.texto.toLowerCase()} expira em`;
+    pl.setAttribute('aria-label', `Seu prêmio da raspadinha expira em ${txt}. Toque para fazer o pedido.`);
+  }
+  function expirar(est) {
+    const p = est.premio;
+    desligarRelogio();
+    gravarEstado({ ...est, premio: { ...p, expirado: true, prazo: 1 } });
+    if (window._cupomVitrinePendente && String(window._cupomVitrinePendente).toUpperCase() === String(p.code).toUpperCase()) window._cupomVitrinePendente = null;
+    try {
+      if (typeof appliedCupom !== 'undefined' && appliedCupom && String(appliedCupom.code || '').toUpperCase() === String(p.code).toUpperCase()) {
+        appliedCupom = null;
+        const inp = document.getElementById('cupom-input'); if (inp) inp.value = '';
+        const msg = document.getElementById('cupom-msg'); if (msg) msg.innerHTML = '<div class="cupom-err">O tempo acabou e o prêmio da raspadinha expirou</div>';
+        if (typeof renderCartDrawer === 'function') renderCartDrawer();
+        if (typeof updateCartFloat === 'function') updateCartFloat();
+      }
+    } catch (e) {}
+    document.querySelectorAll('[data-rp-relogio]').forEach(el => { el.textContent = '00:00'; });
+    const usar = q('.rp-usar'); if (usar) { usar.disabled = true; usar.textContent = 'O tempo acabou'; }
+    if (typeof toast === 'function') toast('warn', 'O tempo acabou e o prêmio da raspadinha expirou.');
+    atualizarAviso();
+  }
+  async function conferirUso(p) {
+    try {
+      const r = await fetch('/api/cupom/validar', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-tenant-id': tid() }, body: JSON.stringify({ code: p.code }) });
+      const d = await r.json();
+      if (d && d.ok === false && /esgotado|inválido/i.test(d.error || '')) {
+        const est = lerEstado();
+        if (est && est.premio) gravarEstado({ ...est, premio: { ...est.premio, usado: true } });
+        desligarRelogio(); atualizarAviso();
+      }
+    } catch (e) {}
+  }
+  // Ao voltar ao cardápio, pega do servidor o tempo que falta de verdade
+  async function atualizarPrazoDoServidor(est) {
+    if (!est || !RP.cfg || !jaJogouNoPeriodo(est, RP.cfg.frequencia)) return;
+    try {
+      const r = await fetch('/api/raspadinha/jogar', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-tenant-id': tid() }, body: JSON.stringify({ phone: est.telefone || '', device: deviceId() }) });
+      const d = await r.json();
+      if (!d || !d.ja_jogou) return;
+      const atual = lerEstado() || {};
+      if (d.premio && d.premio.valido) gravarEstado({ ...atual, premio: marcarPrazo(d.premio) });
+      else if (d.premio) gravarEstado({ ...atual, premio: { ...(atual.premio || d.premio), prazo: 1, expirado: true } });
+      tique(); atualizarAviso();
+    } catch (e) {}
+  }
+
   // ── Início ────────────────────────────────────────────────────
   async function iniciar() {
     if (!tid() || window._tabletModo) return;
@@ -920,7 +1045,7 @@
       RP.cfg = c;
     } catch (e) { return; }
     const est = lerEstado();
-    if (est && est.status === 'ganhou' && premioValido(est.premio)) guardarPremio(est.premio);
+    if (est && est.status === 'ganhou' && premioValido(est.premio)) { guardarPremio(est.premio); ligarRelogio(); atualizarPrazoDoServidor(est); }
     atualizarAviso();
     vigiarMenu();
     setTimeout(abrirNaEntrada, 1400);

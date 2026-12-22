@@ -8398,6 +8398,8 @@ module.exports = async function handleRoutes(req, res, ctx) {
         abrir_sozinha: c.abrir_sozinha !== false,
         frequencia: ['dia', 'semana', 'unica'].includes(c.frequencia) ? c.frequencia : 'unica',
         validade_horas: Math.min(24 * 30, Math.max(1, parseInt(c.validade_horas, 10) || 24)),
+        // Tempo para fazer o pedido depois de ganhar (minutos). Configs antigas só tinham horas.
+        validade_min: Math.min(43200, Math.max(1, parseInt(c.validade_min, 10) || ((parseInt(c.validade_horas, 10) || 24) * 60))),
         pedido_minimo: Math.max(0, parseFloat(c.pedido_minimo) || 0),
         premios
       }
@@ -8474,7 +8476,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
       for (let j = 0; j < 5; j++) k += letras[crypto.randomInt(0, letras.length)]
       if (!db.prepare('SELECT 1 FROM cupons WHERE tenant_id=? AND UPPER(code)=?').get(tid, k)) code = k
     }
-    const expira = db.prepare(`SELECT datetime('now', ?) AS d`).get(`+${c.validade_horas} hours`).d
+    const expira = db.prepare(`SELECT datetime('now', ?) AS d`).get(`+${c.validade_min} minutes`).d
     db.prepare(`INSERT INTO cupons (tenant_id, code, type, value, min_order, uses_left, ativo, expires_at, vitrine, produto_id, produto_nome, cliente_phone, cliente_nome, origem)
       VALUES (?, ?, ?, ?, ?, 1, 1, ?, 0, ?, ?, ?, ?, 'raspadinha')`)
       .run(tid, code, p.tipo, p.tipo === 'frete' ? 0 : p.tipo === 'produto' ? ((prod && prod.preco) || 0) : p.valor, c.pedido_minimo || null, expira,
@@ -8482,23 +8484,38 @@ module.exports = async function handleRoutes(req, res, ctx) {
         c.pedir_whatsapp ? phone : null, c.pedir_whatsapp ? (nome || null) : null)
     return { code, expires_at: expira, min_order: c.pedido_minimo || 0 }
   }
-  const _raspCupomVivo = (tid, code) => {
+  // Prazo do prêmio: o que vencer primeiro entre a validade do cupom e
+  // "ganhou + o tempo para pedir que o gestor configurou AGORA". Assim, se
+  // o gestor diminui o tempo, vale também para quem já tinha ganhado.
+  const _raspPrazo = (tid, j, cup) => {
+    const c = _raspCfg(tid)
+    let prazo = cup && cup.expires_at ? String(cup.expires_at) : ''
+    if (c && j && j.fim_em) {
+      const p2 = db.prepare(`SELECT datetime(?, ?) AS d`).get(j.fim_em, `+${c.validade_min} minutes`).d
+      if (p2 && (!prazo || p2 < prazo)) prazo = p2
+    }
+    return prazo
+  }
+  const _raspCupomVivo = (tid, code, j) => {
     if (!code) return null
     const c = db.prepare(`SELECT code, type, value, min_order, uses_left, expires_at FROM cupons WHERE tenant_id=? AND code=? AND ativo=1`).get(tid, code)
     if (!c) return null
     if (c.uses_left !== null && c.uses_left !== undefined && parseInt(c.uses_left, 10) <= 0) return null
-    if (c.expires_at && new Date(String(c.expires_at).replace(' ', 'T') + 'Z').getTime() < Date.now()) return null
-    return c
+    const prazo = _raspPrazo(tid, j, c)
+    if (prazo && new Date(prazo.replace(' ', 'T') + 'Z').getTime() < Date.now()) return null
+    return { ...c, expires_at: prazo || c.expires_at }
   }
   const _raspSaida = (tid, j) => {
     let premio = null, raspadas = [], tabuleiro = null
     try { premio = JSON.parse(j.premio || 'null') } catch (_) {}
     try { raspadas = JSON.parse(j.raspadas || '[]') } catch (_) {}
     try { tabuleiro = JSON.parse(j.tabuleiro || 'null') } catch (_) {}
-    const vivo = premio && _raspCupomVivo(tid, j.cupom_code)
+    const vivo = premio && _raspCupomVivo(tid, j.cupom_code, j)
+    // restam_seg: o cardápio conta o tempo a partir daqui (não depende do relógio do celular)
+    const restam = vivo && vivo.expires_at ? Math.max(0, Math.round((new Date(vivo.expires_at.replace(' ', 'T') + 'Z').getTime() - Date.now()) / 1000)) : 0
     return {
       token: j.token, status: j.status, raspadas: raspadas.map(r => ({ c: r.c, f: r.f })), tabuleiro,
-      premio: premio ? { ...premio, code: vivo ? vivo.code : null, expires_at: vivo ? vivo.expires_at : null, valido: !!vivo } : null
+      premio: premio ? { ...premio, code: vivo ? vivo.code : null, expires_at: vivo ? vivo.expires_at : null, restam_seg: restam, valido: !!vivo } : null
     }
   }
 
@@ -8512,7 +8529,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
     // Quantos ganham e a cada quantos NÃO vão para o cardápio
     send(res, 200, {
       ativo: true, titulo: c.titulo, subtitulo: c.subtitulo, chances: c.chances, pedir_whatsapp: c.pedir_whatsapp,
-      abrir_sozinha: c.abrir_sozinha, frequencia: c.frequencia, validade_horas: c.validade_horas, pedido_minimo: c.pedido_minimo,
+      abrir_sozinha: c.abrir_sozinha, frequencia: c.frequencia, validade_horas: c.validade_horas, validade_min: c.validade_min, pedido_minimo: c.pedido_minimo,
       premios: vivos.map(p => ({ tipo: p.tipo, valor: p.valor, figura: _raspFigura(p).s, texto: _raspTexto(p, p.produto), produto: p.produto ? { id: p.produto.id, nome: p.produto.nome, foto: p.produto.foto } : null }))
     })
     return true
