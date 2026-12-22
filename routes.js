@@ -8366,6 +8366,284 @@ module.exports = async function handleRoutes(req, res, ctx) {
     return true
   }
 
+  // ══════════════════════════════════════════════════════════════════
+  // RASPADINHA DE PRÊMIOS (Marketing → Raspadinha)
+  // O cliente raspa até N dos 9 bloquinhos. Achou a figura de um prêmio,
+  // ganha aquele prêmio (Papai Noel = produto grátis do cardápio, etiqueta
+  // = desconto). QUEM DECIDE é o servidor: no 1º bloco raspado ele conta o
+  // participante e vê, pelas regras do gestor ("X ganhadores, 1 a cada N
+  // participantes"), se este jogo tem prêmio e em qual raspada ele aparece.
+  // O cardápio só recebe o que está embaixo de cada bloco na hora de raspar.
+  // O prêmio vira um cupom de uso único do cliente (igual ao da roleta).
+  // ══════════════════════════════════════════════════════════════════
+  const _raspCfg = (tid) => {
+    try {
+      const r = db.prepare('SELECT raspadinha_config FROM store_config WHERE tenant_id=?').get(tid)
+      const c = r && r.raspadinha_config ? JSON.parse(r.raspadinha_config) : null
+      if (!c || typeof c !== 'object') return null
+      const premios = (Array.isArray(c.premios) ? c.premios : []).slice(0, 6).map((p, i) => ({
+        id: String(p.id || ('p' + i)).replace(/[^\w-]/g, '').slice(0, 20) || ('p' + i),
+        tipo: ['produto', 'percent', 'fixed', 'frete'].includes(p.tipo) ? p.tipo : 'percent',
+        valor: Math.max(0, parseFloat(p.valor) || 0),
+        produto_id: parseInt(p.produto_id, 10) || null,
+        ganhadores: Math.max(0, parseInt(p.ganhadores, 10) || 0), // 0 = sem limite
+        a_cada: Math.min(100000, Math.max(1, parseInt(p.a_cada, 10) || 10))
+      })).filter(p => p.tipo === 'produto' ? !!p.produto_id : (p.tipo === 'frete' || p.valor > 0))
+      return {
+        ativo: c.ativo === true,
+        titulo: String(c.titulo || 'Raspe e ganhe').slice(0, 40),
+        subtitulo: String(c.subtitulo || '').slice(0, 90),
+        chances: Math.min(9, Math.max(1, parseInt(c.chances, 10) || 3)),
+        pedir_whatsapp: c.pedir_whatsapp !== false,
+        abrir_sozinha: c.abrir_sozinha !== false,
+        frequencia: ['dia', 'semana', 'unica'].includes(c.frequencia) ? c.frequencia : 'unica',
+        validade_horas: Math.min(24 * 30, Math.max(1, parseInt(c.validade_horas, 10) || 24)),
+        pedido_minimo: Math.max(0, parseFloat(c.pedido_minimo) || 0),
+        premios
+      }
+    } catch (_) { return null }
+  }
+  const _raspEstado = (tid) => {
+    try {
+      const r = db.prepare('SELECT raspadinha_estado FROM store_config WHERE tenant_id=?').get(tid)
+      const e = r && r.raspadinha_estado ? JSON.parse(r.raspadinha_estado) : null
+      if (e && typeof e === 'object') return { participantes: parseInt(e.participantes, 10) || 0, premios: (e.premios && typeof e.premios === 'object') ? e.premios : {} }
+    } catch (_) {}
+    return { participantes: 0, premios: {} }
+  }
+  // Produtos dos prêmios (nome e foto, para o cardápio mostrar o copo que a pessoa ganha)
+  const _raspProduto = (tid, id) => {
+    if (!id) return null
+    const it = db.prepare('SELECT id, name, image_url, price, status FROM menu_items WHERE id=? AND tenant_id=?').get(id, tid)
+    return it ? { id: it.id, nome: it.name, foto: it.image_url || '', preco: parseFloat(it.price) || 0, ativo: it.status !== 'pausado' && it.status !== 'esgotado' } : null
+  }
+  const _raspEsgotado = (p, est) => p.ganhadores > 0 && ((est.premios[p.id] || {}).ganhos || 0) >= p.ganhadores
+  // Prêmios que ainda podem sair (com o produto ainda no cardápio)
+  const _raspVivos = (tid, c, est) => c.premios.map((p, i) => ({ ...p, idx: i, produto: p.tipo === 'produto' ? _raspProduto(tid, p.produto_id) : null }))
+    .filter(p => !_raspEsgotado(p, est) && (p.tipo !== 'produto' || (p.produto && p.produto.ativo)))
+  const _raspFigura = (p) => p.tipo === 'produto' ? { s: 'noel' } : p.tipo === 'frete' ? { s: 'frete' } : { s: p.tipo === 'percent' ? 'pct' : 'reais', v: p.valor }
+  const _raspTexto = (p, prod) => p.tipo === 'produto' ? `${(prod && prod.nome) || 'Produto'} grátis`
+    : p.tipo === 'percent' ? `${String(p.valor).replace('.', ',')}% de desconto`
+    : p.tipo === 'fixed' ? `R$ ${p.valor.toFixed(2).replace('.', ',')} de desconto` : 'Entrega grátis'
+  // Tabuleiro final: o que estava embaixo dos blocos que ninguém raspou.
+  // Quem não ganhou vê onde o Papai Noel estava escondido.
+  const _raspTabuleiro = (raspadas, vivos, ganhou) => {
+    const crypto = require('crypto')
+    const tab = Array(9).fill(null)
+    raspadas.forEach(r => { tab[r.c] = { ...r.f, raspada: true } })
+    const livres = tab.map((x, i) => x ? -1 : i).filter(i => i >= 0)
+    for (let i = livres.length - 1; i > 0; i--) { const j = crypto.randomInt(0, i + 1); [livres[i], livres[j]] = [livres[j], livres[i]] }
+    const figuras = []
+    const noel = vivos.find(p => p.tipo === 'produto')
+    if (noel) figuras.push(_raspFigura(noel))
+    vivos.filter(p => p.tipo !== 'produto').slice(0, 2).forEach(p => figuras.push(_raspFigura(p)))
+    if (!figuras.length && !ganhou) figuras.push({ s: 'noel' })
+    livres.forEach((c, k) => { tab[c] = k < figuras.length ? figuras[k] : { s: 'vazio' } })
+    return tab
+  }
+  const _raspSorteio = db.transaction((tid, c, jogoId) => {
+    const crypto = require('crypto')
+    const est = _raspEstado(tid)
+    const n = est.participantes + 1
+    est.participantes = n
+    let ganhou = -1
+    for (let i = 0; i < c.premios.length; i++) {
+      const p = c.premios[i]
+      const st = est.premios[p.id] || (est.premios[p.id] = { ganhos: 0, inicio: n - 1, janela: -1, pos: 0, pago: false })
+      if (_raspEsgotado(p, est)) continue
+      if (p.tipo === 'produto' && !(_raspProduto(tid, p.produto_id) || {}).ativo) continue
+      // Cada "janela" de N participantes tem 1 ganhador, numa posição sorteada
+      const rel = n - (st.inicio || 0)
+      const janela = Math.floor((rel - 1) / p.a_cada)
+      if (janela !== st.janela) { st.janela = janela; st.pos = crypto.randomInt(1, p.a_cada + 1); st.pago = false }
+      const posNaJanela = rel - janela * p.a_cada
+      // ">=": se a vez dele caiu num jogo que já levou outro prêmio, passa pro próximo
+      if (ganhou < 0 && !st.pago && posNaJanela >= st.pos) { ganhou = i; st.pago = true; st.ganhos = (st.ganhos || 0) + 1 }
+    }
+    db.prepare('UPDATE store_config SET raspadinha_estado=? WHERE tenant_id=?').run(JSON.stringify(est), tid)
+    const revela = ganhou >= 0 ? crypto.randomInt(1, c.chances + 1) : 0
+    db.prepare('UPDATE raspadinha_jogos SET participante=?, premio_idx=?, revela_em=? WHERE id=?').run(n, ganhou, revela, jogoId)
+    return { n, ganhou, revela }
+  })
+  const _raspCupom = (tid, c, p, prod, phone, nome) => {
+    const crypto = require('crypto')
+    const letras = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+    let code = ''
+    for (let t = 0; t < 8 && !code; t++) {
+      let k = 'RASPA'
+      for (let j = 0; j < 5; j++) k += letras[crypto.randomInt(0, letras.length)]
+      if (!db.prepare('SELECT 1 FROM cupons WHERE tenant_id=? AND UPPER(code)=?').get(tid, k)) code = k
+    }
+    const expira = db.prepare(`SELECT datetime('now', ?) AS d`).get(`+${c.validade_horas} hours`).d
+    db.prepare(`INSERT INTO cupons (tenant_id, code, type, value, min_order, uses_left, ativo, expires_at, vitrine, produto_id, produto_nome, cliente_phone, cliente_nome, origem)
+      VALUES (?, ?, ?, ?, ?, 1, 1, ?, 0, ?, ?, ?, ?, 'raspadinha')`)
+      .run(tid, code, p.tipo, p.tipo === 'frete' ? 0 : p.tipo === 'produto' ? ((prod && prod.preco) || 0) : p.valor, c.pedido_minimo || null, expira,
+        p.tipo === 'produto' ? p.produto_id : null, p.tipo === 'produto' ? ((prod && prod.nome) || null) : null,
+        c.pedir_whatsapp ? phone : null, c.pedir_whatsapp ? (nome || null) : null)
+    return { code, expires_at: expira, min_order: c.pedido_minimo || 0 }
+  }
+  const _raspCupomVivo = (tid, code) => {
+    if (!code) return null
+    const c = db.prepare(`SELECT code, type, value, min_order, uses_left, expires_at FROM cupons WHERE tenant_id=? AND code=? AND ativo=1`).get(tid, code)
+    if (!c) return null
+    if (c.uses_left !== null && c.uses_left !== undefined && parseInt(c.uses_left, 10) <= 0) return null
+    if (c.expires_at && new Date(String(c.expires_at).replace(' ', 'T') + 'Z').getTime() < Date.now()) return null
+    return c
+  }
+  const _raspSaida = (tid, j) => {
+    let premio = null, raspadas = [], tabuleiro = null
+    try { premio = JSON.parse(j.premio || 'null') } catch (_) {}
+    try { raspadas = JSON.parse(j.raspadas || '[]') } catch (_) {}
+    try { tabuleiro = JSON.parse(j.tabuleiro || 'null') } catch (_) {}
+    const vivo = premio && _raspCupomVivo(tid, j.cupom_code)
+    return {
+      token: j.token, status: j.status, raspadas: raspadas.map(r => ({ c: r.c, f: r.f })), tabuleiro,
+      premio: premio ? { ...premio, code: vivo ? vivo.code : null, expires_at: vivo ? vivo.expires_at : null, valido: !!vivo } : null
+    }
+  }
+
+  if (req.method === 'GET' && upath === '/api/raspadinha/config') {
+    const tid = req.headers['x-tenant-id']
+    if (!tid) { send(res, 400, { error: 'x-tenant-id obrigatório' }); return true }
+    const c = _raspCfg(tid)
+    if (!c || !c.ativo) { send(res, 200, { ativo: false }); return true }
+    const vivos = _raspVivos(tid, c, _raspEstado(tid))
+    if (!vivos.length) { send(res, 200, { ativo: false, acabou: true }); return true }
+    // Quantos ganham e a cada quantos NÃO vão para o cardápio
+    send(res, 200, {
+      ativo: true, titulo: c.titulo, subtitulo: c.subtitulo, chances: c.chances, pedir_whatsapp: c.pedir_whatsapp,
+      abrir_sozinha: c.abrir_sozinha, frequencia: c.frequencia, validade_horas: c.validade_horas, pedido_minimo: c.pedido_minimo,
+      premios: vivos.map(p => ({ tipo: p.tipo, valor: p.valor, figura: _raspFigura(p).s, texto: _raspTexto(p, p.produto), produto: p.produto ? { id: p.produto.id, nome: p.produto.nome, foto: p.produto.foto } : null }))
+    })
+    return true
+  }
+
+  // Começa (ou continua) o jogo do cliente
+  if (req.method === 'POST' && upath === '/api/raspadinha/jogar') {
+    const tid = req.headers['x-tenant-id']
+    if (!tid) { send(res, 400, { error: 'x-tenant-id obrigatório' }); return true }
+    try {
+      const body = await readBody(req)
+      const c = _raspCfg(tid)
+      if (!c || !c.ativo || !_raspVivos(tid, c, _raspEstado(tid)).length) { send(res, 200, { ok: false, error: 'A raspadinha não está disponível agora.' }); return true }
+      const phone = String(body.phone || '').replace(/\D/g, '').slice(0, 15)
+      const nome = String(body.nome || '').trim().slice(0, 60)
+      const device = String(body.device || '').replace(/[^\w-]/g, '').slice(0, 64)
+      if (c.pedir_whatsapp && phone.length < 10) { send(res, 200, { ok: false, error: 'Informe seu WhatsApp com DDD para raspar.' }); return true }
+      if (!c.pedir_whatsapp && !device) { send(res, 200, { ok: false, error: 'Não foi possível identificar o aparelho. Recarregue a página.' }); return true }
+      const desde = _roletaDesde(c.frequencia)
+      const porPhone = phone ? db.prepare(`SELECT * FROM raspadinha_jogos WHERE tenant_id=? AND ${phoneLookupSql('phone')} AND created_at >= ? ORDER BY id DESC LIMIT 1`).get(tid, ...phoneLookupArgs(phone), desde) : null
+      const porDevice = (!porPhone && device) ? db.prepare(`SELECT * FROM raspadinha_jogos WHERE tenant_id=? AND device=? AND created_at >= ? ORDER BY id DESC LIMIT 1`).get(tid, device, desde) : null
+      const anterior = porPhone || porDevice
+      if (anterior) {
+        // Jogo começado e não terminado: continua de onde parou (não ganha chances novas)
+        if (anterior.status === 'jogando') { send(res, 200, { ok: true, continua: true, chances: c.chances, ..._raspSaida(tid, anterior) }); return true }
+        send(res, 200, {
+          ok: false, ja_jogou: true, frequencia: c.frequencia, ..._raspSaida(tid, anterior),
+          error: c.frequencia === 'unica' ? 'Você já participou da raspadinha desta loja.' : c.frequencia === 'semana' ? 'Você já raspou esta semana. Volte depois para raspar de novo.' : 'Você já raspou hoje. Volte amanhã para raspar de novo.'
+        })
+        return true
+      }
+      const token = require('crypto').randomBytes(18).toString('base64url')
+      db.prepare(`INSERT INTO raspadinha_jogos (tenant_id, token, phone, nome, device, status, raspadas) VALUES (?, ?, ?, ?, ?, 'jogando', '[]')`)
+        .run(tid, token, phone || null, nome || null, device || null)
+      marcarDirty()
+      send(res, 200, { ok: true, token, chances: c.chances, status: 'jogando', raspadas: [], tabuleiro: null, premio: null })
+    } catch (e) {
+      log('❌', '/api/raspadinha/jogar:', e.message)
+      send(res, 500, { ok: false, error: 'Não foi possível começar agora. Tente de novo.' })
+    }
+    return true
+  }
+
+  // Raspa um bloco: devolve o que tem embaixo dele
+  if (req.method === 'POST' && upath === '/api/raspadinha/raspar') {
+    const tid = req.headers['x-tenant-id']
+    if (!tid) { send(res, 400, { error: 'x-tenant-id obrigatório' }); return true }
+    try {
+      const body = await readBody(req)
+      const token = String(body.token || '').slice(0, 64)
+      const cel = parseInt(body.celula, 10)
+      if (!token || !(cel >= 0 && cel <= 8)) { send(res, 200, { ok: false, error: 'Bloco inválido.' }); return true }
+      const c = _raspCfg(tid)
+      if (!c) { send(res, 200, { ok: false, error: 'A raspadinha não está disponível agora.' }); return true }
+      let j = db.prepare('SELECT * FROM raspadinha_jogos WHERE tenant_id=? AND token=?').get(tid, token)
+      if (!j) { send(res, 200, { ok: false, error: 'Jogo não encontrado. Recarregue a página.' }); return true }
+      let raspadas = []
+      try { raspadas = JSON.parse(j.raspadas || '[]') } catch (_) {}
+      const ja = raspadas.find(r => r.c === cel)
+      if (ja) { send(res, 200, { ok: true, celula: cel, figura: ja.f, ..._raspSaida(tid, j) }); return true }
+      if (j.status !== 'jogando' || raspadas.length >= c.chances) { send(res, 200, { ok: false, fim: true, error: 'Suas chances acabaram.', ..._raspSaida(tid, j) }); return true }
+      // 1º bloco: aqui a pessoa vira participante e o servidor decide o resultado
+      if (!j.participante) { _raspSorteio(tid, c, j.id); j = db.prepare('SELECT * FROM raspadinha_jogos WHERE id=?').get(j.id) }
+      const k = raspadas.length + 1
+      const p = j.premio_idx >= 0 ? c.premios[j.premio_idx] : null
+      const vivos = _raspVivos(tid, c, _raspEstado(tid))
+      let figura = { s: 'vazio' }, status = 'jogando', premio = null, cupom = null
+      if (p && k === j.revela_em) {
+        const prod = p.tipo === 'produto' ? _raspProduto(tid, p.produto_id) : null
+        figura = _raspFigura(p)
+        cupom = _raspCupom(tid, c, p, prod, j.phone || '', j.nome || '')
+        premio = { tipo: p.tipo, valor: p.valor, figura: figura.s, texto: _raspTexto(p, prod), produto: prod ? { id: prod.id, nome: prod.nome, foto: prod.foto } : null, min_order: c.pedido_minimo || 0 }
+        status = 'ganhou'
+      } else if (k >= c.chances) status = 'perdeu'
+      raspadas.push({ c: cel, f: figura })
+      // Quem ganhou não vê outro igual ao seu prêmio no resto da cartela
+      const tab = status !== 'jogando' ? _raspTabuleiro(raspadas, p ? vivos.filter(v => v.id !== p.id && !(p.tipo === 'produto' && v.tipo === 'produto')) : vivos, !!p) : null
+      db.prepare(`UPDATE raspadinha_jogos SET raspadas=?, status=?, premio=COALESCE(?, premio), cupom_code=COALESCE(?, cupom_code), tabuleiro=COALESCE(?, tabuleiro), fim_em=CASE WHEN ?<>'jogando' THEN datetime('now') ELSE fim_em END WHERE id=?`)
+        .run(JSON.stringify(raspadas), status, premio ? JSON.stringify(premio) : null, cupom ? cupom.code : null, tab ? JSON.stringify(tab) : null, status, j.id)
+      marcarDirty()
+      j = db.prepare('SELECT * FROM raspadinha_jogos WHERE id=?').get(j.id)
+      send(res, 200, { ok: true, celula: cel, figura, restam: Math.max(0, c.chances - raspadas.length), ..._raspSaida(tid, j) })
+    } catch (e) {
+      log('❌', '/api/raspadinha/raspar:', e.message)
+      send(res, 500, { ok: false, error: 'Não foi possível raspar agora. Tente de novo.' })
+    }
+    return true
+  }
+
+  // Números da raspadinha para a tela do gestor
+  if (req.method === 'GET' && upath === '/api/raspadinha/resumo') {
+    const tid = req.headers['x-tenant-id']
+    if (!tid || !validarSessaoGestor(req, tid)) { send(res, 401, { error: 'Sessão expirada. Entre de novo no painel.' }); return true }
+    try {
+      const n = (sql, ...a) => db.prepare(sql).get(tid, ...a)
+      const est = _raspEstado(tid)
+      const c = _raspCfg(tid)
+      const hojeDesde = _roletaDesde('dia')
+      const jogosHoje = n(`SELECT COUNT(*) AS c FROM raspadinha_jogos WHERE tenant_id=? AND participante IS NOT NULL AND created_at >= ?`, hojeDesde).c
+      const jogos = n(`SELECT COUNT(*) AS c FROM raspadinha_jogos WHERE tenant_id=? AND participante IS NOT NULL`).c
+      const ganhadores = n(`SELECT COUNT(*) AS c FROM raspadinha_jogos WHERE tenant_id=? AND status='ganhou'`).c
+      const ped = n(`SELECT COUNT(*) AS c, COALESCE(SUM(COALESCE(total,0)+COALESCE(taxa,0)),0) AS v FROM orders WHERE tenant_id=? AND status <> 'cancelado'
+        AND cupom_code IN (SELECT cupom_code FROM raspadinha_jogos WHERE tenant_id=? AND cupom_code IS NOT NULL)`, tid)
+      const contatos = n(`SELECT COUNT(DISTINCT phone) AS c FROM raspadinha_jogos WHERE tenant_id=? AND phone IS NOT NULL AND phone <> ''`).c
+      const ultimos = db.prepare(`SELECT g.created_at, g.phone, g.nome, g.status, g.premio, g.cupom_code, g.participante,
+          (SELECT order_num FROM orders o WHERE o.tenant_id=g.tenant_id AND o.cupom_code=g.cupom_code AND o.status <> 'cancelado' ORDER BY o.id DESC LIMIT 1) AS pedido
+        FROM raspadinha_jogos g WHERE g.tenant_id=? AND g.participante IS NOT NULL ORDER BY g.id DESC LIMIT 30`).all(tid)
+        .map(r => { let p = null; try { p = JSON.parse(r.premio || 'null') } catch (_) {} return { ...r, premio: p } })
+      // Situação de cada prêmio: quantos já saíram e em que participante sai o próximo
+      const premios = (c ? c.premios : []).map(p => {
+        const st = est.premios[p.id] || {}
+        const ganhos = st.ganhos || 0
+        return { id: p.id, ganhos, limite: p.ganhadores, esgotado: _raspEsgotado(p, est) }
+      })
+      send(res, 200, { ok: true, participantes: est.participantes, jogos, jogos_hoje: jogosHoje, ganhadores, pedidos: ped.c, vendas: Math.round((ped.v || 0) * 100) / 100, contatos, premios, ultimos })
+    } catch (e) { send(res, 500, { error: e.message }) }
+    return true
+  }
+
+  // Nova rodada: zera a contagem de participantes e de ganhadores (os jogos ficam no histórico)
+  if (req.method === 'POST' && upath === '/api/raspadinha/zerar') {
+    const tid = req.headers['x-tenant-id']
+    if (!tid || !validarSessaoGestor(req, tid)) { send(res, 401, { error: 'Sessão expirada. Entre de novo no painel.' }); return true }
+    try {
+      db.prepare('UPDATE store_config SET raspadinha_estado=NULL WHERE tenant_id=?').run(tid)
+      marcarDirty()
+      send(res, 200, { ok: true })
+    } catch (e) { send(res, 500, { error: e.message }) }
+    return true
+  }
+
   if (req.method === 'GET' && upath === '/api/gestor/taxa-servico-repasses') {
     const tid = req.headers['x-tenant-id']
     if (!tid || !validarSessaoGestor(req, tid)) { send(res, 401, { error: 'Sessão expirada. Entre de novo no painel.' }); return true }

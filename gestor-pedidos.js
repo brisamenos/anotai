@@ -175,6 +175,7 @@ function nav(id) {
   if (id === 'cupom') { renderCupons(); loadCashbackConfig(); loadStampConfig(); loadPromoAutoConfig(); }
   if (id === 'fidelidade') renderFidelidade();
   if (id === 'roleta' && typeof roletaRender === 'function') roletaRender();
+  if (id === 'raspadinha' && typeof raspadinhaRender === 'function') raspadinhaRender();
   if (id === 'garcom') { renderGarcom(); loadGarcons(); }
   if (id === 'estoque') renderEstoque();
   if (id === 'desempenho') { setDesempPrd(_desempPrd); }
