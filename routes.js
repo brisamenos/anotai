@@ -8661,6 +8661,125 @@ module.exports = async function handleRoutes(req, res, ctx) {
     return true
   }
 
+  // ══════════════════════════════════════════════════════════════════
+  // CUPOM POR LINK (Marketing → Cupom por link)
+  // O gestor cria um link com cupom para uma pessoa divulgar (influencer,
+  // parceiro, cliente). /c/<token> (server.js) conta quem abriu e manda para
+  // o cardápio com ?cupom=&lk=; o cardápio avisa aqui que a pessoa entrou e o
+  // cupom entra sozinho no carrinho. Pedidos = pedidos com aquele código.
+  // ══════════════════════════════════════════════════════════════════
+  if (req.method === 'POST' && upath === '/api/cupom-link/entrou') {
+    const tid = req.headers['x-tenant-id']
+    try {
+      if (!checkRateLimit(clientIp(req) + ':cupom-link', 30, 60000)) { send(res, 429, { ok: false }); return true }
+      const body = await readBody(req)
+      const token = String(body.token || '').replace(/[^\w-]/g, '').slice(0, 40)
+      const vis = String(body.visitante || '').replace(/[^\w-]/g, '').slice(0, 40) || null
+      const lk = token ? db.prepare('SELECT * FROM cupom_links WHERE token=? AND tenant_id=?').get(token, tid || '') : null
+      if (!lk) { send(res, 200, { ok: false }); return true }
+      // Conta 1 vez por pessoa por dia (recarregar a página não infla o número)
+      const ja = vis ? db.prepare(`SELECT 1 FROM cupom_link_visitas WHERE link_id=? AND tipo='entrou' AND visitante=? AND created_at >= datetime('now','-1 day')`).get(lk.id, vis) : null
+      if (!ja) { db.prepare(`INSERT INTO cupom_link_visitas (tenant_id, link_id, visitante, tipo) VALUES (?, ?, ?, 'entrou')`).run(lk.tenant_id, lk.id, vis); marcarDirty() }
+      send(res, 200, { ok: true, ativo: !!lk.ativo, nome: String(lk.nome || '').trim().split(/\s+/)[0] || '' })
+    } catch (e) { send(res, 200, { ok: false }) }
+    return true
+  }
+
+  if (upath.startsWith('/api/cupom-links')) {
+    const tid = req.headers['x-tenant-id']
+    if (!tid || !validarSessaoGestor(req, tid)) { send(res, 401, { error: 'Sessão expirada. Entre de novo no painel.' }); return true }
+    try {
+      if (req.method === 'GET' && upath === '/api/cupom-links') {
+        const links = db.prepare(`SELECT l.*, c.type, c.value, c.min_order, c.uses_left, c.expires_at, c.produto_nome, c.ativo AS cupom_ativo
+          FROM cupom_links l LEFT JOIN cupons c ON c.tenant_id=l.tenant_id AND UPPER(c.code)=UPPER(l.cupom_code)
+          WHERE l.tenant_id=? ORDER BY l.id DESC`).all(tid)
+        const vis = db.prepare(`SELECT link_id, tipo, COUNT(*) AS total, COUNT(DISTINCT COALESCE(visitante, id)) AS pessoas
+          FROM cupom_link_visitas WHERE tenant_id=? GROUP BY link_id, tipo`).all(tid)
+        const ped = db.prepare(`SELECT UPPER(cupom_code) AS code, COUNT(*) AS pedidos, COALESCE(SUM(COALESCE(total,0)+COALESCE(taxa,0)),0) AS vendas, MAX(created_at) AS ultimo
+          FROM orders WHERE tenant_id=? AND status <> 'cancelado' AND cupom_code IS NOT NULL AND cupom_code <> ''
+          AND UPPER(cupom_code) IN (SELECT UPPER(cupom_code) FROM cupom_links WHERE tenant_id=?) GROUP BY UPPER(cupom_code)`).all(tid, tid)
+        const out = links.map(l => {
+          const v = t => vis.find(x => x.link_id === l.id && x.tipo === t) || { total: 0, pessoas: 0 }
+          const p = ped.find(x => x.code === String(l.cupom_code || '').toUpperCase()) || { pedidos: 0, vendas: 0, ultimo: null }
+          return {
+            id: l.id, token: l.token, nome: l.nome, code: l.cupom_code, ativo: !!l.ativo, created_at: l.created_at,
+            cupom: { type: l.type, value: parseFloat(l.value || 0), min_order: parseFloat(l.min_order || 0), uses_left: l.uses_left, expires_at: l.expires_at, produto_nome: l.produto_nome, existe: l.type != null },
+            cliques: v('clique').total, pessoas: v('clique').pessoas, entraram: v('entrou').pessoas,
+            pedidos: p.pedidos, vendas: Math.round((p.vendas || 0) * 100) / 100, ultimo_pedido: p.ultimo
+          }
+        })
+        send(res, 200, { ok: true, links: out })
+        return true
+      }
+      if (req.method === 'POST' && upath === '/api/cupom-links/criar') {
+        const b = await readBody(req)
+        const nome = String(b.nome || '').trim().slice(0, 60)
+        if (!nome) { send(res, 200, { ok: false, error: 'Escreva o nome da pessoa que vai divulgar o link.' }); return true }
+        const tipo = ['percent', 'fixed', 'frete', 'produto'].includes(b.tipo) ? b.tipo : 'percent'
+        const valor = Math.max(0, parseFloat(b.valor) || 0)
+        if ((tipo === 'percent' || tipo === 'fixed') && !(valor > 0)) { send(res, 200, { ok: false, error: 'Coloque o valor do desconto.' }); return true }
+        if (tipo === 'percent' && valor > 100) { send(res, 200, { ok: false, error: 'A porcentagem vai até 100%.' }); return true }
+        let prod = null
+        if (tipo === 'produto') {
+          prod = db.prepare('SELECT id, name, price FROM menu_items WHERE id=? AND tenant_id=?').get(parseInt(b.produto_id, 10) || 0, tid)
+          if (!prod) { send(res, 200, { ok: false, error: 'Escolha o produto que sai de graça.' }); return true }
+        }
+        let code = String(b.code || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Z0-9]/g, '').slice(0, 20)
+        if (code.length < 3) { send(res, 200, { ok: false, error: 'O código do cupom precisa ter pelo menos 3 letras ou números.' }); return true }
+        if (db.prepare('SELECT 1 FROM cupons WHERE tenant_id=? AND UPPER(code)=?').get(tid, code)) { send(res, 200, { ok: false, error: `Já existe um cupom ${code} nesta loja. Escolha outro código.` }); return true }
+        const usos = b.usos === '' || b.usos === null || b.usos === undefined ? -1 : Math.max(1, parseInt(b.usos, 10) || 1)
+        const minimo = Math.max(0, parseFloat(b.minimo) || 0)
+        // Vale até o fim do dia escolhido (horário de Brasília)
+        const ate = /^\d{4}-\d{2}-\d{2}$/.test(String(b.ate || '')) ? db.prepare(`SELECT datetime(?, '+3 hours') AS d`).get(b.ate + ' 23:59:59').d : null
+        const letras = 'abcdefghjkmnpqrstuvwxyz23456789'
+        const base = nome.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').split('-')[0].slice(0, 14) || 'cupom'
+        let token = ''
+        for (let t = 0; t < 10 && !token; t++) {
+          let k = base + '-'
+          for (let j = 0; j < 4; j++) k += letras[require('crypto').randomInt(0, letras.length)]
+          if (!db.prepare('SELECT 1 FROM cupom_links WHERE token=?').get(k)) token = k
+        }
+        db.transaction(() => {
+          db.prepare(`INSERT INTO cupons (tenant_id, code, type, value, min_order, uses_left, ativo, expires_at, vitrine, produto_id, produto_nome, origem)
+            VALUES (?, ?, ?, ?, ?, ?, 1, ?, 0, ?, ?, 'link')`)
+            .run(tid, code, tipo, tipo === 'frete' ? 0 : tipo === 'produto' ? (parseFloat(prod.price) || 0) : valor, minimo || null, usos, ate, prod ? prod.id : null, prod ? prod.name : null)
+          db.prepare('INSERT INTO cupom_links (tenant_id, token, nome, cupom_code, ativo) VALUES (?, ?, ?, ?, 1)').run(tid, token, nome, code)
+        })()
+        marcarDirty()
+        send(res, 200, { ok: true, token, code })
+        return true
+      }
+      if (req.method === 'POST' && upath === '/api/cupom-links/ativo') {
+        const b = await readBody(req)
+        const lk = db.prepare('SELECT * FROM cupom_links WHERE id=? AND tenant_id=?').get(parseInt(b.id, 10) || 0, tid)
+        if (!lk) { send(res, 200, { ok: false, error: 'Link não encontrado.' }); return true }
+        const at = b.ativo ? 1 : 0
+        db.prepare('UPDATE cupom_links SET ativo=? WHERE id=?').run(at, lk.id)
+        db.prepare(`UPDATE cupons SET ativo=? WHERE tenant_id=? AND UPPER(code)=UPPER(?) AND origem='link'`).run(at, tid, lk.cupom_code)
+        marcarDirty()
+        send(res, 200, { ok: true })
+        return true
+      }
+      if (req.method === 'POST' && upath === '/api/cupom-links/excluir') {
+        const b = await readBody(req)
+        const lk = db.prepare('SELECT * FROM cupom_links WHERE id=? AND tenant_id=?').get(parseInt(b.id, 10) || 0, tid)
+        if (!lk) { send(res, 200, { ok: false, error: 'Link não encontrado.' }); return true }
+        db.transaction(() => {
+          db.prepare('DELETE FROM cupom_link_visitas WHERE link_id=?').run(lk.id)
+          db.prepare('DELETE FROM cupom_links WHERE id=?').run(lk.id)
+          db.prepare(`DELETE FROM cupons WHERE tenant_id=? AND UPPER(code)=UPPER(?) AND origem='link'`).run(tid, lk.cupom_code)
+        })()
+        marcarDirty()
+        send(res, 200, { ok: true })
+        return true
+      }
+    } catch (e) {
+      log('❌', upath, e.message)
+      send(res, 500, { ok: false, error: 'Não foi possível concluir agora. Tente de novo.' })
+      return true
+    }
+  }
+
   if (req.method === 'GET' && upath === '/api/gestor/taxa-servico-repasses') {
     const tid = req.headers['x-tenant-id']
     if (!tid || !validarSessaoGestor(req, tid)) { send(res, 401, { error: 'Sessão expirada. Entre de novo no painel.' }); return true }

@@ -1459,6 +1459,28 @@ const MIGRATIONS = [
     `CREATE INDEX IF NOT EXISTS idx_raspadinha_jogos_tenant ON raspadinha_jogos (tenant_id, created_at)`,
     `CREATE INDEX IF NOT EXISTS idx_raspadinha_jogos_token ON raspadinha_jogos (token)`
   ]},
+  { version:119, description:'cupom por link: link com cupom para uma pessoa divulgar, com contagem de quem abriu', up:[
+    `CREATE TABLE IF NOT EXISTS cupom_links (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tenant_id TEXT NOT NULL,
+      token TEXT NOT NULL,
+      nome TEXT,
+      cupom_code TEXT,
+      ativo INTEGER DEFAULT 1,
+      created_at TEXT DEFAULT (datetime('now'))
+    )`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_cupom_links_token ON cupom_links (token)`,
+    `CREATE INDEX IF NOT EXISTS idx_cupom_links_tenant ON cupom_links (tenant_id)`,
+    `CREATE TABLE IF NOT EXISTS cupom_link_visitas (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tenant_id TEXT NOT NULL,
+      link_id INTEGER NOT NULL,
+      visitante TEXT,
+      tipo TEXT DEFAULT 'clique',
+      created_at TEXT DEFAULT (datetime('now'))
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_cupom_link_visitas_link ON cupom_link_visitas (link_id, tipo)`
+  ]},
 ]
 
 function runMigrations() {
@@ -1918,7 +1940,7 @@ const TABELAS_BACKUP = ['tenants','sys_users','store_config','categories','menu_
   'chat_threads','chat_messages','order_chat_threads','order_chat_messages','order_chat_drafts',
   'indicadores','leads_indicacao','comissoes','indicador_tutorial_videos','indicador_tutorial_progress','admin_alerts','admin_audit_log','plano_assinaturas',
   'fiscal_config','fiscal_nfce','contas_pagar','faturas','fornecedores','tv_videos','tv_telas','pix_plat_taxa','cobranca_pct_aceites',
-  'od_anunciantes','od_pontos','od_contratos','od_videos','od_exibicoes','od_faturas','roleta_giros','raspadinha_jogos']
+  'od_anunciantes','od_pontos','od_contratos','od_videos','od_exibicoes','od_faturas','roleta_giros','raspadinha_jogos','cupom_links','cupom_link_visitas']
   // wa_messages, radio_messages excluídas — mídia/áudio pode estourar JSON.stringify
   // sessions (admin/indicador/entregador), print_jobs, ia_pausa, addons_esgotados —
   // dados transitórios/operacionais, não fazem sentido restaurar
@@ -3685,7 +3707,7 @@ async function handleREST(req, res, table, params, body) {
     // ganhou: não entram na lista pública do cardápio nem na lista de cupons
     // do gestor (a tela de cada uma mostra os números dela).
     if (table === 'cupons') {
-      const _condR = `COALESCE(origem,'') NOT IN ('roleta','raspadinha')`
+      const _condR = `COALESCE(origem,'') NOT IN ('roleta','raspadinha','link')`
       WHERE2 = WHERE ? `${WHERE} AND ${_condR}` : `WHERE ${_condR}`
     }
     if (table === 'orders' && !/^eq\.\d+$/.test(params.get('id') || '')) {
@@ -11405,6 +11427,34 @@ const server = http.createServer(async (req,res) => {
   if(req.method==='GET'&&(upath==='/tv'||upath==='/tv/')){
     const fpath=path.join(__dirname,'tv.html')
     if(fs.existsSync(fpath)){serveStatic(req,res,fpath,'.html');return}
+  }
+  // ── Cupom por link (Marketing → Cupom por link) ──
+  // /c/<token>: conta quem abriu e manda para o cardápio da loja com o cupom
+  // (?cupom=CODIGO&lk=token). O cardápio guarda o cupom e ele entra sozinho
+  // no carrinho. Robôs de pré-visualização (WhatsApp, Instagram...) não contam.
+  if(req.method==='GET'&&/^\/c\/[\w-]{4,40}\/?$/.test(upath)){
+    const token=upath.split('/')[2]
+    let destino='/'
+    try{
+      const lk=db.prepare('SELECT * FROM cupom_links WHERE token=?').get(token)
+      const tn=lk?db.prepare('SELECT slug FROM tenants WHERE id=?').get(lk.tenant_id):null
+      if(lk&&tn&&tn.slug){
+        destino='/'+encodeURIComponent(tn.slug)
+        if(lk.ativo){
+          destino+='?cupom='+encodeURIComponent(lk.cupom_code||'')+'&lk='+encodeURIComponent(token)
+          const ua=String(req.headers['user-agent']||'')
+          const robo=/bot|crawl|spider|preview|facebookexternalhit|whatsapp|telegram|slack|discord|skype|curl|wget|headless/i.test(ua)
+          if(!robo&&req.method==='GET'){
+            const ck=String(req.headers.cookie||'').match(/(?:^|;\s*)ef_v=([\w-]{6,40})/)
+            const vis=ck?ck[1]:require('crypto').randomBytes(9).toString('base64url')
+            if(!ck) res.setHeader('Set-Cookie',`ef_v=${vis}; Path=/; Max-Age=31536000; SameSite=Lax`)
+            db.prepare(`INSERT INTO cupom_link_visitas (tenant_id, link_id, visitante, tipo) VALUES (?, ?, ?, 'clique')`).run(lk.tenant_id,lk.id,vis)
+            marcarDirty()
+          }
+        }
+      }
+    }catch(e){ log('❌','/c/ link de cupom:',e.message) }
+    res.writeHead(302,{Location:destino,'Cache-Control':'no-store'}); res.end(); return
   }
   // App Android do tablet da mesa (Cardápio de Mesa): estimafood-mesa.apk na raiz ou nos uploads
   if(req.method==='GET'&&(upath==='/app-tablet'||upath==='/app-tablet.apk')){

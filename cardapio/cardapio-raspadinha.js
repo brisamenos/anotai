@@ -944,7 +944,7 @@
     if (jaJogouNoPeriodo(est, c.frequencia)) return;
     let tent = 0;
     (function tentar() {
-      const ocupado = document.querySelector('.rl-bg, .modal-overlay.on, #drawer-bg.on, #success-screen.on');
+      const ocupado = document.querySelector('.rl-bg, .lc-bg, .modal-overlay.on, #drawer-bg.on, #success-screen.on');
       if (!ocupado && document.visibilityState !== 'hidden') { abrir(); return; }
       if (++tent < 20) setTimeout(tentar, 1500);
     })();
