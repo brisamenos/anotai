@@ -2232,7 +2232,7 @@ function _adminAnnEscape(s) {
 }
 
 function _adminAnnTipoLabel(tipo) {
-  return ({ aviso:'Aviso', promocao:'Promo', alerta:'Alerta', novidade:'Novo', robo_fatura:'Fatura' })[tipo] || 'Aviso';
+  return ({ aviso:'Aviso', promocao:'Promo', alerta:'Alerta', novidade:'Novo', festas:'Boas festas', robo_fatura:'Fatura' })[tipo] || 'Aviso';
 }
 
 function _adminAnnColor(value) {

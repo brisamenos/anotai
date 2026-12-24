@@ -1481,6 +1481,24 @@ const MIGRATIONS = [
     )`,
     `CREATE INDEX IF NOT EXISTS idx_cupom_link_visitas_link ON cupom_link_visitas (link_id, tipo)`
   ]},
+  // Mensagem de Natal para os parceiros: entra PAUSADA. O admin ativa em
+  // Comunicados e ela abre em popup no gestor de todas as lojas na hora.
+  { version:120, description:'comunicado de Natal e Ano Novo para os parceiros (pausado, o admin ativa)', up:[
+    `INSERT INTO admin_alerts (tipo,titulo,mensagem,display_mode,bg_color,text_color,font_family,cta_label,cta_whatsapp,target_all,target_tenants,ativo,created_by,expires_at,created_at,updated_at)
+     SELECT 'festas','Feliz Natal e um próspero Ano Novo','Querido parceiro,
+
+Neste Natal, toda a equipe EstimaFood quer agradecer de coração por você ter caminhado com a gente em 2026.
+
+Cada pedido que saiu da sua cozinha, cada cliente bem atendido e cada novidade que você testou com a gente fizeram este ano especial. Obrigado pela confiança e pela parceria: o seu trabalho alimenta famílias, alegra os dias de muita gente e movimenta o comércio da sua cidade. É uma honra fazer parte disso.
+
+Que este Natal seja cheio de paz, saúde e momentos bons ao lado de quem você ama. E que 2027 chegue com a casa cheia, muitas vendas e ainda mais conquistas para você e para a sua equipe.
+
+Feliz Natal e um próspero Ano Novo!
+
+Com carinho,
+Igor e toda a equipe EstimaFood','popup','#b4231f','#ffffff','serif','','',1,'[]',0,'EstimaFood','2027-01-02 23:59:00',datetime('now'),datetime('now')
+     WHERE NOT EXISTS (SELECT 1 FROM admin_alerts WHERE tipo='festas' AND titulo='Feliz Natal e um próspero Ano Novo')`
+  ]},
 ]
 
 function runMigrations() {

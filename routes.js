@@ -5078,7 +5078,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
     return presets[tipo] || presets.cheguei
   }
   const _normalizeAdminAlertInput = (body) => {
-    const tipos = new Set(['aviso', 'promocao', 'alerta', 'novidade'])
+    const tipos = new Set(['aviso', 'promocao', 'alerta', 'novidade', 'festas'])
     const modos = new Set(['banner', 'popup', 'both', 'robo'])
     const fontes = new Set(['outfit', 'dm-sans', 'plus-jakarta', 'inter', 'system', 'serif', 'mono'])
     const color = (v, fallback = '') => {
