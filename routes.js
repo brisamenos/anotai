@@ -6461,7 +6461,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
     // tenant com fatura pendente) — fica de fora daqui pra não lotar a tela
     // de gerenciar comunicados manuais com um aviso por cliente.
     const rows = db.prepare(`
-      SELECT id,tipo,titulo,mensagem,display_mode,bg_color,text_color,font_family,cta_label,cta_whatsapp,target_all,target_tenants,ativo,created_by,created_at,updated_at,expires_at
+      SELECT id,tipo,titulo,mensagem,display_mode,bg_color,text_color,font_family,cta_label,cta_whatsapp,target_all,target_tenants,ativo,created_by,created_at,updated_at,expires_at,wa_envio
       FROM admin_alerts
       WHERE tipo <> 'robo_fatura'
       ORDER BY created_at DESC
@@ -6486,6 +6486,64 @@ module.exports = async function handleRoutes(req, res, ctx) {
       _broadcastAdminAlerts(row, 'insert')
       send(res, 200, _parseAdminAlert(row))
     } catch(e) { send(res, 400, { error: e.message }) }
+    return true
+  }
+
+  // ── Comunicado também pelo WhatsApp de cada loja ──
+  // Manda para o telefone de cobrança da loja (ou o WhatsApp da loja), uma
+  // loja por vez com intervalo, para o número não ser bloqueado. No tipo
+  // "Boas festas" vai antes o cartão de Natal (natal-estimafood.jpg).
+  // O andamento fica em admin_alerts.wa_envio e a tela do admin acompanha.
+  if (req.method === 'POST' && /^\/api\/admin\/comunicados\/\d+\/whatsapp$/.test(upath)) {
+    const adm = validarSessaoAdmin(req)
+    if (!adm) { send(res, 401, { error: 'Sessão admin inválida' }); return true }
+    const id = parseInt(upath.split('/')[4], 10)
+    const al = db.prepare('SELECT * FROM admin_alerts WHERE id=?').get(id)
+    if (!al) { send(res, 404, { error: 'Comunicado não encontrado' }); return true }
+    let envio = null; try { envio = JSON.parse(al.wa_envio || 'null') } catch (_) {}
+    if (envio && envio.rodando && Date.now() - (envio.atualizado || 0) < 5 * 60000) { send(res, 409, { error: 'Este comunicado já está sendo enviado. Espere terminar.' }); return true }
+    const alvo = _parseAdminAlert(al)
+    const tenants = db.prepare(`SELECT t.id, t.nome, t.telefone_cobranca, s.store_whatsapp FROM tenants t LEFT JOIN store_config s ON s.tenant_id=t.id
+      WHERE COALESCE(t.ativo,1)=1 AND t.id NOT IN ('_global','system') AND COALESCE(t.slug,'') NOT IN ('_global','admin')`).all()
+      .filter(t => alvo.target_all || (alvo.target_tenants || []).includes(String(t.id)))
+    const vistos = new Set(), fila = []
+    let semTel = 0
+    for (const t of tenants) {
+      let tel = String(t.telefone_cobranca || t.store_whatsapp || '').replace(/\D/g, '')
+      if (tel.length === 10 || tel.length === 11) tel = '55' + tel
+      if (tel.length < 12) { semTel++; continue }
+      if (vistos.has(tel)) continue
+      vistos.add(tel); fila.push({ tel, nome: t.nome })
+    }
+    if (!fila.length) { send(res, 200, { ok: false, error: 'Nenhuma loja com telefone cadastrado para receber.' }); return true }
+    const est = { rodando: true, total: fila.length, enviados: 0, falhas: 0, sem_telefone: semTel, inicio: new Date().toISOString(), atualizado: Date.now(), erros: [] }
+    const salvar = () => { est.atualizado = Date.now(); db.prepare('UPDATE admin_alerts SET wa_envio=? WHERE id=?').run(JSON.stringify(est), id) }
+    salvar(); marcarDirty()
+    try { _registrarAudit(adm, { acao: 'comunicado.whatsapp', alvo_tipo: 'comunicado', alvo_id: String(id), alvo_nome: al.titulo, detalhes: { total: fila.length, sem_telefone: semTel } }, req.headers) } catch (_) {}
+    send(res, 200, { ok: true, total: fila.length, sem_telefone: semTel })
+    // Envio em segundo plano
+    ;(async () => {
+      let cartao = null
+      if (al.tipo === 'festas') {
+        try { const f = path.join(__dirname, 'natal-estimafood.jpg'); if (fs.existsSync(f)) cartao = 'data:image/jpeg;base64,' + fs.readFileSync(f).toString('base64') } catch (_) {}
+      }
+      const texto = `*${String(al.titulo || 'Comunicado').trim()}*\n\n${String(al.mensagem || '').trim()}`
+      for (let i = 0; i < fila.length; i++) {
+        const d = fila[i]
+        try {
+          if (cartao) await _svBot.sendImage(d.tel, cartao, '')
+          if (cartao) await sleep(1500)
+          const r = await _svBot.sendText(d.tel, texto)
+          if (r && r.ok) est.enviados++
+          else { est.falhas++; est.erros.push(`${d.nome}: ${String((r && (r.error || r.data?.message)) || 'não enviou').slice(0, 80)}`) }
+        } catch (e) { est.falhas++; est.erros.push(`${d.nome}: ${String(e.message).slice(0, 80)}`) }
+        est.erros = est.erros.slice(-15)
+        salvar()
+        if (i < fila.length - 1) await sleep(6000 + Math.floor(Math.random() * 5000))
+      }
+      est.rodando = false; est.fim = new Date().toISOString(); salvar(); marcarDirty()
+      log('📨', `Comunicado ${id} pelo WhatsApp: ${est.enviados} enviados, ${est.falhas} falhas, ${est.sem_telefone} sem telefone`)
+    })().catch(e => { est.rodando = false; est.erro = e.message; try { salvar() } catch (_) {} })
     return true
   }
 

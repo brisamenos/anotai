@@ -3994,6 +3994,7 @@ function renderComunicadosAdmin() {
         </div>
         <div style="display:flex;gap:6px;flex-shrink:0">
           <button class="btn bg2 bsm" onclick="editarComunicadoAdmin(${c.id})">Editar</button>
+          <button class="btn bg2 bsm" onclick="enviarComunicadoWhatsapp(${c.id})" ${_comWaRodando(c) ? 'disabled' : ''}>${_comWaRodando(c) ? 'Enviando no WhatsApp...' : 'Enviar no WhatsApp'}</button>
           <button class="btn bg2 bsm" onclick="toggleComunicadoAdmin(${c.id}, ${ativo ? 0 : 1})">${ativo ? 'Pausar' : 'Ativar'}</button>
           <button class="btn bd bsm" onclick="deletarComunicadoAdmin(${c.id})">Excluir</button>
         </div>
@@ -4005,8 +4006,43 @@ function renderComunicadosAdmin() {
         <span style="display:inline-flex;align-items:center;gap:4px"><span style="width:12px;height:12px;border-radius:4px;background:${escapeHtml(tx)};border:1px solid var(--border)"></span>Texto</span>
         <span>Fonte: ${escapeHtml(_comFontLabel(c.font_family))}</span>
       </div>
+      ${_comWaLinha(c)}
     </div>`;
   }).join('');
+  // Enquanto algum envio pelo WhatsApp estiver rodando, atualiza a lista
+  clearTimeout(window._comWaTimer);
+  if (_comunicadosAdmin.some(_comWaRodando)) window._comWaTimer = setTimeout(carregarComunicadosAdmin, 5000);
+}
+
+function _comWaInfo(c) { try { return typeof c.wa_envio === 'string' ? JSON.parse(c.wa_envio || 'null') : (c.wa_envio || null); } catch (e) { return null; } }
+function _comWaRodando(c) { const e = _comWaInfo(c); return !!(e && e.rodando && Date.now() - (e.atualizado || 0) < 5 * 60000); }
+function _comWaLinha(c) {
+  const e = _comWaInfo(c); if (!e) return '';
+  const quando = e.fim ? new Date(e.fim).toLocaleString('pt-BR', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' }) : '';
+  const pct = e.total ? Math.round((e.enviados + e.falhas) / e.total * 100) : 0;
+  const txt = _comWaRodando(c)
+    ? `Enviando no WhatsApp: ${e.enviados + e.falhas} de ${e.total} lojas (${pct}%)`
+    : `WhatsApp: enviado para ${e.enviados} de ${e.total} lojas${quando ? ' em ' + quando : ''}`;
+  const extra = [e.falhas ? `${e.falhas} não receberam` : '', e.sem_telefone ? `${e.sem_telefone} sem telefone cadastrado` : ''].filter(Boolean).join(' · ');
+  return `<div style="margin-top:9px;padding:8px 10px;border-radius:9px;background:rgba(37,211,102,.08);border:1px solid rgba(37,211,102,.25);font-size:12px;color:var(--text-2)">
+    <b style="color:#16a34a">${escapeHtml(txt)}</b>${extra ? ' · ' + escapeHtml(extra) : ''}
+    ${e.erros && e.erros.length && !_comWaRodando(c) ? `<div style="margin-top:4px;color:var(--muted)">${e.erros.slice(-5).map(escapeHtml).join('<br>')}</div>` : ''}
+  </div>`;
+}
+async function enviarComunicadoWhatsapp(id) {
+  const c = _comunicadosAdmin.find(x => Number(x.id) === Number(id));
+  if (!c) return;
+  const ja = _comWaInfo(c);
+  const aviso = ja && !ja.rodando ? `\n\nAtenção: este comunicado já foi enviado antes para ${ja.enviados} lojas. Mandar de novo vai repetir a mensagem.` : '';
+  if (!confirm(`Enviar "${c.titulo || 'Comunicado'}" no WhatsApp de ${c.target_all ? 'todas as lojas' : 'das lojas escolhidas'}?\n\nVai para o telefone de cobrança de cada loja (ou o WhatsApp da loja), uma de cada vez, com alguns segundos de intervalo.${c.tipo === 'festas' ? ' Antes do texto vai o cartão de Natal.' : ''}${aviso}`)) return;
+  try {
+    const r = await fetch(`/api/admin/comunicados/${id}/whatsapp`, { method: 'POST', headers: adminAuthHeader(), body: '{}' });
+    const d = await r.json();
+    if (r.status === 401) { toast('err','Sessão expirada'); setTimeout(doLogout,1500); return; }
+    if (!r.ok || !d.ok) throw new Error(d.error || 'Falha ao enviar');
+    toast('ok', `Enviando para ${d.total} lojas${d.sem_telefone ? ` (${d.sem_telefone} sem telefone)` : ''}. Acompanhe aqui.`);
+    carregarComunicadosAdmin();
+  } catch(e) { toast('err', 'Erro: ' + e.message); }
 }
 
 function editarComunicadoAdmin(id) {

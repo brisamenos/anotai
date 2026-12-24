@@ -1499,6 +1499,9 @@ Com carinho,
 Igor e toda a equipe EstimaFood','popup','#b4231f','#ffffff','serif','','',1,'[]',0,'EstimaFood','2027-01-02 23:59:00',datetime('now'),datetime('now')
      WHERE NOT EXISTS (SELECT 1 FROM admin_alerts WHERE tipo='festas' AND titulo='Feliz Natal e um próspero Ano Novo')`
   ]},
+  { version:121, description:'comunicado também pelo WhatsApp: andamento do envio', up:[
+    `ALTER TABLE admin_alerts ADD COLUMN wa_envio TEXT`
+  ]},
 ]
 
 function runMigrations() {

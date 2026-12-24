@@ -2447,6 +2447,31 @@ function _renderAdminAnnouncementPopup() {
   wrap.id = 'admin-ann-popup';
   wrap.dataset.alertId = String(popup.id);
   wrap.style.cssText = 'position:fixed;inset:0;z-index:10090;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(15,23,42,.62);backdrop-filter:blur(7px)';
+  // "Boas festas": cartão com o Papai Noel no trenó voando sobre a cidade
+  // (natal-cena.svg, animado e com neve caindo)
+  if (popup.tipo === 'festas') {
+    wrap.innerHTML = `
+    <div style="width:min(560px,94vw);max-height:min(90vh,820px);display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--border);border-radius:24px;box-shadow:0 28px 90px rgba(2,6,23,.55);overflow:hidden">
+      <div style="position:relative;flex-shrink:0;background:#0b1a3d;line-height:0">
+        <img src="/natal-cena.svg?v=1" alt="Papai Noel no trenó voando sobre a cidade à noite" style="display:block;width:100%;aspect-ratio:600/260;height:auto">
+        <button type="button" id="admin-ann-popup-close" aria-label="Fechar comunicado" style="position:absolute;right:12px;top:12px;width:34px;height:34px;border-radius:50%;border:1px solid rgba(255,255,255,.4);background:rgba(7,20,51,.45);color:#fff;cursor:pointer;font-size:18px;line-height:1;display:flex;align-items:center;justify-content:center">x</button>
+        <div style="position:absolute;left:0;right:0;bottom:0;height:8px;background:repeating-linear-gradient(-45deg,#d62828 0 12px,#fff 12px 24px)"></div>
+      </div>
+      <div style="padding:20px 26px 24px;overflow:auto;color:var(--text)">
+        <span style="display:inline-block;padding:5px 12px;border-radius:999px;background:#b4231f;color:#fff;font-size:11px;font-weight:900;letter-spacing:1.4px;text-transform:uppercase">Boas festas</span>
+        <div style="font-family:'Fraunces',Georgia,serif;font-size:27px;font-weight:700;line-height:1.12;margin-top:12px;letter-spacing:-.3px">${_adminAnnEscape(popup.titulo || 'Boas festas')}</div>
+        <div style="font-size:15px;line-height:1.6;margin-top:14px;white-space:pre-wrap">${_adminAnnEscape(popup.mensagem || '')}</div>
+        <div style="display:flex;justify-content:flex-end;margin-top:22px">
+          <button type="button" id="admin-ann-popup-ok" class="btn" style="min-width:150px;justify-content:center;background:#b4231f;border-color:#b4231f;color:#fff">Feliz Natal!</button>
+        </div>
+      </div>
+    </div>`;
+    document.body.appendChild(wrap);
+    document.getElementById('admin-ann-popup-close')?.addEventListener('click', fecharAdminAnnouncementPopup);
+    document.getElementById('admin-ann-popup-ok')?.addEventListener('click', fecharAdminAnnouncementPopup);
+    wrap.addEventListener('click', e => { if (e.target === wrap) fecharAdminAnnouncementPopup(); });
+    return;
+  }
   wrap.innerHTML = `
     <div style="width:min(540px,94vw);max-height:min(86vh,760px);display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--border);border-radius:22px;box-shadow:0 28px 90px rgba(2,6,23,.48);overflow:hidden;font-family:${font}">
       <div style="position:relative;padding:22px 24px 20px;background:${bg};color:${tx};flex-shrink:0">
