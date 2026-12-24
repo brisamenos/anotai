@@ -1340,8 +1340,8 @@ function _pixPlatVerificarMeta(db, tenantId, logFn) {
   } catch { return false }
 }
 
-// Meta de valor: já é a vez de um Pix ir para a plataforma? O primeiro vai
-// logo; depois de cada um, precisam passar N Pix para a loja. N é sorteado
+// Meta de valor: já é a vez de um Pix ir para a plataforma? Antes do primeiro
+// e depois de cada um, precisam passar N Pix para a loja. N é sorteado
 // entre pular_min e pular_max, mas fixo para cada intervalo (a mesma conta dá
 // o mesmo N), então não muda a cada Pix gerado nem depois de reiniciar.
 function _pixPlatMetaVez(db, tenantId, cfg) {
@@ -1350,14 +1350,16 @@ function _pixPlatMetaVez(db, tenantId, cfg) {
     const plat = db.prepare(`SELECT COUNT(*) AS q, MAX(created_at) AS ult FROM pagamentos_pix
       WHERE tenant_id=? AND COALESCE(via_plataforma,0)=1 AND created_at >= ?
         AND (status='aprovado' OR (status='pendente' AND created_at >= datetime('now', '${PIX_PLAT_JANELA_PENDENTE}')))`).get(tenantId, d)
-    if (!plat || !plat.q) return true
+    // Ainda não entrou nenhum: os primeiros vão para a loja, contando do
+    // momento em que a meta foi ligada
+    const desdeUlt = plat && plat.q ? plat.ult : d
     // Pix que foram para a loja depois do último da plataforma (um por pedido;
     // recusado/cancelado não conta)
     const loja = db.prepare(`SELECT COUNT(DISTINCT COALESCE(CAST(order_id AS TEXT), mp_payment_id)) AS q FROM pagamentos_pix
-      WHERE tenant_id=? AND COALESCE(via_plataforma,0)=0 AND created_at > ? AND status NOT IN ('rejeitado','cancelado')`).get(tenantId, plat.ult)?.q || 0
+      WHERE tenant_id=? AND COALESCE(via_plataforma,0)=0 AND created_at ${plat && plat.q ? '>' : '>='} ? AND status NOT IN ('rejeitado','cancelado')`).get(tenantId, desdeUlt)?.q || 0
     const a = cfg.pular_min, b = Math.max(a, cfg.pular_max)
     let h = 2166136261
-    for (const ch of `${tenantId}|${d}|${plat.q}`) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0 }
+    for (const ch of `${tenantId}|${d}|${plat?.q || 0}`) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0 }
     return loja >= a + (h % (b - a + 1))
   } catch { return false }
 }

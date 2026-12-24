@@ -6005,7 +6005,7 @@ function _pxgChavePlataforma(l) {
       const pct = alvo > 0 ? Math.min(100, Math.round(entrou / alvo * 100)) : 0;
       meta = linha(`<strong>Meta:</strong> ${fiscalMoney(entrou)} de ${fiscalMoney(alvo)}${falta > 0.009 ? ` · falta <strong>${fiscalMoney(falta)}</strong>` : ''}`)
         + `<div style="height:6px;border-radius:99px;background:var(--s3);margin-top:5px;overflow:hidden;max-width:260px"><div style="height:100%;width:${pct}%;background:var(--success)"></div></div>`
-        + linha(`${m.qtd || 0} ${m.qtd === 1 ? 'Pix entrou' : 'Pix entraram'}. Entre um e outro passam de ${m.pular_min ?? 2} a ${m.pular_max ?? 4} Pix para a loja.`, 'var(--muted)')
+        + linha(`${m.qtd || 0} ${m.qtd === 1 ? 'Pix entrou' : 'Pix entraram'}. Antes do primeiro e entre um e outro passam de ${m.pular_min ?? 2} a ${m.pular_max ?? 4} Pix para a loja.`, 'var(--muted)')
         + pend;
     } else if (m.modo === 'diario') {
       const q = m.qtd_programada || 1;
@@ -6415,7 +6415,7 @@ function _pxgResumo() {
     if (!(pr.meta > 0)) { el.innerHTML = '<span style="color:var(--orange)">Informe quanto quer receber.</span>'; return; }
     const a = isNaN(pr.pular_min) ? 2 : pr.pular_min, b = isNaN(pr.pular_max) ? 4 : Math.max(a, pr.pular_max);
     const teto = pr.max > 0 ? `até o máximo de ${fiscalMoney(pr.max)} por Pix` : `até ${fiscalMoney(50)} a mais do que falta`;
-    el.innerHTML = `Os Pix da loja vão para a sua conta até juntar <strong>${fiscalMoney(pr.meta)}</strong>, um de cada vez. Eles não vêm seguidos: depois de cada Pix que entra para você, passam <strong>de ${a} a ${b} Pix para a loja</strong> (o número muda a cada vez, sorteado). O último pode passar da meta, ${teto}. <span style="color:var(--text-2)">Exemplo: juntou ${fiscalMoney(Math.max(0, pr.meta - 20))} e falta ${fiscalMoney(Math.min(pr.meta, 20))}; um Pix de ${fiscalMoney(Math.min(pr.meta, 20) + 10)} já entra e fecha a meta.</span> Ao chegar na meta, desliga sozinho.`;
+    el.innerHTML = `Os Pix da loja vão para a sua conta até juntar <strong>${fiscalMoney(pr.meta)}</strong>, um de cada vez. Os primeiros Pix continuam indo para a loja, e eles nunca vêm seguidos: antes do primeiro e entre um e outro que entra para você, passam <strong>de ${a} a ${b} Pix para a loja</strong> (o número muda a cada vez, sorteado). O último pode passar da meta, ${teto}. <span style="color:var(--text-2)">Exemplo: juntou ${fiscalMoney(Math.max(0, pr.meta - 20))} e falta ${fiscalMoney(Math.min(pr.meta, 20))}; um Pix de ${fiscalMoney(Math.min(pr.meta, 20) + 10)} já entra e fecha a meta.</span> Ao chegar na meta, desliga sozinho.`;
     return;
   }
   if (pr.modo === 'unico') {
