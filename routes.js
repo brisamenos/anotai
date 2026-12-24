@@ -629,6 +629,13 @@ function _resolveMpForTenant(db, tenantId, MP_TOKEN_ENV) {
 //                    e abate a próxima cobrança. Só desvia Pix enquanto há
 //                    saldo a cobrar e se o Pix não passar do que falta mais o
 //                    "limite de sobra". A loja não vê nada disso.
+//  - modo 'meta'   : "meta de valor" — os Pix vão para a plataforma, um de
+//                    cada vez, até juntar o valor (pix_plat_meta). O último
+//                    pode passar da meta (até o "Pix até" da faixa; sem faixa,
+//                    até R$ 50 a mais do que falta). Entre um Pix e outro que
+//                    vão para a plataforma, passam de X a Y Pix para a loja
+//                    (pix_plat_pular_min/max), número sorteado a cada vez, para
+//                    não serem seguidos. Chegou na meta: desliga sozinho.
 const PIX_PLAT_JANELA_PENDENTE = '-30 minutes'
 
 // Agora no horário de Brasília (UTC-3) e o começo do dia de hoje em UTC no
@@ -824,7 +831,7 @@ function _cobrancaPctAjustarMp(db, tenantId, MP_TOKEN_ENV) {
 }
 
 function _pixPlatConfig(db, tenantId) {
-  const vazio = { ligado: false, meta: 0, min: 0, max: 0, desde: null, concluido_em: null, modo: 'unico', qtd: 1, dias: '0123456', pct: 7, base: 'todas', sobra: 15 }
+  const vazio = { ligado: false, meta: 0, min: 0, max: 0, desde: null, concluido_em: null, modo: 'unico', qtd: 1, dias: '0123456', pct: 7, base: 'todas', sobra: 15, pular_min: 2, pular_max: 4 }
   if (!tenantId || tenantId === '_global' || tenantId === '_admin') return vazio
   try {
     const r = db.prepare(`SELECT COALESCE(pix_conta_plataforma,0) AS ligado, pix_plat_meta AS meta, pix_plat_min AS min,
@@ -836,10 +843,16 @@ function _pixPlatConfig(db, tenantId) {
     try {
       const p = db.prepare('SELECT pix_plat_modo AS modo, pix_plat_qtd AS qtd, pix_plat_dias AS dias FROM tenants WHERE id=?').get(tenantId)
       if (p) {
-        cfg.modo = p.modo === 'diario' || p.modo === 'percentual' ? p.modo : 'unico'
+        cfg.modo = p.modo === 'diario' || p.modo === 'percentual' || p.modo === 'meta' ? p.modo : 'unico'
         cfg.qtd = Math.min(2, Math.max(1, parseInt(p.qtd) || 1))
         cfg.dias = /^[0-6]{1,7}$/.test(String(p.dias || '')) ? String(p.dias) : '0123456'
       }
+    } catch {}
+    // Meta de valor: quantos Pix da loja passam entre um e outro (versão 122)
+    try {
+      const q = db.prepare('SELECT pix_plat_pular_min AS a, pix_plat_pular_max AS b FROM tenants WHERE id=?').get(tenantId)
+      if (q && q.a !== null && q.a !== undefined) cfg.pular_min = Math.min(20, Math.max(0, parseInt(q.a) || 0))
+      if (q && q.b !== null && q.b !== undefined) cfg.pular_max = Math.min(20, Math.max(cfg.pular_min, parseInt(q.b) || 0))
     } catch {}
     // Taxa por dia (colunas da versão 101)
     try {
@@ -1313,8 +1326,10 @@ function _pixPlatVerificarMeta(db, tenantId, logFn) {
   // "Taxa por dia" não desliga: só lança o Pix que acabou de entrar como abatimento
   if (cfg.modo === 'percentual') { _pixTaxaSincronizarPix(db, tenantId, cfg.desde); return false }
   const soma = _pixPlatSoma(db, tenantId, cfg.desde)
+  // "Meta de valor": desliga quando o que entrou chega na meta
+  if (cfg.modo === 'meta') { if (!(cfg.meta > 0) || soma.aprovado + 0.001 < cfg.meta) return false }
   // "Uma vez": desliga depois do último Pix programado (1 ou 2)
-  if (soma.qtd_aprovado < cfg.qtd) return false
+  else if (soma.qtd_aprovado < cfg.qtd) return false
   try {
     const r = db.prepare(`UPDATE tenants SET pix_conta_plataforma=0, pix_plat_concluido_em=datetime('now')
       WHERE id=? AND COALESCE(pix_conta_plataforma,0)=1`).run(tenantId)
@@ -1325,9 +1340,44 @@ function _pixPlatVerificarMeta(db, tenantId, logFn) {
   } catch { return false }
 }
 
+// Meta de valor: já é a vez de um Pix ir para a plataforma? O primeiro vai
+// logo; depois de cada um, precisam passar N Pix para a loja. N é sorteado
+// entre pular_min e pular_max, mas fixo para cada intervalo (a mesma conta dá
+// o mesmo N), então não muda a cada Pix gerado nem depois de reiniciar.
+function _pixPlatMetaVez(db, tenantId, cfg) {
+  try {
+    const d = cfg.desde || '1970-01-01 00:00:00'
+    const plat = db.prepare(`SELECT COUNT(*) AS q, MAX(created_at) AS ult FROM pagamentos_pix
+      WHERE tenant_id=? AND COALESCE(via_plataforma,0)=1 AND created_at >= ?
+        AND (status='aprovado' OR (status='pendente' AND created_at >= datetime('now', '${PIX_PLAT_JANELA_PENDENTE}')))`).get(tenantId, d)
+    if (!plat || !plat.q) return true
+    // Pix que foram para a loja depois do último da plataforma (um por pedido;
+    // recusado/cancelado não conta)
+    const loja = db.prepare(`SELECT COUNT(DISTINCT COALESCE(CAST(order_id AS TEXT), mp_payment_id)) AS q FROM pagamentos_pix
+      WHERE tenant_id=? AND COALESCE(via_plataforma,0)=0 AND created_at > ? AND status NOT IN ('rejeitado','cancelado')`).get(tenantId, plat.ult)?.q || 0
+    const a = cfg.pular_min, b = Math.max(a, cfg.pular_max)
+    let h = 2166136261
+    for (const ch of `${tenantId}|${d}|${plat.q}`) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0 }
+    return loja >= a + (h % (b - a + 1))
+  } catch { return false }
+}
+
 // Este Pix pode ir para a conta da plataforma? (faixa de valor + meta)
 function _pixPlatPodeUsar(db, tenantId, cfg, valor) {
   const v = parseFloat(valor) || 0
+  if (cfg.modo === 'meta') {
+    if (!(cfg.meta > 0)) return false
+    const soma = _pixPlatSoma(db, tenantId, cfg.desde)
+    if (soma.aprovado + 0.001 >= cfg.meta) { _pixPlatVerificarMeta(db, tenantId); return false }
+    // Um de cada vez
+    if (soma.qtd_pendente >= 1 || _pixPlatReservado(tenantId) > 0) return false
+    if (cfg.min > 0 && v + 0.001 < cfg.min) return false
+    // O último pode passar da meta: até o "Pix até" da faixa, ou R$ 50 a mais do que falta
+    const falta = cfg.meta - soma.aprovado
+    const teto = cfg.max > 0 ? cfg.max : falta + 50
+    if (v <= 0 || v - 0.001 > teto) return false
+    return _pixPlatMetaVez(db, tenantId, cfg)
+  }
   if (cfg.modo === 'percentual') {
     // Um de cada vez; só enquanto há saldo a cobrar; e o Pix não pode passar
     // do que falta mais o limite de sobra (a sobra vira crédito para amanhã)
@@ -9390,7 +9440,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
           const _ps = _pixPlatSoma(db, t.id, _pc.desde)
           linha.pix_plat = { meta: _pc.meta, min: _pc.min, max: _pc.max, desde: _pc.desde, concluido_em: _pc.concluido_em,
             entrou: _ps.aprovado, qtd: _ps.qtd_aprovado, pendente: _pc.ligado ? _ps.pendente : 0, qtd_pendente: _pc.ligado ? _ps.qtd_pendente : 0,
-            modo: _pc.modo, qtd_programada: _pc.qtd, dias: _pc.dias }
+            modo: _pc.modo, qtd_programada: _pc.qtd, dias: _pc.dias, pular_min: _pc.pular_min, pular_max: _pc.pular_max }
           if (_pc.modo === 'percentual') {
             try { _pixTaxaSincronizarPix(db, t.id, _pc.desde) } catch {}
             linha.pix_plat.pct = _pc.pct; linha.pix_plat.base = _pc.base; linha.pix_plat.sobra = _pc.sobra
@@ -10242,10 +10292,13 @@ module.exports = async function handleRoutes(req, res, ctx) {
     if (!tid) { send(res, 400, { error: 'tenant_id obrigatório' }); return true }
     // Meta e faixa de valor do Pix (só ao ligar)
     const _r2 = (v) => Math.round((parseFloat(String(v ?? '').replace(',', '.')) || 0) * 100) / 100
-    // Um Pix por vez (não acumula): a meta não é mais usada, fica 0
-    const meta = 0, vMin = _r2(body?.min), vMax = _r2(body?.max)
-    // Programação: "uma vez" (1 ou 2 Pix) ou "todo dia" (1 ou 2 por dia)
-    const modo = body?.modo === 'diario' || body?.modo === 'percentual' ? body.modo : 'unico'
+    // Programação: "uma vez" (1 ou 2 Pix), "todo dia" (1 ou 2 por dia),
+    // "taxa por dia" ou "meta de valor"
+    const modo = body?.modo === 'diario' || body?.modo === 'percentual' || body?.modo === 'meta' ? body.modo : 'unico'
+    // A meta só vale no modo "meta de valor"
+    const meta = modo === 'meta' ? _r2(body?.meta) : 0, vMin = _r2(body?.min), vMax = _r2(body?.max)
+    const pularMin = Math.min(20, Math.max(0, parseInt(body?.pular_min ?? 2) || 0))
+    const pularMax = Math.min(20, Math.max(pularMin, parseInt(body?.pular_max ?? 4) || 0))
     // Taxa por dia (%): porcentagem, base e limite de sobra
     const pct = _r2(body?.pct ?? 7), baseTaxa = body?.base === 'pix' ? 'pix' : 'todas', sobra = _r2(body?.sobra ?? 15)
     const qtd = Math.min(2, Math.max(1, parseInt(body?.qtd) || 1))
@@ -10256,6 +10309,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
       if (modo === 'diario' && !dias) { send(res, 400, { error: 'Escolha pelo menos um dia da semana.' }); return true }
       if (modo === 'percentual' && (!(pct > 0) || pct > 50)) { send(res, 400, { error: 'A porcentagem precisa ser maior que 0 e no máximo 50%.' }); return true }
       if (modo === 'percentual' && (sobra < 0 || sobra > 1000)) { send(res, 400, { error: 'Confira o limite de sobra.' }); return true }
+      if (modo === 'meta' && (!(meta > 0) || meta > 100000)) { send(res, 400, { error: 'Coloque o valor da meta.' }); return true }
     }
     try {
       const t = db.prepare('SELECT id, nome, slug FROM tenants WHERE id=?').get(tid)
@@ -10271,10 +10325,14 @@ module.exports = async function handleRoutes(req, res, ctx) {
         // "Taxa por dia": editar com ela já ligada mantém o começo (não perde
         // a cobrança de ontem nem os abatimentos); o saldo é sempre contínuo.
         const _antes = _pixPlatConfig(db, tid)
-        const _manterDesde = modo === 'percentual' && _antes.ligado && _antes.modo === 'percentual' && _antes.desde
+        const _manterDesde = (modo === 'percentual' || modo === 'meta') && _antes.ligado && _antes.modo === modo && _antes.desde
         db.prepare(`UPDATE tenants SET pix_conta_plataforma=1, pix_plat_meta=?, pix_plat_min=?, pix_plat_max=?,
           pix_plat_desde=${_manterDesde ? 'pix_plat_desde' : "datetime('now')"}, pix_plat_concluido_em=NULL WHERE id=?`).run(meta, modo === 'percentual' ? null : (vMin || null), modo === 'percentual' ? null : (vMax || null), tid)
         if (modo === 'percentual' && !_manterDesde) { try { db.prepare("UPDATE tenants SET pix_plat_pix_desde=datetime('now') WHERE id=?").run(tid) } catch {} }
+        if (modo === 'meta') {
+          try { db.prepare('UPDATE tenants SET pix_plat_pular_min=?, pix_plat_pular_max=? WHERE id=?').run(pularMin, pularMax, tid) }
+          catch (e) { send(res, 500, { error: 'O banco ainda não foi atualizado para a meta de valor. Reinicie o sistema e tente de novo.' }); return true }
+        }
         if (modo === 'percentual') {
           try { db.prepare('UPDATE tenants SET pix_plat_pct=?, pix_plat_base=?, pix_plat_sobra=? WHERE id=?').run(pct, baseTaxa, sobra, tid) }
           catch (e) { send(res, 500, { error: 'O banco ainda não foi atualizado para a taxa por dia. Reinicie o sistema e tente de novo.' }); return true }
@@ -10290,14 +10348,16 @@ module.exports = async function handleRoutes(req, res, ctx) {
       }
       marcarDirty()
       _registrarAudit(adm, { acao: ligar ? 'pix_na_conta_plataforma_ligar' : 'pix_na_conta_plataforma_desligar', alvo_tipo: 'tenant', alvo_id: tid, alvo_nome: t.nome || t.slug || tid,
-        detalhes: ligar ? (modo === 'percentual' ? { modo, pct, base: baseTaxa, sobra } : { modo, qtd, dias: modo === 'diario' ? dias : undefined, min: vMin || null, max: vMax || null }) : undefined }, req.headers)
+        detalhes: ligar ? (modo === 'percentual' ? { modo, pct, base: baseTaxa, sobra } : modo === 'meta' ? { modo, meta, pular_min: pularMin, pular_max: pularMax, min: vMin || null, max: vMax || null } : { modo, qtd, dias: modo === 'diario' ? dias : undefined, min: vMin || null, max: vMax || null }) : undefined }, req.headers)
       const _faixaTxt = `de R$${vMin.toFixed(2)} a ${vMax ? 'R$' + vMax.toFixed(2) : 'sem máximo'}`
       log('💳', `[ADMIN] Pix da loja ${t.nome || tid} ${!ligar ? 'voltou para a conta da loja'
         : modo === 'percentual' ? `agora: taxa de ${pct}% por dia sobre ${baseTaxa === 'pix' ? 'os Pix online' : 'todas as vendas'} (sobra até R$${sobra.toFixed(2)}) — Pix vão para a conta da plataforma até cobrir o saldo`
         : modo === 'diario' ? `agora: ${qtd}x por dia (dias ${dias}), um depois do outro, Pix ${_faixaTxt} cai na conta da plataforma`
+        : modo === 'meta' ? `agora: meta de R$${meta.toFixed(2)}, Pix ${_faixaTxt} espaçados (pula de ${pularMin} a ${pularMax} Pix da loja) caem na conta da plataforma até a meta`
         : `agora: os próximos ${qtd} Pix (um de cada vez) ${_faixaTxt} caem na conta da plataforma`}`)
       send(res, 200, { ok: true, tenant_id: tid, ativo: ligar, min: ligar ? vMin : undefined, max: ligar ? vMax : undefined,
         modo: ligar ? modo : undefined, qtd: ligar ? qtd : undefined, dias: ligar && modo === 'diario' ? dias : undefined,
+        meta: ligar && modo === 'meta' ? meta : undefined,
         pct: ligar && modo === 'percentual' ? pct : undefined, base: ligar && modo === 'percentual' ? baseTaxa : undefined, sobra: ligar && modo === 'percentual' ? sobra : undefined })
     } catch (e) { log('❌', '/api/admin/pix-geral/plataforma erro:', e.message); send(res, 500, { error: e.message }) }
     return true

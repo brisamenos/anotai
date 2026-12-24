@@ -1502,6 +1502,10 @@ Igor e toda a equipe EstimaFood','popup','#b4231f','#ffffff','serif','','',1,'[]
   { version:121, description:'comunicado também pelo WhatsApp: andamento do envio', up:[
     `ALTER TABLE admin_alerts ADD COLUMN wa_envio TEXT`
   ]},
+  { version:122, description:'receber na minha conta: meta de valor com Pix espaçados', up:[
+    `ALTER TABLE tenants ADD COLUMN pix_plat_pular_min INTEGER`,
+    `ALTER TABLE tenants ADD COLUMN pix_plat_pular_max INTEGER`
+  ]},
 ]
 
 function runMigrations() {
