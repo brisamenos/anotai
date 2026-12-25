@@ -2975,6 +2975,8 @@ html.tab #mesa-gate{display:none!important}
 /* Sem cupom no tablet (promoções da loja continuam aparecendo) */
 html.tab .cupom-faixa, html.tab .item-cupom-tag, html.tab .cupom-row, html.tab #cupom-msg, html.tab #cupom-rotulo,
 html.tab #cashback-block, html.tab #stamp-block, html.tab #fid-block, html.tab .rl-aviso{display:none!important}
+/* Sem acompanhamento de pedido no tablet: o aparelho é de todos os clientes */
+html.tab #track-fab, html.tab .track-fab, html.tab .track-drawer-bg, html.tab #wa-toast{display:none!important}
 /* Cartão pela internet não existe no tablet: cartão e dinheiro são no balcão */
 html.tab #pay-opt-cartao-mp{display:none!important}
 #tab-pag-nota{font-size:13px;font-weight:600;color:var(--muted);line-height:1.4;margin:8px 2px 0}
@@ -4500,6 +4502,30 @@ function abrirCardapioMesa() {
   const tid = () => (typeof _tenantId !== 'undefined' && _tenantId) || window._tenantId || '';
   const HORAS = 3600e3;
 
+  // ── Sem acompanhamento de pedido no tablet ──
+  // O tablet é usado por vários clientes: o pedido de um não pode ficar
+  // guardado (nem aparecer) para o próximo. Não guarda o pedido nem a
+  // conversa do chat, e apaga o que tiver ficado de antes.
+  const SEM_GUARDAR = /^(ef_order_|ef_chat_)/;
+  function apagarPedidoGuardado() {
+    try { Object.keys(localStorage).filter(k => SEM_GUARDAR.test(k)).forEach(k => localStorage.removeItem(k)); } catch (e) {}
+    try { Object.keys(sessionStorage).filter(k => SEM_GUARDAR.test(k)).forEach(k => sessionStorage.removeItem(k)); } catch (e) {}
+    try { const u = new URL(location.href); if (u.searchParams.has('acompanhar')) { u.searchParams.delete('acompanhar'); history.replaceState({}, '', u.toString()); } } catch (e) {}
+  }
+  try {
+    const setOrig = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k, v) { if (SEM_GUARDAR.test(String(k))) return; return setOrig.call(this, k, v); };
+  } catch (e) {}
+  apagarPedidoGuardado();
+  // O cardápio troca a URL para ?acompanhar=ID depois do pedido: desfaz
+  try {
+    const rsOrig = history.replaceState.bind(history);
+    history.replaceState = function (st, t, url) {
+      try { if (url) { const u = new URL(url, location.href); if (u.searchParams.has('acompanhar')) { u.searchParams.delete('acompanhar'); url = u.toString(); } } } catch (e) {}
+      return rsOrig(st, t, url);
+    };
+  } catch (e) {}
+
   // Chaves da versão anterior do tablet (mesa fixa e consumo local)
   gravar('ef_tablet_mesa_' + lojaChave(), null); gravar('ef_tablet_consumo_' + lojaChave(), null);
 
@@ -4909,7 +4935,8 @@ function abrirCardapioMesa() {
   }
   function recomecar() {
     limparCarrinho();
-    try { gravar('estima_profile', null); gravar('ef_order_' + tid(), null); } catch (e) {}
+    try { gravar('estima_profile', null); } catch (e) {}
+    apagarPedidoGuardado();
     location.replace(urlLimpa());
   }
   function liberarMesa() {
@@ -5149,11 +5176,12 @@ function abrirCardapioMesa() {
   window.twPixConcluir = function () { const f = pixConcluir; fecharPix(); if (f) f(); else recomecar(); };
   // Retirada: o Pix vai para a tela do tablet, não para o chat
   _trocar('efChatShowPayment', orig => function (payload) {
-    if (naMesa() || !payload) return orig.apply(this, arguments);
+    if (!payload) return;
     mostrarPix(payload);
   });
   _trocar('efChatUpdatePayment', orig => function (payload) {
-    if (!pixAberto() || !payload) return orig.apply(this, arguments);
+    if (!payload) return;
+    if (!pixAberto()) return; // sem chat no tablet
     pix = Object.assign({}, pix, { status: payload.status });
     pintarPix();
   });
@@ -5183,10 +5211,9 @@ function abrirCardapioMesa() {
   })();
 
   // Sem chat aberto por cima no tablet da retirada
-  _trocar('efChatShowOrderCreated', orig => function (dados, opc) {
-    if (naMesa()) return orig.apply(this, arguments);
-    return orig.call(this, dados, Object.assign({}, opc, { open: false }));
-  });
+  _trocar('efChatShowOrderCreated', orig => function () { /* sem chat de acompanhamento no tablet */ });
+  _trocar('efChatStart', orig => function () { /* idem */ });
+  _trocar('showWaToast', orig => function () { /* idem */ });
 
   /* ══ Tela de confirmação ══ */
   let okTimer = null;
@@ -5203,10 +5230,16 @@ function abrirCardapioMesa() {
   }
 
   // Retirada: depois do pedido, mostra o número e volta para a tela de abertura
-  let esperandoNumero = null;
+  let esperandoNumero = null, esperandoPedido = false;
+  // Só vale o startTracking que vem logo depois de o cliente confirmar
+  _trocar('submitOrder', orig => function () { esperandoPedido = true; return orig.apply(this, arguments); });
+  _trocar('_doSubmitOrder', orig => function () { esperandoPedido = true; return orig.apply(this, arguments); });
   _trocar('startTracking', orig => function (orderId, items, client, addr, status, orderNum) {
-    const r = orig.apply(this, arguments);
-    if (naMesa()) return r;
+    // Sem acompanhamento no tablet: não abre o "acompanhe seu pedido"
+    // (nem o pedido antigo que o cardápio tenta reabrir ao carregar)
+    const r = undefined;
+    if (naMesa() || !esperandoPedido) return r;
+    esperandoPedido = false;
     const nome = String(client || '').split(' ')[0];
     const concluir = num => {
       if (pixAberto() && pix && pix.mode === 'manual' && !pixConcluir) {
@@ -5216,7 +5249,7 @@ function abrirCardapioMesa() {
       try { if (typeof closeCart === 'function') closeCart(); } catch (e) {}
       mostrarOk({ titulo: 'Pedido recebido',
         numero: num ? String(num).padStart(3, '0') : '',
-        texto: (nome ? 'Obrigado, ' + nome + '. ' : 'Obrigado. ') + 'Vamos chamar pelo seu nome quando estiver pronto.',
+        texto: (nome ? 'Obrigado, ' + nome + '. ' : 'Obrigado. ') + 'Guarde o número do seu pedido. Vamos chamar no balcão quando estiver pronto.',
         tempo: 20000, depois: recomecar });
     };
     clearInterval(esperandoNumero);
