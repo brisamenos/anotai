@@ -4598,6 +4598,7 @@ function abrirCardapioMesa() {
 
   // Pedido: na mesa abre o pedido da mesa; na retirada, o fechamento normal só com retirada
   _trocar('openCart', orig => function () {
+    atualizarStatusLoja();
     if (naMesa()) { abrirPedidoMesa(); return; }
     semCupom();
     if (typeof deliveryType !== 'undefined' && deliveryType !== 'retirada' && typeof setDelivery === 'function') setDelivery('retirada');
@@ -5296,6 +5297,25 @@ function abrirCardapioMesa() {
     mostrarTela('abertura');
   }
   ['pointerdown', 'touchstart', 'keydown', 'wheel', 'scroll'].forEach(ev => window.addEventListener(ev, () => { if (!tw.classList.contains('on')) mexeu(); }, { passive: true, capture: true }));
+
+  /* ══ Loja aberta ou fechada: confere de novo sozinho ══
+     O tablet fica ligado o dia todo com a página aberta. O cardápio só
+     calcula "aberta/fechada" quando carrega (ou quando chega um aviso em
+     tempo real, que às vezes se perde). Assim, um tablet ligado antes do
+     horário de abrir, ou com o horário mudado no gestor, continuava
+     "fechado". Agora busca o horário e o status no servidor a cada minuto,
+     ao tocar para abrir o menu e ao abrir o pedido. */
+  let statusEmAndamento = false;
+  function atualizarStatusLoja() {
+    if (statusEmAndamento || typeof sb === 'undefined' || typeof applyStatus !== 'function') return Promise.resolve();
+    statusEmAndamento = true;
+    return Promise.resolve(sb.from('store_config').select('store_open,horarios_config').single())
+      .then(r => { const c = r && r.data; if (c) applyStatus(c.store_open, c.horarios_config); })
+      .catch(() => {})
+      .finally(() => { statusEmAndamento = false; });
+  }
+  setInterval(atualizarStatusLoja, 60e3);
+  _trocar('twAbrirMenu', orig => function () { atualizarStatusLoja(); return orig.apply(this, arguments); });
 
   /* ══ Parado 4 minutos sem finalizar: recomeça do zero ══
      Limpa o que ficou no pedido, fecha o que estiver aberto e volta para a
