@@ -3785,6 +3785,28 @@ Use no seu próximo pedido.</textarea>
         <div id="impressoras-list" style="padding:12px 16px;display:flex;flex-direction:column;gap:8px">
           <!-- Preenchido por JS -->
         </div>
+
+        <!-- Modo texto: só aparece dentro do EstimaFood Print (vale para este computador) -->
+        <div id="print-texto-box" style="display:none;padding:14px 20px;border-top:1px solid var(--border)">
+          <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer">
+            <input type="checkbox" id="print-texto-chk" onchange="printTextoSalvar()" style="width:18px;height:18px;margin-top:1px;flex-shrink:0;accent-color:#3b82f6">
+            <span>
+              <span style="display:block;font-weight:700;font-size:13px">Imprimir em modo texto</span>
+              <span style="display:block;font-size:11.5px;color:var(--muted);line-height:1.5;margin-top:2px">Ligue se a impressora térmica solta caracteres estranhos no meio do cupom. O cupom sai com a letra da própria impressora. Vale só para este computador.</span>
+            </span>
+          </label>
+          <div id="print-texto-extra" style="display:none;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;padding-left:28px">
+            <label for="print-texto-cols" style="font-size:11.5px;color:var(--muted)">Letras por linha</label>
+            <select id="print-texto-cols" class="form-input" onchange="printTextoSalvar()" style="width:auto;font-size:12px;padding:5px 8px">
+              <option value="0">Automático</option>
+              <option value="48">48</option>
+              <option value="42">42</option>
+              <option value="32">32</option>
+            </select>
+            <button type="button" class="btn bg" style="font-size:11px;padding:6px 12px" onclick="printTextoTeste()">Imprimir teste</button>
+          </div>
+          <div id="print-texto-velho" style="display:none;font-size:11.5px;color:#f59e0b;margin-top:8px;padding-left:28px">Atualize o EstimaFood Print deste computador para a versão 1.10.44 ou mais nova para usar esta opção.</div>
+        </div>
       </div>
 
       <!-- ── SEÇÃO 2: ROTEAMENTO DE IMPRESSÃO ──── -->

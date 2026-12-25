@@ -6289,7 +6289,9 @@ async function testPrint() {
       { qty:1, name:'Batata Frita', price:10, cat:'Porcoes', cat_key:'Porcoes' }
     ];
   })();
-  const ex = { id:99, client:'TESTE IMPRESSÃO', addr:'Balcão', mesa_num:null, pag:'PIX', taxa:5, total:23,
+  // id diferente a cada teste: com o id fixo, o servidor achava que o segundo
+  // teste era repetido do primeiro e não imprimia
+  const ex = { id:Date.now(), num:99, client:'TESTE IMPRESSÃO', addr:'Balcão', mesa_num:null, pag:'PIX', taxa:5, total:23,
     items: sampleItems };
   await printOrder(ex);
   sbToast('ok', 'Enviando para impressora...');
@@ -6872,6 +6874,47 @@ async function salvarCalibracao() {
   }
 }
 
+// ── Modo texto (EstimaFood Print 1.10.44+) ──
+// O cupom vai para a térmica como texto (ESC/POS) em vez de imagem. Resolve
+// impressora que solta linhas de caracteres estranhos no meio do cupom.
+// Chamada a cada mudança da tela: só mexe no que for diferente.
+function _printTextoPintar(cfg) {
+  const box = document.getElementById('print-texto-box'); if (!box) return;
+  const temNoApp = typeof cfg.modoTexto === 'boolean';
+  const mostrar = (id, v) => { const el = document.getElementById(id); if (el && el.style.display !== v) el.style.display = v; };
+  const chk = document.getElementById('print-texto-chk'), cols = document.getElementById('print-texto-cols');
+  mostrar('print-texto-box', '');
+  if (chk.disabled === temNoApp) chk.disabled = !temNoApp;
+  chk.checked = !!cfg.modoTexto;
+  if (document.activeElement !== cols) cols.value = String(cfg.textoColunas || 0);
+  mostrar('print-texto-extra', cfg.modoTexto ? 'flex' : 'none');
+  mostrar('print-texto-velho', temNoApp ? 'none' : '');
+}
+async function printTextoSalvar() {
+  if (!window.ElectronPrint?.saveConfig) return;
+  const ligado = document.getElementById('print-texto-chk').checked;
+  try {
+    await window.ElectronPrint.saveConfig({ modoTexto: ligado, textoColunas: parseInt(document.getElementById('print-texto-cols').value) || 0 });
+    _printTextoPintar(await window.ElectronPrint.getConfig());
+    sbToast('ok', ligado ? 'Modo texto ligado neste computador. Imprima um teste.' : 'Modo texto desligado neste computador');
+  } catch (e) { sbToast('err', 'Não consegui salvar: ' + e.message); }
+}
+window.printTextoSalvar = printTextoSalvar;
+// Teste direto na impressora deste computador; diz se saiu mesmo em texto
+async function printTextoTeste() {
+  if (!window.ElectronPrint?.printHtml) return;
+  const ex = { id: 99, num: 99, client: 'João da Conceição', addr: 'Retirada', pag: 'dinheiro', taxa: 0, total: 42.5, created_at: new Date().toISOString(),
+    items: [{ qty: 1, name: 'Açaí 500ml', price: 25, cat: 'Açaí', cat_key: 'Açaí', obs: 'Adicionais: Granola, Leite em pó' }, { qty: 2, name: 'Pão de queijo', price: 8.75, cat: 'Lanches', cat_key: 'Lanches' }] };
+  const cfg = _getPrintConfig();
+  const fmt = localStorage.getItem('printFormat') || _printFormat || '80mm';
+  const r = await window.ElectronPrint.printHtml(_wrapTicketHtml(_buildTicketHtml(ex, cfg).principal, cfg.fontSize), {
+    printer: _printPrinter || '', paperWidth: fmt === '58mm' ? 58 : 80 }).catch(e => ({ ok: false, error: e?.message }));
+  if (!r || r.ok === false) sbToast('err', 'Não imprimiu: ' + ((r && r.error) || 'falhou'));
+  else if (r.modo === 'texto') sbToast('ok', 'Teste enviado em modo texto');
+  else sbToast('warn', 'O modo texto não foi aceito por esta impressora. O teste saiu como imagem.');
+}
+window.printTextoTeste = printTextoTeste;
+
 // Carrega os valores salvos nos campos de calibração.
 // Também pode ser chamada manualmente depois de salvar pra confirmar os valores.
 async function carregarCalibracao() {
@@ -6883,6 +6926,7 @@ async function carregarCalibracao() {
     const pr = document.getElementById('calib-printable-width');
     if (pw && cfg.paperWidth) pw.value = String(cfg.paperWidth);
     if (pr) pr.value = (cfg.printableWidth && Number(cfg.printableWidth) > 0) ? String(cfg.printableWidth) : '';
+    _printTextoPintar(cfg);
   } catch (e) {
     console.warn('carregarCalibracao:', e);
   }
