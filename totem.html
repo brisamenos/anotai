@@ -2975,6 +2975,8 @@ html.tab #mesa-gate{display:none!important}
 /* Sem cupom no tablet (promoções da loja continuam aparecendo) */
 html.tab .cupom-faixa, html.tab .item-cupom-tag, html.tab .cupom-row, html.tab #cupom-msg, html.tab #cupom-rotulo,
 html.tab #cashback-block, html.tab #stamp-block, html.tab #fid-block, html.tab .rl-aviso{display:none!important}
+/* Sem agendamento no tablet */
+html.tab #agnd-horario-block{display:none!important}
 /* Sem acompanhamento de pedido no tablet: o aparelho é de todos os clientes */
 html.tab #track-fab, html.tab .track-fab, html.tab .track-drawer-bg, html.tab #wa-toast{display:none!important}
 /* Cartão pela internet não existe no tablet: cartão e dinheiro são no balcão */
@@ -5029,7 +5031,8 @@ function abrirCardapioMesa() {
       limparCarrinho();
       $('tw-pedido-obs').value = '';
       twFechar('tw-pedido');
-      mostrarOk({ titulo: 'Pedido enviado', texto: `A cozinha já recebeu ${qtd === 1 ? '1 item' : qtd + ' itens'} da mesa ${sessao.mesa}.`, tempo: 4500 });
+      mostrarOk({ titulo: 'Pedido enviado', texto: `A cozinha já recebeu ${qtd === 1 ? '1 item' : qtd + ' itens'} da mesa ${sessao.mesa}.`, tempo: 4500,
+        depois: () => { voltarAoInicioDoCardapio(); mostrarTela('abertura'); } });
       vigiarMesa();
     } catch (e) {
       $('tw-pedido-erro').textContent = e.message || 'Não consegui enviar o pedido. Tente de novo.';
@@ -5185,6 +5188,13 @@ function abrirCardapioMesa() {
     pix = Object.assign({}, pix, { status: payload.status });
     pintarPix();
   });
+  // Sem agendamento no tablet: o cliente está na loja, o pedido é para agora.
+  // Com a loja fechada no sistema, o pedido não vai (em vez de virar agendado).
+  _trocar('_agendamentoDisponivel', orig => function () { return false; });
+  _trocar('_agEscolhaAtiva', orig => function () { return false; });
+  _trocar('confirmarAgendamento', orig => function () { aviso('A loja está fechada no sistema agora. Chame um atendente.'); });
+  try { _pedidoAgendadoPara = null; _agHoraIso = ''; _agModo = 'asap'; } catch (e) {}
+
   // Retirada no tablet: cartão e dinheiro são pagos no balcão. Sem a janela
   // "pagar agora ou no balcão" e sem a pergunta do troco.
   _trocar('setPay', orig => function (el) {
@@ -5286,6 +5296,24 @@ function abrirCardapioMesa() {
     mostrarTela('abertura');
   }
   ['pointerdown', 'touchstart', 'keydown', 'wheel', 'scroll'].forEach(ev => window.addEventListener(ev, () => { if (!tw.classList.contains('on')) mexeu(); }, { passive: true, capture: true }));
+
+  /* ══ Parado 4 minutos sem finalizar: recomeça do zero ══
+     Limpa o que ficou no pedido, fecha o que estiver aberto e volta para a
+     tela inicial. Na mesa, o tablet continua na mesma mesa. Não mexe na tela
+     do Pix (tem o próprio limite) nem na confirmação do pedido. */
+  const RESET_MS = 4 * 60e3;
+  let resetTimer = null;
+  function armarReset() { clearTimeout(resetTimer); resetTimer = setTimeout(resetPorInatividade, RESET_MS); }
+  function resetPorInatividade() {
+    if (pixAberto() || $('tw-ok').classList.contains('on') || enviando) { armarReset(); return; }
+    const temPedido = typeof cart !== 'undefined' && cart.length;
+    const naAbertura = tw.classList.contains('on') && tw.dataset.tela === 'abertura';
+    if (naAbertura && !temPedido) { armarReset(); return; }
+    if (!naMesa()) salvarSessao(null);
+    recomecar(); // limpa o pedido e recarrega já na tela inicial
+  }
+  ['pointerdown', 'touchstart', 'keydown', 'wheel', 'scroll', 'input'].forEach(ev => window.addEventListener(ev, armarReset, { passive: true, capture: true }));
+  armarReset();
 
   // Começo: tela de abertura sempre na frente
   tw.addEventListener('click', e => { if (tw.dataset.tela === 'abertura' && !e.target.closest('#tw-modo, #tw-mesas')) twAbrirMenu(); });
