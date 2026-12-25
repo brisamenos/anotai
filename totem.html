@@ -3177,6 +3177,48 @@ html.tw-ck .drawer-bg{visibility:hidden!important;opacity:0!important}
 .ck-seguir:disabled{opacity:.4;box-shadow:none;cursor:default}
 @media (max-width:560px){ .ck-pags{grid-template-columns:1fr} .ck-pag{min-height:84px;flex-direction:row} }
 
+/* Adicionou ao pedido: janela no centro, fundo desfocado */
+#tw-add{position:fixed;inset:0;z-index:9500;display:none;align-items:center;justify-content:center;padding:24px;
+  background:rgba(12,10,16,.45);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+#tw-add.on{display:flex;animation:taFundo .25s ease}
+@keyframes taFundo{from{opacity:0}to{opacity:1}}
+.ta-caixa{width:min(560px,100%);background:var(--s1);color:var(--text);border-radius:30px;box-shadow:0 30px 90px rgba(0,0,0,.4);overflow:hidden;
+  animation:taEntra .42s cubic-bezier(.2,1.3,.4,1)}
+@keyframes taEntra{from{opacity:0;transform:translateY(30px) scale(.9)}to{opacity:1;transform:none}}
+.ta-topo{position:relative;padding:28px 28px 18px;display:flex;gap:18px;align-items:center}
+.ta-foto{position:relative;width:104px;height:104px;border-radius:24px;overflow:hidden;background:var(--s2);flex-shrink:0;box-shadow:0 10px 24px rgba(20,16,30,.14)}
+.ta-foto img{width:100%;height:100%;object-fit:cover}
+.ta-ok{position:absolute;left:84px;top:18px;width:40px;height:40px;border-radius:50%;background:#16a34a;color:#fff;display:flex;align-items:center;justify-content:center;
+  box-shadow:0 0 0 4px var(--s1);animation:taPop .5s .15s cubic-bezier(.2,1.6,.4,1) both}
+@keyframes taPop{from{transform:scale(0)}to{transform:scale(1)}}
+.ta-ok path{stroke-dasharray:24;stroke-dashoffset:24;animation:taRisco .35s .45s ease forwards}
+@keyframes taRisco{to{stroke-dashoffset:0}}
+.ta-txt{min-width:0}
+.ta-rot{font-size:14px;font-weight:800;color:#16a34a;margin-bottom:4px}
+.ta-nome{font-family:'Bricolage Grotesque','DM Sans',system-ui,sans-serif;font-size:26px;font-weight:800;letter-spacing:-.02em;line-height:1.1;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.ta-resumo{margin:0 28px;padding:14px 18px;border-radius:18px;background:var(--s2);display:flex;justify-content:space-between;align-items:center;font-size:16px;font-weight:700}
+.ta-resumo b{font-size:22px;font-weight:900;letter-spacing:-.02em}
+.ta-sug{padding:18px 28px 0}
+.ta-sug-tit{font-size:15px;font-weight:800;margin-bottom:10px}
+.ta-sug-lista{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.ta-s{border:1.5px solid var(--border2);border-radius:18px;padding:10px;background:var(--s1);cursor:pointer;text-align:left;font:inherit;color:inherit;display:flex;flex-direction:column;gap:6px}
+.ta-s-foto{width:100%;aspect-ratio:1;border-radius:12px;overflow:hidden;background:var(--s2)}
+.ta-s-foto img{width:100%;height:100%;object-fit:cover}
+.ta-s-nome{font-size:13px;font-weight:800;line-height:1.2;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:31px}
+.ta-s-pe{display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:800;color:var(--accent)}
+.ta-s-mais{width:30px;height:30px;border-radius:10px;background:var(--accent);color:var(--accent-ink,#fff);display:flex;align-items:center;justify-content:center;font-size:20px;line-height:1}
+.ta-s.feito{border-color:#16a34a;background:color-mix(in srgb,#16a34a 8%,var(--s1))}
+.ta-s.feito .ta-s-mais{background:#16a34a}
+.ta-botoes{display:flex;gap:12px;padding:22px 28px 26px}
+.ta-mais{flex:1;height:64px;border-radius:18px;border:1.5px solid var(--border2);background:var(--s1);color:var(--text);font:inherit;font-size:17px;font-weight:800;cursor:pointer}
+.ta-fim{flex:1.4;height:64px;border-radius:18px;border:none;background:var(--accent);color:var(--accent-ink,#fff);font:inherit;font-size:19px;font-weight:800;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;gap:10px;box-shadow:0 12px 30px color-mix(in srgb,var(--accent) 40%,transparent);animation:taPulsa 2.2s 1s ease-in-out infinite}
+@keyframes taPulsa{0%,100%{transform:none}50%{transform:scale(1.03)}}
+.ta-mais:active,.ta-fim:active{transform:scale(.97);animation:none}
+@media (max-width:560px){ .ta-sug-lista{grid-template-columns:repeat(2,1fr)} .ta-sug-lista .ta-s:nth-child(3){display:none} .ta-botoes{flex-direction:column-reverse} }
+@media (prefers-reduced-motion:reduce){ .ta-caixa,.ta-ok,.ta-fim{animation:none} .ta-ok path{stroke-dashoffset:0;animation:none} }
+
 /* Sair da mesa (garçom): segurar o botão para confirmar */
 #tw-sair .tw-janela{width:min(520px,100%)}
 #tw-sair-corpo{padding:0 28px 26px;display:flex;flex-direction:column;gap:14px}
@@ -3358,6 +3400,23 @@ html.tw-ck .drawer-bg{visibility:hidden!important;opacity:0!important}
       <button type="button" class="tw-x" onclick="twFechar('tw-consumo')" aria-label="Fechar"><svg width="16" height="16" viewBox="0 0 12 12" fill="none"><path d="M1 1l10 10M11 1L1 11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
     </div>
     <div class="tw-janela-corpo" id="tw-consumo-corpo"></div>
+  </div>
+</div>
+
+<!-- TABLET: adicionou ao pedido (janela no centro, fundo desfocado) -->
+<div id="tw-add" role="dialog" aria-modal="true" aria-labelledby="ta-nome" onclick="if(event.target===this)twAddFechar()">
+  <div class="ta-caixa">
+    <div class="ta-topo">
+      <div class="ta-foto" id="ta-foto"></div>
+      <span class="ta-ok" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M5 12.5l4.5 4.5L19 7.5" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      <div class="ta-txt"><div class="ta-rot">Adicionado ao seu pedido</div><div class="ta-nome" id="ta-nome"></div></div>
+    </div>
+    <div class="ta-resumo"><span id="ta-qtd">1 item no pedido</span><b id="ta-total">R$ 0,00</b></div>
+    <div class="ta-sug" id="ta-sug"><div class="ta-sug-tit">Combina com seu pedido</div><div class="ta-sug-lista" id="ta-sug-lista"></div></div>
+    <div class="ta-botoes">
+      <button type="button" class="ta-mais" onclick="twAddFechar()">Escolher mais</button>
+      <button type="button" class="ta-fim" onclick="twAddFinalizar()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M5 8h14l-1.2 11.2a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8L5 8z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M9 8V6a3 3 0 0 1 6 0v2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span id="ta-fim-txt">Finalizar pedido</span></button>
+    </div>
   </div>
 </div>
 
@@ -4691,6 +4750,65 @@ function abrirCardapioMesa() {
     return r;
   });
 
+  /* ══ Adicionou ao pedido: janela no centro com "Escolher mais" e "Finalizar" ══
+     No lugar do aviso pequeno e da sugestão que sobe de baixo. Aparece sempre
+     que o cliente põe algo no pedido (pelo + do cartão ou pela tela do
+     produto), com o fundo desfocado e o botão de finalizar bem à vista. */
+  const qtdCarrinho = () => (typeof cart !== 'undefined' ? cart : []).reduce((s, i) => s + (Number(i.qty) || 0), 0);
+  let addSugs = [];
+  function pintarAddResumo() {
+    const q = qtdCarrinho();
+    $('ta-qtd').textContent = q === 1 ? '1 item no pedido' : q + ' itens no pedido';
+    $('ta-total').textContent = brl(totalAgora());
+  }
+  function mostrarAdicionado(item) {
+    if (!item || pixAberto() || $('tw-ok').classList.contains('on')) return;
+    const vivo = (typeof allItems !== 'undefined' ? allItems : []).find(a => Number(a.id) === Number(item.id)) || item;
+    const img = item.image_url || vivo.image_url;
+    $('ta-foto').innerHTML = img ? `<img src="${esc(foto(img, 320))}" alt="">` : '';
+    $('ta-nome').textContent = item.name || vivo.name || '';
+    $('ta-fim-txt').textContent = naMesa() ? 'Ver pedido e enviar' : 'Finalizar pedido';
+    pintarAddResumo();
+    // Sugestões (bebida, sobremesa...) quando o cardápio tem
+    addSugs = [];
+    try {
+      if (typeof _sugCandidatos === 'function' && !(typeof _sugTipo === 'function' && _sugTipo(vivo) >= 2))
+        addSugs = (_sugCandidatos(vivo) || []).filter(o => !indisponivel(o)).slice(0, 3);
+    } catch (e) { addSugs = []; }
+    $('ta-sug').style.display = addSugs.length ? '' : 'none';
+    $('ta-sug-lista').innerHTML = addSugs.map((o, k) => `<button type="button" class="ta-s" data-k="${k}">
+        <div class="ta-s-foto">${o.image_url ? `<img src="${esc(foto(o.image_url, 240))}" alt="" loading="lazy">` : ''}</div>
+        <div class="ta-s-nome">${esc(o.name)}</div>
+        <div class="ta-s-pe"><span>${brl(o.price)}</span><span class="ta-s-mais">+</span></div>
+      </button>`).join('');
+    const ta = $('toast-area'); if (ta) ta.innerHTML = ''; // a janela já avisa
+    const el = $('tw-add'); el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+  }
+  $('ta-sug-lista').addEventListener('click', e => {
+    const b = e.target.closest('.ta-s'); if (!b) return;
+    const o = addSugs[+b.dataset.k]; if (!o) return;
+    if (typeof _precisaEscolherOpcoes === 'function' && _precisaEscolherOpcoes(o)) { twAddFechar(); if (typeof openItemModal === 'function') openItemModal(o.id); return; }
+    const c = cart.find(x => x.id === o.id && !x.obs);
+    if (c) c.qty++; else cart.push({ ...o, qty: 1, obs: '' });
+    try { updateCartFloat(); } catch (er) {}
+    b.classList.add('feito'); b.querySelector('.ta-s-mais').textContent = '✓';
+    pintarAddResumo();
+  });
+  window.twAddFechar = function () { $('tw-add').classList.remove('on'); };
+  window.twAddFinalizar = function () { twAddFechar(); if (typeof openCart === 'function') openCart(); };
+  // Pela tela do produto: o cardápio chama a sugestão logo depois de adicionar
+  _trocar('_sugestoesDepoisDeAdicionar', orig => function (item) { mostrarAdicionado(item); });
+  // Pelo + do cartão
+  _trocar('addToCart', orig => function (id) {
+    const antes = qtdCarrinho();
+    const r = orig.apply(this, arguments);
+    if (qtdCarrinho() > antes) {
+      const it = (typeof allItems !== 'undefined' ? allItems : []).find(a => Number(a.id) === Number(id));
+      setTimeout(() => mostrarAdicionado(it), 120);
+    }
+    return r;
+  });
+
   /* ══ Fechamento da retirada em 3 telas ══
      O fechamento normal é uma tela comprida e o botão de confirmar fica lá
      embaixo (muita gente não acha). No tablet: 1) itens, 2) nome,
@@ -5462,7 +5580,7 @@ function abrirCardapioMesa() {
     ocioso = setTimeout(tentarDescansar, (tab.cfg.descanso_seg || 60) * 1000);
   }
   function algoAberto() {
-    return !!document.querySelector('.modal-overlay.on, .drawer-bg.on, .track-drawer-bg.on, #tw-pedido.on, #tw-consumo.on, #tw-ok.on, #tw-pix.on, #tw-sair.on, #tw-ck.on, .sug-bg, .auth-overlay.on, .account-overlay.on, .pag-overlay.on, .troco-overlay.on, .rating-overlay.on, #store-info-overlay.on, #agendamento-overlay.on, #tab-bloqueio');
+    return !!document.querySelector('.modal-overlay.on, .drawer-bg.on, .track-drawer-bg.on, #tw-pedido.on, #tw-consumo.on, #tw-ok.on, #tw-pix.on, #tw-sair.on, #tw-ck.on, #tw-add.on, .sug-bg, .auth-overlay.on, .account-overlay.on, .pag-overlay.on, .troco-overlay.on, .rating-overlay.on, #store-info-overlay.on, #agendamento-overlay.on, #tab-bloqueio');
   }
   function tentarDescansar() {
     if (tw.classList.contains('on')) return;
