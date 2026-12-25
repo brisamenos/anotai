@@ -2784,13 +2784,15 @@ html.tab #search-panel, html.tab .search-toggle-btn{display:none!important}
 #tab-mesa-rot{font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;opacity:.55}
 #tab-mesa-txt{font-family:'Bricolage Grotesque','DM Sans',system-ui,sans-serif;font-size:30px;font-weight:800;letter-spacing:-.04em;line-height:1}
 #tab-mesa.retirada #tab-mesa-txt{font-family:inherit;font-size:15px;font-weight:800;letter-spacing:0;line-height:1.3}
+#tab-mesa-sair{display:none;margin-top:5px;font-size:10px;font-weight:700;opacity:.5;letter-spacing:.02em}
+#tab-mesa:not(.retirada) #tab-mesa-sair{display:block}
 .tab-acao{
-  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;width:100%;padding:10px 4px;border-radius:18px;cursor:pointer;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;width:100%;padding:8px 4px;border-radius:16px;cursor:pointer;
   background:rgba(255,255,255,.08);border:1.5px solid rgba(255,255,255,.12);color:#fff;font-family:inherit;font-size:12px;font-weight:800;
   letter-spacing:.02em;transition:transform .15s ease
 }
 .tab-acao:active{transform:scale(.95)}
-#tab-pedido{background:var(--accent);border-color:var(--accent);color:var(--accent-ink,#fff);padding:12px 4px;box-shadow:0 10px 24px color-mix(in srgb,var(--accent) 38%,transparent)}
+#tab-pedido{background:var(--accent);border-color:var(--accent);color:var(--accent-ink,#fff);padding:10px 4px;box-shadow:0 10px 24px color-mix(in srgb,var(--accent) 38%,transparent)}
 #tab-pedido .tab-ico{position:relative;display:flex}
 #tab-pedido-qtd{
   position:absolute;top:-8px;right:-12px;min-width:22px;height:22px;padding:0 6px;border-radius:99px;background:#fff;color:var(--accent);
@@ -2808,25 +2810,26 @@ html.tab .sticky-bar{
   scrollbar-width:none;
 }
 html.tab .sticky-bar::-webkit-scrollbar{display:none}
-html.tab #totem-sidebar-brand{border:none!important;margin:0 0 16px!important;padding:0!important;justify-content:center}
-html.tab #totem-sidebar-logo{width:58px!important;height:58px!important;border-radius:16px!important;background:#fff!important}
+html.tab #totem-sidebar-brand{border:none!important;margin:0 0 10px!important;padding:0!important;justify-content:center}
+html.tab #totem-sidebar-logo{width:46px!important;height:46px!important;border-radius:13px!important;background:#fff!important}
 html.tab #totem-sidebar-name{display:none}
 html.tab .cats-scroll, html.tab .cats-scroll.carousel{
-  display:flex;flex-direction:column;align-items:stretch;gap:12px;width:100%;padding:0;overflow:visible;flex:none;
+  display:flex;flex-direction:column;align-items:stretch;gap:7px;width:100%;padding:0;overflow:visible;flex:none;
 }
 html.tab .cats-scroll .cat-btn, html.tab .cats-scroll.carousel .cat-btn{
-  width:100%;min-height:96px;margin:0;padding:12px 6px 10px;border-radius:18px;border:none;
-  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;text-align:center;
+  width:100%;min-height:62px;margin:0;padding:8px 5px 7px;border-radius:14px;border:none;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-align:center;
   background:#fff;color:var(--accent);box-shadow:0 2px 0 rgba(0,0,0,.25);
-  font-size:11.5px;font-weight:800;line-height:1.15;letter-spacing:.2px;text-transform:uppercase;white-space:normal;word-break:break-word;
+  font-size:10.5px;font-weight:800;line-height:1.12;letter-spacing:.15px;text-transform:uppercase;white-space:normal;word-break:break-word;
   transition:transform .15s ease,background .15s ease;
 }
 html.tab .cats-scroll .cat-btn:active{transform:scale(.95)}
 html.tab .cats-scroll .cat-btn.on{background:var(--accent);color:var(--accent-ink,#fff);box-shadow:0 8px 22px color-mix(in srgb,var(--accent) 40%,transparent)}
-html.tab .cat-btn .tab-cat-ico{width:34px;height:34px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
-html.tab .cat-btn .tab-cat-ico img{width:40px;height:40px;border-radius:12px;object-fit:cover}
+html.tab .cat-btn .tab-cat-ico{width:24px;height:24px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+html.tab .cat-btn .tab-cat-ico svg{width:23px;height:23px}
+html.tab .cat-btn .tab-cat-ico img{width:28px;height:28px;border-radius:8px;object-fit:cover}
 html.tab .cat-btn .cat-btn-icon, html.tab .cat-btn .cat-btn-pill-icon{display:none!important}
-html.tab .cat-btn .tab-cat-nome{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;max-width:100%}
+html.tab .cat-btn .tab-cat-nome{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;max-width:100%}
 
 /* ── O que não faz sentido no tablet da mesa ── */
 html.tab .hero, html.tab .trust-bar, html.tab .bottom-nav, html.tab .cart-float, html.tab #cats-showcase{display:none!important}
@@ -2950,7 +2953,7 @@ html.tab #toast-area{bottom:32px;left:calc(50% + var(--tab-rail) / 2)}
 @media (max-width:820px){
   :root{ --tab-rail:100px; }
   #tab-pe{padding:10px 10px 12px}
-  html.tab .cats-scroll .cat-btn{min-height:86px;font-size:10.5px}
+  html.tab .cats-scroll .cat-btn{min-height:58px;font-size:10px}
   html.tab #menu-wrap{padding:4px 18px 32px}
   html.tab .promo-banner, html.tab .cupom-faixa, html.tab .closed-banner, html.tab .closed-banner-lg{margin-left:18px!important;margin-right:18px!important}
   html.tab .item-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
@@ -2958,8 +2961,9 @@ html.tab #toast-area{bottom:32px;left:calc(50% + var(--tab-rail) / 2)}
 @media (max-width:560px){
   :root{ --tab-rail:84px; }
   #tab-pedido-total{display:none}
-  html.tab .cats-scroll .cat-btn{min-height:76px;padding:10px 4px 8px;font-size:9.5px;border-radius:14px}
-  html.tab .cat-btn .tab-cat-ico{width:26px;height:26px}
+  html.tab .cats-scroll .cat-btn{min-height:54px;padding:7px 3px 6px;font-size:9px;border-radius:12px}
+  html.tab .cat-btn .tab-cat-ico{width:20px;height:20px}
+  html.tab .cat-btn .tab-cat-ico svg{width:20px;height:20px}
   html.tab .item-grid{grid-template-columns:1fr}
 }
 
@@ -3111,6 +3115,63 @@ html.tab.tw-aberto body{overflow:hidden}
 #tw-pedir-conta:disabled{opacity:.6;box-shadow:none}
 .tw-conta-pedida{margin-top:18px;padding:16px 18px;border-radius:16px;background:color-mix(in srgb,#16a34a 12%,transparent);color:#166534;font-size:15px;line-height:1.45;text-align:center}
 
+/* Pix da retirada: tela cheia com QR grande e copia e cola */
+#tw-pix{position:fixed;inset:0;z-index:9700;background:#f4f3f6;color:#17151b;display:none;align-items:center;justify-content:center;padding:28px}
+#tw-pix.on{display:flex}
+.tp-caixa{width:min(1080px,100%);max-height:calc(100vh - 56px);overflow:auto;background:#fff;border-radius:32px;box-shadow:0 30px 80px rgba(20,16,30,.14);
+  display:grid;grid-template-columns:minmax(300px,420px) 1fr;animation:tabJanela .3s cubic-bezier(.2,.9,.3,1)}
+.tp-qr-lado{background:var(--accent);color:var(--accent-ink,#fff);padding:34px 34px 30px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center}
+.tp-qr-tit{font-size:15px;font-weight:800;letter-spacing:.04em;opacity:.85}
+.tp-qr{width:min(340px,42vh,100%);aspect-ratio:1;background:#fff;border-radius:24px;padding:16px;display:flex;align-items:center;justify-content:center;box-shadow:0 18px 40px rgba(0,0,0,.22)}
+.tp-qr img,.tp-qr canvas{width:100%!important;height:100%!important;display:block;object-fit:contain;image-rendering:pixelated}
+.tp-qr .spin{width:42px;height:42px;border:4px solid #e5e2ea;border-top-color:var(--accent);border-radius:50%;animation:tpGira 1s linear infinite}
+@keyframes tpGira{to{transform:rotate(360deg)}}
+.tp-valor-rot{font-size:14px;font-weight:700;opacity:.8;margin-top:4px}
+.tp-valor{font-family:'Bricolage Grotesque','DM Sans',system-ui,sans-serif;font-size:46px;font-weight:800;letter-spacing:-.03em;line-height:1}
+.tp-info{padding:36px 40px 30px;display:flex;flex-direction:column;gap:18px;min-width:0}
+.tp-info h2{font-family:'Bricolage Grotesque','DM Sans',system-ui,sans-serif;font-size:36px;font-weight:800;letter-spacing:-.03em;line-height:1.05;margin:0}
+.tp-passos{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px;counter-reset:tp}
+.tp-passos li{counter-increment:tp;display:flex;gap:12px;align-items:center;font-size:16.5px;line-height:1.35;color:#3d3944}
+.tp-passos li::before{content:counter(tp);width:30px;height:30px;border-radius:50%;flex-shrink:0;background:color-mix(in srgb,var(--accent) 12%,#fff);color:var(--accent);
+  font-weight:800;font-size:15px;display:flex;align-items:center;justify-content:center}
+.tp-cc{border:1.5px solid #e6e3ea;border-radius:20px;padding:16px 18px;background:#faf9fb}
+.tp-cc-rot{font-size:14px;font-weight:800;margin-bottom:8px}
+.tp-cc-cod{font:600 13.5px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;color:#2a2730;word-break:break-all;max-height:84px;overflow:auto;
+  background:#fff;border:1px solid #ebe8ee;border-radius:12px;padding:10px 12px;-webkit-user-select:all;user-select:all}
+.tp-copiar{margin-top:12px;width:100%;height:60px;border-radius:16px;border:none;background:var(--accent);color:var(--accent-ink,#fff);font:inherit;font-size:18px;font-weight:800;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;gap:10px;box-shadow:0 12px 28px color-mix(in srgb,var(--accent) 34%,transparent);transition:transform .14s ease,background .2s}
+.tp-copiar:active{transform:scale(.985)}
+.tp-copiar.ok{background:#16a34a;box-shadow:0 12px 28px rgba(22,163,74,.3)}
+.tp-status{display:flex;align-items:center;gap:10px;font-size:15.5px;font-weight:700;color:#5a5562}
+.tp-status i{width:11px;height:11px;border-radius:50%;background:#f59e0b;flex-shrink:0;animation:tpPulso 1.4s ease-in-out infinite}
+@keyframes tpPulso{0%,100%{box-shadow:0 0 0 0 rgba(245,158,11,.5)}50%{box-shadow:0 0 0 8px rgba(245,158,11,0)}}
+.tp-status.pago{color:#15803d}.tp-status.pago i{background:#16a34a;animation:none}
+.tp-status.erro{color:#dc2626}.tp-status.erro i{background:#dc2626;animation:none}
+.tp-acoes{display:flex;gap:12px;flex-wrap:wrap;margin-top:auto}
+.tp-acoes button{height:52px;padding:0 22px;border-radius:14px;font:inherit;font-size:15px;font-weight:800;cursor:pointer}
+.tp-voltar{border:1.5px solid #e2dfe6;background:#fff;color:#4a4652}
+.tp-concluir{border:none;background:#17151b;color:#fff;flex:1}
+.tp-concluir[hidden]{display:none}
+@media (max-width:860px){
+  #tw-pix{padding:16px}
+  .tp-caixa{grid-template-columns:1fr;max-height:calc(100vh - 32px)}
+  .tp-qr-lado{padding:26px 24px 22px}
+  .tp-qr{width:min(300px,70vw)}
+  .tp-info{padding:24px 24px 22px}
+  .tp-info h2{font-size:28px}
+}
+
+/* Sair da mesa (garçom): segurar o botão para confirmar */
+#tw-sair .tw-janela{width:min(520px,100%)}
+#tw-sair-corpo{padding:0 28px 26px;display:flex;flex-direction:column;gap:14px}
+#tw-sair-corpo p{margin:0;font-size:16px;line-height:1.5;color:var(--muted)}
+#tw-sair-segurar{position:relative;overflow:hidden;width:100%;height:64px;border-radius:18px;border:none;background:#17151b;color:#fff;font:inherit;font-size:17px;font-weight:800;cursor:pointer;
+  touch-action:none;-webkit-user-select:none;user-select:none}
+#tw-sair-segurar b{position:absolute;inset:0 auto 0 0;width:0;background:#dc2626}
+#tw-sair-segurar span{position:relative}
+#tw-sair-segurar.segurando b{width:100%;transition:width 1.4s linear}
+#tw-sair-cancelar{height:52px;border-radius:16px;border:1.5px solid var(--border2);background:var(--s1);color:var(--text);font:inherit;font-size:15px;font-weight:800;cursor:pointer}
+
 /* Confirmação */
 #tw-ok{position:fixed;inset:0;z-index:9800;background:var(--accent);color:var(--accent-ink,#fff);display:flex;align-items:center;justify-content:center;text-align:center;padding:40px;
   opacity:0;visibility:hidden;transition:opacity .35s ease,visibility .35s}
@@ -3195,6 +3256,7 @@ html.tab.tw-aberto body{overflow:hidden}
   <button id="tab-mesa" type="button" onclick="tabTrocarModo()" class="retirada">
     <span id="tab-mesa-rot">Pedido para</span>
     <span id="tab-mesa-txt">Retirada</span>
+    <span id="tab-mesa-sair">Trocar mesa</span>
   </button>
   <button class="tab-acao" id="tab-consumo" type="button" onclick="tabMeuConsumo()" style="display:none">
     <svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 8h6M9 12h6M9 16h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
@@ -3280,6 +3342,53 @@ html.tab.tw-aberto body{overflow:hidden}
       <button type="button" class="tw-x" onclick="twFechar('tw-consumo')" aria-label="Fechar"><svg width="16" height="16" viewBox="0 0 12 12" fill="none"><path d="M1 1l10 10M11 1L1 11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
     </div>
     <div class="tw-janela-corpo" id="tw-consumo-corpo"></div>
+  </div>
+</div>
+
+<!-- TABLET: Pix da retirada (QR Code grande e copia e cola) -->
+<div id="tw-pix" role="dialog" aria-modal="true" aria-labelledby="tp-tit">
+  <div class="tp-caixa">
+    <div class="tp-qr-lado">
+      <div class="tp-qr-tit" id="tp-qr-tit">Escaneie com o app do banco</div>
+      <div class="tp-qr" id="tp-qr"><div class="spin"></div></div>
+      <div><div class="tp-valor-rot">Valor a pagar</div><div class="tp-valor" id="tp-valor"></div></div>
+    </div>
+    <div class="tp-info">
+      <h2 id="tp-tit">Pague com Pix</h2>
+      <ol class="tp-passos" id="tp-passos">
+        <li>Abra o app do seu banco e entre na área Pix</li>
+        <li>Escolha ler QR Code e aponte a câmera para o código</li>
+        <li>Ou use o Pix copia e cola abaixo</li>
+      </ol>
+      <div class="tp-cc" id="tp-cc">
+        <div class="tp-cc-rot" id="tp-cc-rot">Pix copia e cola</div>
+        <div class="tp-cc-cod" id="tp-cc-cod"></div>
+        <button type="button" class="tp-copiar" id="tp-copiar" onclick="twPixCopiar()">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><rect x="8" y="8" width="12" height="13" rx="2.5" stroke="currentColor" stroke-width="2"/><path d="M16 8V5.5A2.5 2.5 0 0 0 13.5 3h-8A2.5 2.5 0 0 0 3 5.5v8A2.5 2.5 0 0 0 5.5 16H8" stroke="currentColor" stroke-width="2"/></svg>
+          <span>Copiar código</span>
+        </button>
+      </div>
+      <div class="tp-status" id="tp-status"><i></i><span>Gerando o Pix…</span></div>
+      <div class="tp-acoes">
+        <button type="button" class="tp-voltar" onclick="twPixDesistir()">Cancelar e voltar ao início</button>
+        <button type="button" class="tp-concluir" id="tp-concluir" hidden onclick="twPixConcluir()">Já paguei</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- TABLET: sair da mesa (para o garçom levar o tablet para outra mesa) -->
+<div id="tw-sair" class="tw-janela-bg" onclick="if(event.target===this)twFechar('tw-sair')">
+  <div class="tw-janela">
+    <div class="tw-janela-topo">
+      <div><h3 id="tw-sair-tit">Mesa</h3></div>
+      <button type="button" class="tw-x" onclick="twFechar('tw-sair')" aria-label="Fechar"><svg width="16" height="16" viewBox="0 0 12 12" fill="none"><path d="M1 1l10 10M11 1L1 11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+    </div>
+    <div id="tw-sair-corpo">
+      <p id="tw-sair-txt"></p>
+      <button type="button" id="tw-sair-segurar"><b></b><span>Segure para sair da mesa</span></button>
+      <button type="button" id="tw-sair-cancelar" onclick="twFechar('tw-sair')">Continuar nesta mesa</button>
+    </div>
   </div>
 </div>
 
@@ -4461,10 +4570,7 @@ function abrirCardapioMesa() {
     medirPe();
   }
   window.tabTrocarModo = function () {
-    if (naMesa() && sessao.opened_at) {
-      aviso('A mesa ' + sessao.mesa + ' fica neste tablet até a conta ser fechada.');
-      return;
-    }
+    if (naMesa()) { abrirSairMesa(); return; }
     carregarMesas().then(() => mostrarTela(info.mesas.length && info.retirada ? 'modo' : (info.mesas.length ? 'mesas' : 'modo')));
   };
 
@@ -4849,6 +4955,44 @@ function abrirCardapioMesa() {
     recomecar();
   }
 
+  /* ══ Sair da mesa: o garçom leva o tablet para outra mesa ══
+     A conta da mesa continua aberta no sistema; só o tablet deixa de ser
+     daquela mesa. Precisa segurar o botão (evita o cliente sair sem querer). */
+  function abrirSairMesa() {
+    if (!naMesa()) return;
+    $('tw-sair-tit').textContent = 'Mesa ' + sessao.mesa;
+    const temItens = typeof cart !== 'undefined' && cart.length;
+    $('tw-sair-txt').innerHTML = 'Para o garçom: use quando for levar este tablet para outra mesa. O que já foi pedido continua na conta da mesa ' + sessao.mesa + '.'
+      + (temItens ? ' <b>Os itens que ainda não foram enviados serão descartados.</b>' : '');
+    $('tw-sair').classList.add('on');
+  }
+  (function segurarParaSair() {
+    const b = $('tw-sair-segurar'); if (!b) return;
+    let t = null;
+    const soltar = () => { clearTimeout(t); b.classList.remove('segurando'); b.querySelector('span').textContent = 'Segure para sair da mesa'; };
+    b.addEventListener('pointerdown', e => {
+      e.preventDefault(); clearTimeout(t);
+      b.classList.add('segurando'); b.querySelector('span').textContent = 'Continue segurando…';
+      t = setTimeout(() => { soltar(); sairDaMesa(); }, 1400);
+    });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, soltar));
+    b.addEventListener('contextmenu', e => e.preventDefault());
+  })();
+  function sairDaMesa() {
+    const n = sessao && sessao.mesa;
+    twFechar('tw-sair');
+    clearInterval(vigia);
+    limparCarrinho();
+    salvarSessao(null);
+    voltarAoInicioDoCardapio();
+    // Já abre a lista de mesas para o garçom escolher a próxima
+    carregarMesas().then(() => {
+      if (!info.ok) { mostrarTela('abertura'); return; }
+      mostrarTela(info.mesas.length ? 'mesas' : 'abertura');
+      if (n) aviso('Tablet saiu da mesa ' + n + '. A conta dela continua aberta.');
+    });
+  }
+
   /* ══ Pedido da mesa: vai direto para a comanda da mesa ══ */
   let enviando = false;
   window.abrirPedidoMesa = function () {
@@ -4960,6 +5104,102 @@ function abrirCardapioMesa() {
     }
   };
 
+  /* ══ Pix da retirada: tela própria do tablet ══
+     O cardápio normal mostra o Pix numa janelinha de chat (pensada para o
+     celular). No tablet mostramos uma tela cheia com o QR Code grande, o
+     valor e o código copia e cola com botão de copiar. */
+  let pix = null, pixFim = null, pixConcluir = null;
+  const PIX_LIMITE = 15 * 60e3; // abandonado na tela do Pix: volta ao início
+  function pintarPix() {
+    const p = pix || {};
+    const manual = p.mode === 'manual';
+    const pago = p.status === 'paid' || p.status === 'aprovado';
+    const erro = p.status === 'failed' || p.status === 'rejeitado' || p.status === 'cancelado';
+    const carregando = p.status === 'loading' || (!manual && !p.qr_code && !erro);
+    $('tp-valor').textContent = p.amountText || '';
+    $('tp-tit').textContent = manual ? 'Pague com Pix' : 'Pague com Pix';
+    $('tp-qr-tit').textContent = manual ? 'Pix pela chave da loja' : 'Escaneie com o app do banco';
+    $('tp-passos').innerHTML = manual
+      ? '<li>Abra o app do seu banco e entre na área Pix</li><li>Escolha pagar com chave e use a chave abaixo</li><li>Mostre o comprovante no balcão</li>'
+      : '<li>Abra o app do seu banco e entre na área Pix</li><li>Escolha ler QR Code e aponte a câmera para o código</li><li>Ou use o Pix copia e cola abaixo</li>';
+    // QR Code
+    const qr = $('tp-qr');
+    const b64 = String(p.qr_code_base64 || '').replace(/[\r\n\s"]/g, '');
+    if (manual) {
+      qr.style.display = 'none';
+    } else {
+      qr.style.display = '';
+      const gerar = () => {
+        if (!p.qr_code || typeof _ensureQRCodeLib !== 'function') return;
+        qr.dataset.src = p.qr_code; qr.innerHTML = '';
+        _ensureQRCodeLib().then(L => new L(qr, { text: p.qr_code, width: 320, height: 320, colorDark: '#000000', colorLight: '#ffffff', correctLevel: L.CorrectLevel.M })).catch(() => {});
+      };
+      if (b64) {
+        const src = b64.startsWith('data:image/') ? b64 : 'data:image/png;base64,' + b64;
+        if (qr.dataset.src !== src && qr.dataset.src !== p.qr_code) {
+          qr.dataset.src = src; qr.innerHTML = '';
+          const im = new Image(); im.alt = 'QR Code do Pix';
+          im.onerror = gerar; // imagem do banco com defeito: desenha o QR pelo código
+          im.src = src; qr.appendChild(im);
+        }
+      } else if (p.qr_code && qr.dataset.src !== p.qr_code) gerar();
+      else if (!p.qr_code) { qr.innerHTML = '<div class="spin"></div>'; qr.dataset.src = ''; }
+    }
+    // Copia e cola (ou a chave manual)
+    const cod = manual ? (p.pix_key || '') : (p.qr_code || '');
+    $('tp-cc').style.display = cod ? '' : 'none';
+    $('tp-cc-rot').textContent = manual ? 'Chave Pix' + (p.bank ? ' (' + p.bank + ')' : '') : 'Pix copia e cola';
+    $('tp-cc-cod').textContent = cod;
+    $('tp-copiar').querySelector('span').textContent = manual ? 'Copiar chave' : 'Copiar código';
+    // Situação
+    const st = $('tp-status');
+    st.className = 'tp-status' + (pago ? ' pago' : erro ? ' erro' : '');
+    st.querySelector('span').textContent = pago ? 'Pagamento confirmado. Seu pedido já vai para a cozinha.'
+      : erro ? 'O pagamento não foi confirmado. Chame um atendente ou faça um novo pedido.'
+      : carregando ? 'Gerando o Pix…'
+      : manual ? 'Depois de pagar, toque em "Já paguei" e mostre o comprovante no balcão.'
+      : 'Aguardando o pagamento. Esta tela muda sozinha quando o Pix for pago.';
+    $('tp-concluir').hidden = !(manual && pixConcluir) || erro;
+  }
+  function mostrarPix(payload) {
+    pix = Object.assign({}, pix && pix.orderId === payload.orderId ? pix : {}, payload);
+    try { if (typeof closeCart === 'function') closeCart(); } catch (e) {}
+    $('tw-pix').classList.add('on');
+    pintarPix();
+    clearTimeout(pixFim); pixFim = setTimeout(() => { if ($('tw-pix').classList.contains('on')) twPixDesistir(); }, PIX_LIMITE);
+  }
+  function fecharPix() { $('tw-pix').classList.remove('on'); clearTimeout(pixFim); pix = null; pixConcluir = null; }
+  const pixAberto = () => $('tw-pix').classList.contains('on');
+  window.twPixCopiar = async function () {
+    const txt = $('tp-cc-cod').textContent || ''; if (!txt) return;
+    let ok = false;
+    try { await navigator.clipboard.writeText(txt); ok = true; } catch (e) {}
+    if (!ok) {
+      try { const t = document.createElement('textarea'); t.value = txt; t.setAttribute('readonly', ''); t.style.cssText = 'position:fixed;opacity:0';
+        document.body.appendChild(t); t.select(); ok = document.execCommand('copy'); t.remove(); } catch (e) {}
+    }
+    const b = $('tp-copiar'), s = b.querySelector('span'), antes = s.textContent;
+    b.classList.toggle('ok', ok); s.textContent = ok ? 'Copiado' : 'Toque e segure no código para copiar';
+    setTimeout(() => { b.classList.remove('ok'); s.textContent = antes; }, 2200);
+  };
+  window.twPixDesistir = function () { fecharPix(); recomecar(); };
+  window.twPixConcluir = function () { const f = pixConcluir; fecharPix(); if (f) f(); else recomecar(); };
+  // Retirada: o Pix vai para a tela do tablet, não para o chat
+  _trocar('efChatShowPayment', orig => function (payload) {
+    if (naMesa() || !payload) return orig.apply(this, arguments);
+    mostrarPix(payload);
+  });
+  _trocar('efChatUpdatePayment', orig => function (payload) {
+    if (!pixAberto() || !payload) return orig.apply(this, arguments);
+    pix = Object.assign({}, pix, { status: payload.status });
+    pintarPix();
+  });
+  // Sem chat aberto por cima no tablet da retirada
+  _trocar('efChatShowOrderCreated', orig => function (dados, opc) {
+    if (naMesa()) return orig.apply(this, arguments);
+    return orig.call(this, dados, Object.assign({}, opc, { open: false }));
+  });
+
   /* ══ Tela de confirmação ══ */
   let okTimer = null;
   function mostrarOk({ titulo, texto, numero, tempo, depois }) {
@@ -4981,6 +5221,10 @@ function abrirCardapioMesa() {
     if (naMesa()) return r;
     const nome = String(client || '').split(' ')[0];
     const concluir = num => {
+      if (pixAberto() && pix && pix.mode === 'manual' && !pixConcluir) {
+        pixConcluir = () => concluir(num); pintarPix(); return;
+      }
+      if (pixAberto()) fecharPix();
       try { if (typeof closeCart === 'function') closeCart(); } catch (e) {}
       mostrarOk({ titulo: 'Pedido recebido',
         numero: num ? String(num).padStart(3, '0') : '',
@@ -5010,7 +5254,7 @@ function abrirCardapioMesa() {
     ocioso = setTimeout(tentarDescansar, (tab.cfg.descanso_seg || 60) * 1000);
   }
   function algoAberto() {
-    return !!document.querySelector('.modal-overlay.on, .drawer-bg.on, .track-drawer-bg.on, #tw-pedido.on, #tw-consumo.on, #tw-ok.on, .sug-bg, .auth-overlay.on, .account-overlay.on, .pag-overlay.on, .troco-overlay.on, .rating-overlay.on, #store-info-overlay.on, #agendamento-overlay.on, #tab-bloqueio');
+    return !!document.querySelector('.modal-overlay.on, .drawer-bg.on, .track-drawer-bg.on, #tw-pedido.on, #tw-consumo.on, #tw-ok.on, #tw-pix.on, #tw-sair.on, .sug-bg, .auth-overlay.on, .account-overlay.on, .pag-overlay.on, .troco-overlay.on, .rating-overlay.on, #store-info-overlay.on, #agendamento-overlay.on, #tab-bloqueio');
   }
   function tentarDescansar() {
     if (tw.classList.contains('on')) return;
