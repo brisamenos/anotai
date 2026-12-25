@@ -108,7 +108,7 @@ function _isAddonEsgotado(nome) {
 // ── Adicional indisponível pelo dia da semana configurado (dom=0..sáb=6) ──
 function _addonIndisponivelHoje(dias) {
   if (!Array.isArray(dias) || dias.length !== 7) return false; // sem config = disponível todos os dias
-  const idxHoje = new Date().getDay();
+  const idxHoje = typeof _agoraLojaBR === 'function' ? _agoraLojaBR().dia : new Date().getDay(); // dia em Brasília
   return !dias[idxHoje];
 }
 

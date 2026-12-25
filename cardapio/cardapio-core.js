@@ -581,15 +581,39 @@ function _horarioAbertoNoMinuto(cfg, minutoAtual, usandoDiaAnterior) {
   });
 }
 
+// ── Hora de agora no horário de Brasília ──
+// Os horários da loja são de Brasília. Antes a conta usava o relógio e o fuso
+// do aparelho do cliente: um tablet com fuso errado (muito comum em tablet
+// novo, que vem com o fuso da China ou UTC) ou com o relógio atrasado via a
+// loja "fechada" com ela aberta. Agora a conta é sempre em Brasília, e quem
+// quiser pode corrigir o relógio pelo do servidor em window._efRelogioOffset
+// (milissegundos a somar; o tablet da loja faz isso).
+function _agoraMs() {
+  const off = Number(window._efRelogioOffset) || 0;
+  return Date.now() + (Math.abs(off) < 7 * 864e5 ? off : 0);
+}
+function _agoraLojaBR() {
+  const p = {};
+  try {
+    new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:false })
+      .formatToParts(new Date(_agoraMs())).forEach(x => { if (x.type !== 'literal') p[x.type] = x.value; });
+  } catch (e) {
+    const d = new Date(_agoraMs());
+    return { dia: d.getDay(), min: d.getHours() * 60 + d.getMinutes(), seg: d.getSeconds() };
+  }
+  const hora = p.hour === '24' ? 0 : +p.hour;
+  return { dia: new Date(Date.UTC(+p.year, +p.month - 1, +p.day)).getUTCDay(), min: hora * 60 + (+p.minute), seg: +p.second || 0 };
+}
+
 function isLojaAberta(horarios, store_open) {
   if (!_storeOpenAtivo(store_open)) return false;
   const h = _parseHorariosConfig(horarios);
   if (!h || !Object.keys(h).length) return true;
 
-  const agora = new Date();
+  const _br = _agoraLojaBR();
   const dias = ['dom','seg','ter','qua','qui','sex','sab'];
-  const idxHoje = agora.getDay();
-  const minutoAtual = agora.getHours() * 60 + agora.getMinutes();
+  const idxHoje = _br.dia;
+  const minutoAtual = _br.min;
 
   return _horarioAbertoNoMinuto(h[dias[idxHoje]], minutoAtual, false)
       || _horarioAbertoNoMinuto(h[dias[(idxHoje + 6) % 7]], minutoAtual, true);
@@ -608,11 +632,11 @@ function _calcularProximaAbertura() {
   if (!h || !Object.keys(h).length) return null;
   const dias = ['dom','seg','ter','qua','qui','sex','sab'];
   const nomesDia = { dom:'domingo', seg:'segunda', ter:'terça', qua:'quarta', qui:'quinta', sex:'sexta', sab:'sábado' };
-  const agora = new Date();
-  const minutoAtual = agora.getHours() * 60 + agora.getMinutes();
+  const _br = _agoraLojaBR();
+  const minutoAtual = _br.min;
 
   for (let offset = 0; offset <= 7; offset++) {
-    const idxDia = (agora.getDay() + offset) % 7;
+    const idxDia = (_br.dia + offset) % 7;
     const cfgDia = h[dias[idxDia]];
     if (!_horarioAtivo(cfgDia)) continue;
     const janelas = _cpJanelasDia(cfgDia).slice().sort((a, b) => (_horaParaMinutos(a.abertura) ?? 0) - (_horaParaMinutos(b.abertura) ?? 0));
@@ -621,9 +645,9 @@ function _calcularProximaAbertura() {
       if (aberturaMin === null) continue;
       // No dia de hoje (offset 0), só conta se a abertura ainda não passou
       if (offset === 0 && aberturaMin <= minutoAtual) continue;
-      const data = new Date(agora);
-      data.setDate(data.getDate() + offset);
-      data.setHours(Math.floor(aberturaMin / 60), aberturaMin % 60, 0, 0);
+      // Instante certo da abertura (em Brasília), seja qual for o fuso do aparelho
+      const data = new Date(_agoraMs() + ((offset * 1440 + aberturaMin - minutoAtual) * 60 - _br.seg) * 1000);
+      data.setMilliseconds(0);
       const horaTxt = String(Math.floor(aberturaMin / 60)).padStart(2, '0') + ':' + String(aberturaMin % 60).padStart(2, '0');
       let label;
       if (offset === 0) label = `hoje às ${horaTxt}`;
@@ -707,7 +731,7 @@ function _agEscolhaAtiva() {
 function _agAgoraBR() {
   const p = {};
   new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hour12:false })
-    .formatToParts(new Date()).forEach(x => { if (x.type !== 'literal') p[x.type] = x.value; });
+    .formatToParts(new Date(_agoraMs())).forEach(x => { if (x.type !== 'literal') p[x.type] = x.value; });
   const h = p.hour === '24' ? 0 : +p.hour;
   return { y: +p.year, m: +p.month, d: +p.day, min: h * 60 + (+p.minute) };
 }
@@ -890,7 +914,7 @@ function openStoreInfoModal() {
   // Horários
   const diasNome = { dom:'Domingo', seg:'Segunda-feira', ter:'Terça-feira', qua:'Quarta-feira', qui:'Quinta-feira', sex:'Sexta-feira', sab:'Sábado' };
   const ordem    = ['seg','ter','qua','qui','sex','sab','dom'];
-  const hoje     = ['dom','seg','ter','qua','qui','sex','sab'][new Date().getDay()];
+  const hoje     = ['dom','seg','ter','qua','qui','sex','sab'][_agoraLojaBR().dia];
   const h        = _cachedHorarios || {};
 
   const rows = ordem.map(d => {
@@ -976,10 +1000,10 @@ function _calcularFechamentoAtual() {
   const h = _cachedHorarios;
   if (!h || !Object.keys(h).length) return '';
   const dias = ['dom','seg','ter','qua','qui','sex','sab'];
-  const agora = new Date();
-  const min = agora.getHours() * 60 + agora.getMinutes();
+  const _br = _agoraLojaBR();
+  const min = _br.min;
   const fmtH = m => String(Math.floor((m % 1440) / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
-  const hoje = h[dias[agora.getDay()]], ontem = h[dias[(agora.getDay() + 6) % 7]];
+  const hoje = h[dias[_br.dia]], ontem = h[dias[(_br.dia + 6) % 7]];
   if (_horarioAtivo(hoje)) {
     for (const j of _cpJanelasDia(hoje)) {
       const ab = _horaParaMinutos(j.abertura) ?? 0, fe = _horaParaMinutos(j.fechamento) ?? 1439;
