@@ -2975,6 +2975,9 @@ html.tab #mesa-gate{display:none!important}
 /* Sem cupom no tablet (promoções da loja continuam aparecendo) */
 html.tab .cupom-faixa, html.tab .item-cupom-tag, html.tab .cupom-row, html.tab #cupom-msg, html.tab #cupom-rotulo,
 html.tab #cashback-block, html.tab #stamp-block, html.tab #fid-block, html.tab .rl-aviso{display:none!important}
+/* Cartão pela internet não existe no tablet: cartão e dinheiro são no balcão */
+html.tab #pay-opt-cartao-mp{display:none!important}
+#tab-pag-nota{font-size:13px;font-weight:600;color:var(--muted);line-height:1.4;margin:8px 2px 0}
 /* No fechamento da retirada não precisa escolher como receber */
 html.tab #cart-content > .checkout-section:first-child{display:none!important}
 html.tab.tw-aberto body{overflow:hidden}
@@ -3115,51 +3118,28 @@ html.tab.tw-aberto body{overflow:hidden}
 #tw-pedir-conta:disabled{opacity:.6;box-shadow:none}
 .tw-conta-pedida{margin-top:18px;padding:16px 18px;border-radius:16px;background:color-mix(in srgb,#16a34a 12%,transparent);color:#166534;font-size:15px;line-height:1.45;text-align:center}
 
-/* Pix da retirada: tela cheia com QR grande e copia e cola */
-#tw-pix{position:fixed;inset:0;z-index:9700;background:#f4f3f6;color:#17151b;display:none;align-items:center;justify-content:center;padding:28px}
+/* Pix da retirada: tela cheia, só o QR Code no centro */
+#tw-pix{position:fixed;inset:0;z-index:9700;background:var(--accent);color:var(--accent-ink,#fff);display:none;align-items:center;justify-content:center;padding:24px;overflow:auto}
 #tw-pix.on{display:flex}
-.tp-caixa{width:min(1080px,100%);max-height:calc(100vh - 56px);overflow:auto;background:#fff;border-radius:32px;box-shadow:0 30px 80px rgba(20,16,30,.14);
-  display:grid;grid-template-columns:minmax(300px,420px) 1fr;animation:tabJanela .3s cubic-bezier(.2,.9,.3,1)}
-.tp-qr-lado{background:var(--accent);color:var(--accent-ink,#fff);padding:34px 34px 30px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center}
-.tp-qr-tit{font-size:15px;font-weight:800;letter-spacing:.04em;opacity:.85}
-.tp-qr{width:min(340px,42vh,100%);aspect-ratio:1;background:#fff;border-radius:24px;padding:16px;display:flex;align-items:center;justify-content:center;box-shadow:0 18px 40px rgba(0,0,0,.22)}
+.tp-caixa{width:min(640px,100%);display:flex;flex-direction:column;align-items:center;text-align:center;gap:18px;margin:auto;animation:tabJanela .3s cubic-bezier(.2,.9,.3,1)}
+.tp-tit{font-family:'Bricolage Grotesque','DM Sans',system-ui,sans-serif;font-size:clamp(30px,4vw,42px);font-weight:800;letter-spacing:-.03em;line-height:1;margin:0}
+.tp-valor{font-family:'Bricolage Grotesque','DM Sans',system-ui,sans-serif;font-size:clamp(38px,5vw,54px);font-weight:800;letter-spacing:-.03em;line-height:1;margin-top:-4px}
+.tp-qr{width:min(430px,56vh,82vw);aspect-ratio:1;background:#fff;border-radius:30px;padding:22px;display:flex;align-items:center;justify-content:center;box-shadow:0 24px 60px rgba(0,0,0,.28)}
 .tp-qr img,.tp-qr canvas{width:100%!important;height:100%!important;display:block;object-fit:contain;image-rendering:pixelated}
-.tp-qr .spin{width:42px;height:42px;border:4px solid #e5e2ea;border-top-color:var(--accent);border-radius:50%;animation:tpGira 1s linear infinite}
+.tp-qr .spin{width:46px;height:46px;border:4px solid #e5e2ea;border-top-color:var(--accent);border-radius:50%;animation:tpGira 1s linear infinite}
 @keyframes tpGira{to{transform:rotate(360deg)}}
-.tp-valor-rot{font-size:14px;font-weight:700;opacity:.8;margin-top:4px}
-.tp-valor{font-family:'Bricolage Grotesque','DM Sans',system-ui,sans-serif;font-size:46px;font-weight:800;letter-spacing:-.03em;line-height:1}
-.tp-info{padding:36px 40px 30px;display:flex;flex-direction:column;gap:18px;min-width:0}
-.tp-info h2{font-family:'Bricolage Grotesque','DM Sans',system-ui,sans-serif;font-size:36px;font-weight:800;letter-spacing:-.03em;line-height:1.05;margin:0}
-.tp-passos{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px;counter-reset:tp}
-.tp-passos li{counter-increment:tp;display:flex;gap:12px;align-items:center;font-size:16.5px;line-height:1.35;color:#3d3944}
-.tp-passos li::before{content:counter(tp);width:30px;height:30px;border-radius:50%;flex-shrink:0;background:color-mix(in srgb,var(--accent) 12%,#fff);color:var(--accent);
-  font-weight:800;font-size:15px;display:flex;align-items:center;justify-content:center}
-.tp-cc{border:1.5px solid #e6e3ea;border-radius:20px;padding:16px 18px;background:#faf9fb}
-.tp-cc-rot{font-size:14px;font-weight:800;margin-bottom:8px}
-.tp-cc-cod{font:600 13.5px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;color:#2a2730;word-break:break-all;max-height:84px;overflow:auto;
-  background:#fff;border:1px solid #ebe8ee;border-radius:12px;padding:10px 12px;-webkit-user-select:all;user-select:all}
-.tp-copiar{margin-top:12px;width:100%;height:60px;border-radius:16px;border:none;background:var(--accent);color:var(--accent-ink,#fff);font:inherit;font-size:18px;font-weight:800;cursor:pointer;
-  display:flex;align-items:center;justify-content:center;gap:10px;box-shadow:0 12px 28px color-mix(in srgb,var(--accent) 34%,transparent);transition:transform .14s ease,background .2s}
-.tp-copiar:active{transform:scale(.985)}
-.tp-copiar.ok{background:#16a34a;box-shadow:0 12px 28px rgba(22,163,74,.3)}
-.tp-status{display:flex;align-items:center;gap:10px;font-size:15.5px;font-weight:700;color:#5a5562}
-.tp-status i{width:11px;height:11px;border-radius:50%;background:#f59e0b;flex-shrink:0;animation:tpPulso 1.4s ease-in-out infinite}
-@keyframes tpPulso{0%,100%{box-shadow:0 0 0 0 rgba(245,158,11,.5)}50%{box-shadow:0 0 0 8px rgba(245,158,11,0)}}
-.tp-status.pago{color:#15803d}.tp-status.pago i{background:#16a34a;animation:none}
-.tp-status.erro{color:#dc2626}.tp-status.erro i{background:#dc2626;animation:none}
-.tp-acoes{display:flex;gap:12px;flex-wrap:wrap;margin-top:auto}
-.tp-acoes button{height:52px;padding:0 22px;border-radius:14px;font:inherit;font-size:15px;font-weight:800;cursor:pointer}
-.tp-voltar{border:1.5px solid #e2dfe6;background:#fff;color:#4a4652}
-.tp-concluir{border:none;background:#17151b;color:#fff;flex:1}
+.tp-qr .tp-qr-erro{color:#4a4652;font-size:16px;font-weight:700;line-height:1.4;padding:20px}
+.tp-passo{font-size:18px;font-weight:600;line-height:1.4;opacity:.92;max-width:520px;margin:0}
+.tp-status{display:flex;align-items:center;gap:10px;font-size:16px;font-weight:800;padding:10px 18px;border-radius:99px;background:rgba(255,255,255,.14)}
+.tp-status i{width:11px;height:11px;border-radius:50%;background:#fbbf24;flex-shrink:0;animation:tpPulso 1.4s ease-in-out infinite}
+@keyframes tpPulso{0%,100%{box-shadow:0 0 0 0 rgba(251,191,36,.55)}50%{box-shadow:0 0 0 8px rgba(251,191,36,0)}}
+.tp-status.pago i{background:#4ade80;animation:none}
+.tp-status.erro{background:#fff;color:#dc2626}.tp-status.erro i{background:#dc2626;animation:none}
+.tp-acoes{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;width:100%;margin-top:4px}
+.tp-acoes button{height:56px;padding:0 26px;border-radius:99px;font:inherit;font-size:16px;font-weight:800;cursor:pointer}
+.tp-voltar{border:1.5px solid rgba(255,255,255,.45);background:transparent;color:inherit}
+.tp-concluir{border:none;background:#fff;color:#17151b;min-width:200px}
 .tp-concluir[hidden]{display:none}
-@media (max-width:860px){
-  #tw-pix{padding:16px}
-  .tp-caixa{grid-template-columns:1fr;max-height:calc(100vh - 32px)}
-  .tp-qr-lado{padding:26px 24px 22px}
-  .tp-qr{width:min(300px,70vw)}
-  .tp-info{padding:24px 24px 22px}
-  .tp-info h2{font-size:28px}
-}
 
 /* Sair da mesa (garçom): segurar o botão para confirmar */
 #tw-sair .tw-janela{width:min(520px,100%)}
@@ -3345,34 +3325,17 @@ html.tab.tw-aberto body{overflow:hidden}
   </div>
 </div>
 
-<!-- TABLET: Pix da retirada (QR Code grande e copia e cola) -->
+<!-- TABLET: Pix da retirada (só o QR Code, no centro da tela) -->
 <div id="tw-pix" role="dialog" aria-modal="true" aria-labelledby="tp-tit">
   <div class="tp-caixa">
-    <div class="tp-qr-lado">
-      <div class="tp-qr-tit" id="tp-qr-tit">Escaneie com o app do banco</div>
-      <div class="tp-qr" id="tp-qr"><div class="spin"></div></div>
-      <div><div class="tp-valor-rot">Valor a pagar</div><div class="tp-valor" id="tp-valor"></div></div>
-    </div>
-    <div class="tp-info">
-      <h2 id="tp-tit">Pague com Pix</h2>
-      <ol class="tp-passos" id="tp-passos">
-        <li>Abra o app do seu banco e entre na área Pix</li>
-        <li>Escolha ler QR Code e aponte a câmera para o código</li>
-        <li>Ou use o Pix copia e cola abaixo</li>
-      </ol>
-      <div class="tp-cc" id="tp-cc">
-        <div class="tp-cc-rot" id="tp-cc-rot">Pix copia e cola</div>
-        <div class="tp-cc-cod" id="tp-cc-cod"></div>
-        <button type="button" class="tp-copiar" id="tp-copiar" onclick="twPixCopiar()">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><rect x="8" y="8" width="12" height="13" rx="2.5" stroke="currentColor" stroke-width="2"/><path d="M16 8V5.5A2.5 2.5 0 0 0 13.5 3h-8A2.5 2.5 0 0 0 3 5.5v8A2.5 2.5 0 0 0 5.5 16H8" stroke="currentColor" stroke-width="2"/></svg>
-          <span>Copiar código</span>
-        </button>
-      </div>
-      <div class="tp-status" id="tp-status"><i></i><span>Gerando o Pix…</span></div>
-      <div class="tp-acoes">
-        <button type="button" class="tp-voltar" onclick="twPixDesistir()">Cancelar e voltar ao início</button>
-        <button type="button" class="tp-concluir" id="tp-concluir" hidden onclick="twPixConcluir()">Já paguei</button>
-      </div>
+    <h2 class="tp-tit" id="tp-tit">Pague com Pix</h2>
+    <div class="tp-valor" id="tp-valor"></div>
+    <div class="tp-qr" id="tp-qr"><div class="spin"></div></div>
+    <p class="tp-passo">Abra o app do seu banco, escolha Pix e depois ler QR Code. Aponte a câmera para o código.</p>
+    <div class="tp-status" id="tp-status"><i></i><span>Gerando o Pix…</span></div>
+    <div class="tp-acoes">
+      <button type="button" class="tp-voltar" onclick="twPixDesistir()">Cancelar e voltar ao início</button>
+      <button type="button" class="tp-concluir" id="tp-concluir" hidden onclick="twPixConcluir()">Já paguei</button>
     </div>
   </div>
 </div>
@@ -5110,55 +5073,67 @@ function abrirCardapioMesa() {
      valor e o código copia e cola com botão de copiar. */
   let pix = null, pixFim = null, pixConcluir = null;
   const PIX_LIMITE = 15 * 60e3; // abandonado na tela do Pix: volta ao início
+  // Pix pela chave manual: monta o QR Code do Pix (padrão do Banco Central)
+  // com a chave da loja e o valor do pedido, para o cliente só escanear.
+  function qrDaChave(p) {
+    const tipo = String(p.pix_key_tipo || '').toLowerCase();
+    let chave = String(p.pix_key || '').trim();
+    if (!chave) return '';
+    const dig = chave.replace(/\D/g, '');
+    if (tipo === 'telefone' || (/^\+?[\d\s()-]+$/.test(chave) && !['cpf', 'cnpj'].includes(tipo) && dig.length >= 10 && dig.length <= 13 && tipo !== 'aleatoria')) {
+      chave = chave.startsWith('+') ? '+' + dig : (dig.length <= 11 ? '+55' + dig : '+' + dig);
+    } else if (tipo === 'cpf' || tipo === 'cnpj') chave = dig;
+    else if (tipo === 'email' || chave.includes('@')) chave = chave.toLowerCase();
+    const limpo = (t, n) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase().slice(0, n);
+    const nome = limpo(typeof _storeName !== 'undefined' ? _storeName : '', 25) || 'LOJA';
+    const f = (id, v) => id + String(v.length).padStart(2, '0') + v;
+    const valor = Number(p.amount) > 0 ? f('54', Number(p.amount).toFixed(2)) : '';
+    let base = f('00', '01') + f('26', f('00', 'br.gov.bcb.pix') + f('01', chave)) + f('52', '0000') + f('53', '986') + valor
+      + f('58', 'BR') + f('59', nome) + f('60', 'BRASIL') + f('62', f('05', '***')) + '6304';
+    let crc = 0xFFFF;
+    for (let k = 0; k < base.length; k++) {
+      crc ^= base.charCodeAt(k) << 8;
+      for (let b = 0; b < 8; b++) crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) & 0xFFFF : (crc << 1) & 0xFFFF;
+    }
+    return base + crc.toString(16).toUpperCase().padStart(4, '0');
+  }
+  window._twQrDaChave = qrDaChave; // para conferência
   function pintarPix() {
     const p = pix || {};
     const manual = p.mode === 'manual';
     const pago = p.status === 'paid' || p.status === 'aprovado';
     const erro = p.status === 'failed' || p.status === 'rejeitado' || p.status === 'cancelado';
-    const carregando = p.status === 'loading' || (!manual && !p.qr_code && !erro);
+    const codigo = manual ? qrDaChave(p) : (p.qr_code || '');
+    const carregando = !erro && !codigo && !p.qr_code_base64;
     $('tp-valor').textContent = p.amountText || '';
-    $('tp-tit').textContent = manual ? 'Pague com Pix' : 'Pague com Pix';
-    $('tp-qr-tit').textContent = manual ? 'Pix pela chave da loja' : 'Escaneie com o app do banco';
-    $('tp-passos').innerHTML = manual
-      ? '<li>Abra o app do seu banco e entre na área Pix</li><li>Escolha pagar com chave e use a chave abaixo</li><li>Mostre o comprovante no balcão</li>'
-      : '<li>Abra o app do seu banco e entre na área Pix</li><li>Escolha ler QR Code e aponte a câmera para o código</li><li>Ou use o Pix copia e cola abaixo</li>';
-    // QR Code
+    // QR Code no centro
     const qr = $('tp-qr');
-    const b64 = String(p.qr_code_base64 || '').replace(/[\r\n\s"]/g, '');
-    if (manual) {
-      qr.style.display = 'none';
-    } else {
-      qr.style.display = '';
-      const gerar = () => {
-        if (!p.qr_code || typeof _ensureQRCodeLib !== 'function') return;
-        qr.dataset.src = p.qr_code; qr.innerHTML = '';
-        _ensureQRCodeLib().then(L => new L(qr, { text: p.qr_code, width: 320, height: 320, colorDark: '#000000', colorLight: '#ffffff', correctLevel: L.CorrectLevel.M })).catch(() => {});
-      };
-      if (b64) {
-        const src = b64.startsWith('data:image/') ? b64 : 'data:image/png;base64,' + b64;
-        if (qr.dataset.src !== src && qr.dataset.src !== p.qr_code) {
-          qr.dataset.src = src; qr.innerHTML = '';
-          const im = new Image(); im.alt = 'QR Code do Pix';
-          im.onerror = gerar; // imagem do banco com defeito: desenha o QR pelo código
-          im.src = src; qr.appendChild(im);
-        }
-      } else if (p.qr_code && qr.dataset.src !== p.qr_code) gerar();
-      else if (!p.qr_code) { qr.innerHTML = '<div class="spin"></div>'; qr.dataset.src = ''; }
-    }
-    // Copia e cola (ou a chave manual)
-    const cod = manual ? (p.pix_key || '') : (p.qr_code || '');
-    $('tp-cc').style.display = cod ? '' : 'none';
-    $('tp-cc-rot').textContent = manual ? 'Chave Pix' + (p.bank ? ' (' + p.bank + ')' : '') : 'Pix copia e cola';
-    $('tp-cc-cod').textContent = cod;
-    $('tp-copiar').querySelector('span').textContent = manual ? 'Copiar chave' : 'Copiar código';
+    const gerar = () => {
+      if (!codigo || typeof _ensureQRCodeLib !== 'function') return;
+      qr.dataset.src = codigo; qr.innerHTML = '';
+      _ensureQRCodeLib().then(L => new L(qr, { text: codigo, width: 420, height: 420, colorDark: '#000000', colorLight: '#ffffff', correctLevel: L.CorrectLevel.M }))
+        .catch(() => { qr.innerHTML = '<div class="tp-qr-erro">Não consegui mostrar o QR Code. Chame um atendente.</div>'; });
+    };
+    const b64 = manual ? '' : String(p.qr_code_base64 || '').replace(/[\r\n\s"]/g, '');
+    if (erro && !codigo) qr.innerHTML = '<div class="tp-qr-erro">Não consegui gerar o Pix agora.</div>';
+    else if (b64) {
+      const src = b64.startsWith('data:image/') ? b64 : 'data:image/png;base64,' + b64;
+      if (qr.dataset.src !== src && qr.dataset.src !== codigo) {
+        qr.dataset.src = src; qr.innerHTML = '';
+        const im = new Image(); im.alt = 'QR Code do Pix';
+        im.onerror = gerar; // imagem do banco com defeito: desenha o QR pelo código
+        im.src = src; qr.appendChild(im);
+      }
+    } else if (codigo && qr.dataset.src !== codigo) gerar();
+    else if (carregando) { qr.innerHTML = '<div class="spin"></div>'; qr.dataset.src = ''; }
     // Situação
     const st = $('tp-status');
     st.className = 'tp-status' + (pago ? ' pago' : erro ? ' erro' : '');
-    st.querySelector('span').textContent = pago ? 'Pagamento confirmado. Seu pedido já vai para a cozinha.'
-      : erro ? 'O pagamento não foi confirmado. Chame um atendente ou faça um novo pedido.'
+    st.querySelector('span').textContent = pago ? 'Pagamento confirmado'
+      : erro ? 'Pagamento não confirmado. Chame um atendente.'
       : carregando ? 'Gerando o Pix…'
-      : manual ? 'Depois de pagar, toque em "Já paguei" e mostre o comprovante no balcão.'
-      : 'Aguardando o pagamento. Esta tela muda sozinha quando o Pix for pago.';
+      : manual ? 'Depois de pagar, toque em "Já paguei"'
+      : 'Aguardando o pagamento';
     $('tp-concluir').hidden = !(manual && pixConcluir) || erro;
   }
   function mostrarPix(payload) {
@@ -5170,18 +5145,6 @@ function abrirCardapioMesa() {
   }
   function fecharPix() { $('tw-pix').classList.remove('on'); clearTimeout(pixFim); pix = null; pixConcluir = null; }
   const pixAberto = () => $('tw-pix').classList.contains('on');
-  window.twPixCopiar = async function () {
-    const txt = $('tp-cc-cod').textContent || ''; if (!txt) return;
-    let ok = false;
-    try { await navigator.clipboard.writeText(txt); ok = true; } catch (e) {}
-    if (!ok) {
-      try { const t = document.createElement('textarea'); t.value = txt; t.setAttribute('readonly', ''); t.style.cssText = 'position:fixed;opacity:0';
-        document.body.appendChild(t); t.select(); ok = document.execCommand('copy'); t.remove(); } catch (e) {}
-    }
-    const b = $('tp-copiar'), s = b.querySelector('span'), antes = s.textContent;
-    b.classList.toggle('ok', ok); s.textContent = ok ? 'Copiado' : 'Toque e segure no código para copiar';
-    setTimeout(() => { b.classList.remove('ok'); s.textContent = antes; }, 2200);
-  };
   window.twPixDesistir = function () { fecharPix(); recomecar(); };
   window.twPixConcluir = function () { const f = pixConcluir; fecharPix(); if (f) f(); else recomecar(); };
   // Retirada: o Pix vai para a tela do tablet, não para o chat
@@ -5194,6 +5157,31 @@ function abrirCardapioMesa() {
     pix = Object.assign({}, pix, { status: payload.status });
     pintarPix();
   });
+  // Retirada no tablet: cartão e dinheiro são pagos no balcão. Sem a janela
+  // "pagar agora ou no balcão" e sem a pergunta do troco.
+  _trocar('setPay', orig => function (el) {
+    const o = window.openPagModal; window.openPagModal = function () {};
+    try { return orig.apply(this, arguments); } finally { window.openPagModal = o; }
+  });
+  _trocar('openPagModal', orig => function () {
+    if (naMesa()) return orig.apply(this, arguments);
+    try { pagEscolha('entrega'); } catch (e) {}
+    if (typeof pagConfirmar === 'function') pagConfirmar();
+  });
+  _trocar('openTrocoModal', orig => function () {
+    if (naMesa()) return orig.apply(this, arguments);
+    try { _trocoEscolha = 'nao'; } catch (e) {}
+    if (typeof trocoConfirmar === 'function') trocoConfirmar();
+  });
+
+  // Aviso embaixo das formas de pagamento
+  (function notaPagamento() {
+    const op = document.querySelector('.pay-opt[data-pay="dinheiro"]'); if (!op || $('tab-pag-nota')) return;
+    const n = document.createElement('div'); n.id = 'tab-pag-nota';
+    n.textContent = 'Dinheiro ou cartão: você paga no balcão quando retirar. Pix: paga agora pelo QR Code.';
+    op.parentNode.insertAdjacentElement('afterend', n);
+  })();
+
   // Sem chat aberto por cima no tablet da retirada
   _trocar('efChatShowOrderCreated', orig => function (dados, opc) {
     if (naMesa()) return orig.apply(this, arguments);
