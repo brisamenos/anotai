@@ -3145,6 +3145,38 @@ html.tab.tw-aberto body{overflow:hidden}
 .tp-concluir{border:none;background:#fff;color:#17151b;min-width:200px}
 .tp-concluir[hidden]{display:none}
 
+/* Fechamento da retirada em 3 telas (sem rolar para achar o botão) */
+html.tw-ck .drawer-bg{visibility:hidden!important;opacity:0!important}
+#tw-ck .tw-janela{width:min(760px,100%);height:min(720px,calc(100vh - 48px))}
+.ck-passos{display:flex;gap:8px;padding:0 28px 6px}
+.ck-passos i{flex:1;height:6px;border-radius:99px;background:var(--s3,#e9e6ee);overflow:hidden;position:relative}
+.ck-passos i.on::after{content:"";position:absolute;inset:0;background:var(--accent);border-radius:inherit}
+.ck-passos-rot{display:flex;padding:0 28px 4px;font-size:12.5px;font-weight:700;color:var(--muted)}
+.ck-passos-rot span{flex:1}
+.ck-passos-rot span.on{color:var(--accent)}
+.ck-tela{display:none;flex:1;min-height:0;flex-direction:column}
+.ck-tela.on{display:flex}
+.ck-tela .tw-janela-corpo{flex:1;min-height:0}
+.ck-nome-rot{display:block;font-size:20px;font-weight:800;margin:26px 0 12px}
+#ck-nome{width:100%;height:76px;border-radius:20px;border:2px solid var(--border2);background:var(--s2);color:var(--text);font:inherit;font-size:28px;font-weight:700;padding:0 22px;outline:none}
+#ck-nome:focus{border-color:var(--accent);background:var(--s1)}
+.ck-nome-nota{font-size:15px;color:var(--muted);margin:12px 2px 0;line-height:1.45}
+.ck-pags{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}
+.ck-pag{min-height:118px;border-radius:22px;border:2px solid var(--border2);background:var(--s1);color:var(--text);font:inherit;cursor:pointer;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:14px;transition:transform .14s ease,border-color .15s,background .15s}
+.ck-pag:active{transform:scale(.97)}
+.ck-pag svg{width:38px;height:38px;color:var(--accent)}
+.ck-pag b{font-size:19px;font-weight:800}
+.ck-pag small{font-size:13px;color:var(--muted);font-weight:600;margin-top:-6px}
+.ck-pag.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 9%,var(--s1));box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent)}
+.ck-pe-botoes{display:flex;gap:12px}
+.ck-voltar{height:62px;padding:0 24px;border-radius:18px;border:1.5px solid var(--border2);background:var(--s1);color:var(--text);font:inherit;font-size:16px;font-weight:800;cursor:pointer;flex-shrink:0}
+.ck-seguir{flex:1;height:62px;border-radius:18px;border:none;background:var(--accent);color:var(--accent-ink,#fff);font:inherit;font-size:19px;font-weight:800;cursor:pointer;
+  box-shadow:0 12px 30px color-mix(in srgb,var(--accent) 38%,transparent);transition:transform .14s ease,opacity .2s}
+.ck-seguir:active{transform:scale(.985)}
+.ck-seguir:disabled{opacity:.4;box-shadow:none;cursor:default}
+@media (max-width:560px){ .ck-pags{grid-template-columns:1fr} .ck-pag{min-height:84px;flex-direction:row} }
+
 /* Sair da mesa (garçom): segurar o botão para confirmar */
 #tw-sair .tw-janela{width:min(520px,100%)}
 #tw-sair-corpo{padding:0 28px 26px;display:flex;flex-direction:column;gap:14px}
@@ -3326,6 +3358,54 @@ html.tab.tw-aberto body{overflow:hidden}
       <button type="button" class="tw-x" onclick="twFechar('tw-consumo')" aria-label="Fechar"><svg width="16" height="16" viewBox="0 0 12 12" fill="none"><path d="M1 1l10 10M11 1L1 11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
     </div>
     <div class="tw-janela-corpo" id="tw-consumo-corpo"></div>
+  </div>
+</div>
+
+<!-- TABLET: fechamento da retirada em 3 telas (pedido, nome, pagamento) -->
+<div id="tw-ck" class="tw-janela-bg">
+  <div class="tw-janela">
+    <div class="tw-janela-topo">
+      <div><h3 id="ck-tit">Seu pedido</h3><p id="ck-sub">Confira os itens antes de continuar.</p></div>
+      <button type="button" class="tw-x" onclick="twCkFechar()" aria-label="Fechar"><svg width="16" height="16" viewBox="0 0 12 12" fill="none"><path d="M1 1l10 10M11 1L1 11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+    </div>
+    <div class="ck-passos"><i></i><i></i><i></i></div>
+    <div class="ck-passos-rot"><span>1. Pedido</span><span>2. Seu nome</span><span>3. Pagamento</span></div>
+
+    <section class="ck-tela" data-passo="1">
+      <div class="tw-janela-corpo" id="ck-itens"></div>
+      <div class="tw-janela-pe">
+        <div class="tw-pe-linha"><span>Total</span><b id="ck-total-1">R$ 0,00</b></div>
+        <p class="tw-pe-nota">Você vai retirar no balcão.</p>
+        <div class="ck-pe-botoes"><button type="button" class="ck-voltar" onclick="twCkFechar()">Pedir mais</button><button type="button" class="ck-seguir" id="ck-seguir-1" onclick="twCkIr(2)">Continuar</button></div>
+      </div>
+    </section>
+
+    <section class="ck-tela" data-passo="2">
+      <div class="tw-janela-corpo">
+        <label class="ck-nome-rot" for="ck-nome">Qual é o seu nome?</label>
+        <input id="ck-nome" type="text" maxlength="40" autocomplete="off" autocapitalize="words" enterkeyhint="next" placeholder="Digite seu nome">
+        <p class="ck-nome-nota">É por ele que vamos chamar você no balcão quando o pedido ficar pronto.</p>
+      </div>
+      <div class="tw-janela-pe">
+        <div class="ck-pe-botoes"><button type="button" class="ck-voltar" onclick="twCkIr(1)">Voltar</button><button type="button" class="ck-seguir" id="ck-seguir-2" onclick="twCkIr(3)">Continuar</button></div>
+      </div>
+    </section>
+
+    <section class="ck-tela" data-passo="3">
+      <div class="tw-janela-corpo">
+        <div class="ck-pags" id="ck-pags">
+          <button type="button" class="ck-pag" data-pay="dinheiro"><svg viewBox="0 0 24 24" fill="none"><rect x="2.5" y="6" width="19" height="12" rx="2.5" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="12" r="2.8" stroke="currentColor" stroke-width="1.7"/><path d="M6 9.5v5M18 9.5v5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><b>Dinheiro</b><small>Paga no balcão</small></button>
+          <button type="button" class="ck-pag" data-pay="pix"><svg viewBox="0 0 24 24" fill="none"><path d="M12 2.8l4.2 4.2-4.2 4.2L7.8 7 12 2.8zM12 12.8l4.2 4.2-4.2 4.2-4.2-4.2 4.2-4.2zM7 7.8l4.2 4.2L7 16.2 2.8 12 7 7.8zM17 7.8l4.2 4.2-4.2 4.2-4.2-4.2L17 7.8z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><b>Pix</b><small>Paga agora pelo QR Code</small></button>
+          <button type="button" class="ck-pag" data-pay="credito"><svg viewBox="0 0 24 24" fill="none"><rect x="2.5" y="5" width="19" height="14" rx="2.5" stroke="currentColor" stroke-width="1.7"/><path d="M2.5 9.5h19" stroke="currentColor" stroke-width="1.7"/><path d="M6 15h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><b>Cartão de crédito</b><small>Paga no balcão</small></button>
+          <button type="button" class="ck-pag" data-pay="debito"><svg viewBox="0 0 24 24" fill="none"><rect x="2.5" y="5" width="19" height="14" rx="2.5" stroke="currentColor" stroke-width="1.7"/><path d="M2.5 9.5h19" stroke="currentColor" stroke-width="1.7"/><path d="M6 15h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><b>Cartão de débito</b><small>Paga no balcão</small></button>
+        </div>
+      </div>
+      <div class="tw-janela-pe">
+        <div class="tw-pe-linha"><span>Total</span><b id="ck-total-3">R$ 0,00</b></div>
+        <p class="tw-pe-nota" id="ck-nota-3">Escolha como vai pagar.</p>
+        <div class="ck-pe-botoes"><button type="button" class="ck-voltar" onclick="twCkIr(2)">Voltar</button><button type="button" class="ck-seguir" id="ck-confirmar" onclick="twCkConfirmar()" disabled>Confirmar pedido</button></div>
+      </div>
+    </section>
   </div>
 </div>
 
@@ -4606,8 +4686,103 @@ function abrirCardapioMesa() {
     const n = $('f-name'), p = $('f-phone');
     if (n) n.placeholder = 'Seu nome (obrigatório)';
     if (p) p.placeholder = 'WhatsApp (opcional)';
+    abrirCheckout();
     return r;
   });
+
+  /* ══ Fechamento da retirada em 3 telas ══
+     O fechamento normal é uma tela comprida e o botão de confirmar fica lá
+     embaixo (muita gente não acha). No tablet: 1) itens, 2) nome,
+     3) forma de pagamento, cada uma inteira na tela e com o botão sempre
+     visível. Por trás, preenche o fechamento normal e confirma por ele. */
+  let ckPasso = 1, ckPay = '', ckEnviando = false;
+  const totalAgora = () => { try { return displayTotal(); } catch (e) { return (typeof cart !== 'undefined' ? cart : []).reduce((s, i) => s + i.price * i.qty, 0); } };
+  function abrirCheckout() {
+    if (typeof cart === 'undefined' || !cart.length) return;
+    document.documentElement.classList.add('tw-ck');
+    ckPay = ''; ckEnviando = false;
+    $('ck-nome').value = ($('f-name') || {}).value || '';
+    $('tw-ck').classList.add('on');
+    twCkIr(1);
+  }
+  window.twCkFechar = function () {
+    $('tw-ck').classList.remove('on');
+    document.documentElement.classList.remove('tw-ck');
+    try { if (typeof closeCart === 'function') closeCart(); } catch (e) {}
+  };
+  function pintarCkItens() {
+    const lista = typeof cart !== 'undefined' ? cart : [];
+    if (!lista.length) { twCkFechar(); return; }
+    $('ck-itens').innerHTML = lista.map((i, k) => `<div class="tw-linha">
+        <div class="tw-linha-foto">${i.image_url ? `<img src="${esc(foto(i.image_url, 160))}" alt="">` : ''}</div>
+        <div class="tw-linha-txt"><div class="tw-linha-nome">${esc(i.name)}</div>${i.obs ? `<div class="tw-linha-obs">${esc(i.obs)}</div>` : ''}<div class="tw-linha-preco">${brl(i.price * i.qty)}</div></div>
+        <div class="tw-qtd"><button type="button" onclick="twCkQtd(${k},-1)" aria-label="Tirar um">−</button><span>${i.qty}</span><button type="button" onclick="twCkQtd(${k},1)" aria-label="Pôr mais um">+</button></div>
+      </div>`).join('');
+    $('ck-total-1').textContent = brl(totalAgora());
+  }
+  window.twCkQtd = function (k, d) {
+    const i = cart[k]; if (!i) return;
+    if (typeof changeQty === 'function') changeQty(i.id, i.obs, d);
+    pintarCkItens();
+  };
+  function pintarCkPags() {
+    // Só mostra as formas que a loja aceita (ex.: Pix desligado na loja)
+    document.querySelectorAll('#ck-pags .ck-pag').forEach(b => {
+      const op = document.querySelector('#pay-grid .pay-opt[data-pay="' + b.dataset.pay + '"]');
+      b.style.display = op && op.style.display !== 'none' ? '' : 'none';
+      b.classList.toggle('on', b.dataset.pay === ckPay);
+    });
+    $('ck-confirmar').disabled = !ckPay || ckEnviando;
+    $('ck-total-3').textContent = brl(totalAgora());
+    $('ck-nota-3').textContent = !ckPay ? 'Escolha como vai pagar.'
+      : ckPay === 'pix' ? 'Depois de confirmar, aparece o QR Code do Pix para pagar.'
+      : 'Você paga no balcão quando retirar o pedido.';
+  }
+  document.querySelectorAll('#ck-pags .ck-pag').forEach(b => b.addEventListener('click', () => {
+    ckPay = b.dataset.pay;
+    const op = document.querySelector('#pay-grid .pay-opt[data-pay="' + ckPay + '"]');
+    if (op && typeof setPay === 'function') setPay(op);
+    pintarCkPags();
+  }));
+  const nomeOk = () => $('ck-nome').value.trim().length >= 2;
+  $('ck-nome').addEventListener('input', () => { $('ck-seguir-2').disabled = !nomeOk(); });
+  $('ck-nome').addEventListener('keydown', e => { if (e.key === 'Enter' && nomeOk()) { e.preventDefault(); twCkIr(3); } });
+  const CK_TXT = {
+    1: ['Seu pedido', 'Confira os itens antes de continuar.'],
+    2: ['Seu nome', 'Para chamarmos você no balcão.'],
+    3: ['Pagamento', 'Como você vai pagar?'],
+  };
+  window.twCkIr = function (n) {
+    if (n === 3 && !nomeOk()) { n = 2; }
+    if (n >= 2) { const f = $('f-name'); if (f) f.value = $('ck-nome').value.trim(); }
+    ckPasso = n;
+    document.querySelectorAll('#tw-ck .ck-tela').forEach(t => t.classList.toggle('on', +t.dataset.passo === n));
+    document.querySelectorAll('#tw-ck .ck-passos i').forEach((b, k) => b.classList.toggle('on', k < n));
+    document.querySelectorAll('#tw-ck .ck-passos-rot span').forEach((b, k) => b.classList.toggle('on', k === n - 1));
+    $('ck-tit').textContent = CK_TXT[n][0]; $('ck-sub').textContent = CK_TXT[n][1];
+    if (n === 1) pintarCkItens();
+    if (n === 2) { $('ck-seguir-2').disabled = !nomeOk(); setTimeout(() => { try { $('ck-nome').focus(); } catch (e) {} }, 120); }
+    else { try { $('ck-nome').blur(); } catch (e) {} }
+    if (n === 3) pintarCkPags();
+  };
+  window.twCkConfirmar = async function () {
+    if (ckEnviando || !ckPay || !nomeOk()) return;
+    const f = $('f-name'); if (f) f.value = $('ck-nome').value.trim();
+    const op = document.querySelector('#pay-grid .pay-opt[data-pay="' + ckPay + '"]');
+    if (op && typeof setPay === 'function' && typeof selectedPay !== 'undefined' && selectedPay !== ckPay) setPay(op);
+    ckEnviando = true;
+    const btn = $('ck-confirmar'); btn.disabled = true; btn.textContent = 'Enviando…';
+    try { if (typeof submitOrder === 'function') await submitOrder(); } catch (e) {}
+    // Deu certo quando aparece o número do pedido ou a tela do Pix
+    const t0 = Date.now();
+    await new Promise(res => { const t = setInterval(() => {
+      if ($('tw-ok').classList.contains('on') || pixAberto() || !cart.length || Date.now() - t0 > 6000) { clearInterval(t); res(); }
+    }, 200); });
+    ckEnviando = false; btn.textContent = 'Confirmar pedido';
+    if ($('tw-ok').classList.contains('on') || pixAberto() || !cart.length) {
+      $('tw-ck').classList.remove('on'); document.documentElement.classList.remove('tw-ck');
+    } else pintarCkPags(); // não foi (ex.: loja fechada): o aviso já apareceu, deixa tentar de novo
+  };
 
   // ── Ícones das categorias (traço simples, no lugar dos emojis) ──
   const ico = d => `<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
@@ -5286,7 +5461,7 @@ function abrirCardapioMesa() {
     ocioso = setTimeout(tentarDescansar, (tab.cfg.descanso_seg || 60) * 1000);
   }
   function algoAberto() {
-    return !!document.querySelector('.modal-overlay.on, .drawer-bg.on, .track-drawer-bg.on, #tw-pedido.on, #tw-consumo.on, #tw-ok.on, #tw-pix.on, #tw-sair.on, .sug-bg, .auth-overlay.on, .account-overlay.on, .pag-overlay.on, .troco-overlay.on, .rating-overlay.on, #store-info-overlay.on, #agendamento-overlay.on, #tab-bloqueio');
+    return !!document.querySelector('.modal-overlay.on, .drawer-bg.on, .track-drawer-bg.on, #tw-pedido.on, #tw-consumo.on, #tw-ok.on, #tw-pix.on, #tw-sair.on, #tw-ck.on, .sug-bg, .auth-overlay.on, .account-overlay.on, .pag-overlay.on, .troco-overlay.on, .rating-overlay.on, #store-info-overlay.on, #agendamento-overlay.on, #tab-bloqueio');
   }
   function tentarDescansar() {
     if (tw.classList.contains('on')) return;
