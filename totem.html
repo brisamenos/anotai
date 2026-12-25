@@ -4679,6 +4679,7 @@ function abrirCardapioMesa() {
   // Pedido: na mesa abre o pedido da mesa; na retirada, o fechamento normal só com retirada
   _trocar('openCart', orig => function () {
     atualizarStatusLoja();
+    limparPausadosDoCarrinho(); recarregarProdutos(); // confere de novo no servidor
     if (naMesa()) { abrirPedidoMesa(); return; }
     semCupom();
     if (typeof deliveryType !== 'undefined' && deliveryType !== 'retirada' && typeof setDelivery === 'function') setDelivery('retirada');
@@ -5491,6 +5492,58 @@ function abrirCardapioMesa() {
   }
   setInterval(atualizarStatusLoja, 60e3);
 
+  /* ══ Produtos pausados não aparecem no tablet ══
+     O cardápio já carrega sem os pausados e recarrega quando o gestor muda um
+     produto (aviso em tempo real, que no tablet às vezes se perde). Além disso:
+     - recarrega os produtos sozinho a cada 2 minutos enquanto o tablet está
+       na tela inicial, e quando o cliente toca para abrir o menu;
+     - depois de recarregar, refaz a vitrine, a faixa "Peça também" e as fotos
+       da tela inicial (antes ficavam com o produto mesmo depois de pausado);
+     - tira do pedido o que foi pausado ou esgotou, avisando o cliente. */
+  const indisponivel = it => !it || ['pausado', 'esgotado'].includes(it.status);
+  function limparPausadosDoCarrinho() {
+    if (typeof cart === 'undefined' || !cart.length || typeof allItems === 'undefined' || !allItems.length) return;
+    const saiu = [];
+    const fica = cart.filter(i => {
+      if (i.id == null) return true;
+      const vivo = allItems.find(a => Number(a.id) === Number(i.id));
+      if (indisponivel(vivo)) { saiu.push(i.name); return false; }
+      return true;
+    });
+    if (!saiu.length) return;
+    try { cart = fica; } catch (e) {}
+    try { if (typeof updateCartFloat === 'function') updateCartFloat(); } catch (e) {}
+    try { if (typeof renderCartDrawer === 'function' && document.querySelector('.drawer-bg.on')) renderCartDrawer(); } catch (e) {}
+    const nomes = [...new Set(saiu)].join(', ');
+    aviso((saiu.length > 1 ? nomes + ' acabaram' : nomes + ' acabou') + ' e saiu do seu pedido.');
+    if ($('tw-ck').classList.contains('on')) { if (cart.length) twCkIr(1); else twCkFechar(); }
+    if ($('tw-pedido').classList.contains('on')) pintarPedidoMesa();
+  }
+  function refazerRecursos() {
+    if (typeof allItems === 'undefined' || !allItems.length) return;
+    clearTimeout(vTimer);
+    ['tab-vitrine', 'tab-faixa'].forEach(id => { const el = $(id); if (el) el.remove(); });
+    escolherProdutos();
+    const antes = $('promo-banner');
+    if (antes && tab.cfg.vitrine !== false && tab.vit.length) montarVitrine(antes);
+    if (antes && tab.cfg.faixa !== false && tab.faixa.length >= 4) montarFaixa(antes);
+    mostrarRecursos();
+    montarAbertura();
+  }
+  let recarregando = false;
+  _trocar('reloadMenu', orig => async function () {
+    const r = await orig.apply(this, arguments);
+    try { refazerRecursos(); } catch (e) {}
+    try { limparPausadosDoCarrinho(); } catch (e) {}
+    return r;
+  });
+  function recarregarProdutos() {
+    if (recarregando || typeof reloadMenu !== 'function') return;
+    recarregando = true;
+    Promise.resolve(reloadMenu()).catch(() => {}).finally(() => { recarregando = false; });
+  }
+  setInterval(() => { if (tw.classList.contains('on')) recarregarProdutos(); }, 2 * 60e3);
+
   // Relógio do tablet errado (hora ou fuso): usa a hora do servidor para saber
   // se a loja está aberta. O cardápio já calcula em horário de Brasília; aqui
   // só corrige quando o relógio do aparelho está adiantado/atrasado.
@@ -5505,7 +5558,7 @@ function abrirCardapioMesa() {
     }).catch(() => {});
   }
   acertarRelogio(); setInterval(acertarRelogio, 30 * 60e3);
-  _trocar('twAbrirMenu', orig => function () { atualizarStatusLoja(); return orig.apply(this, arguments); });
+  _trocar('twAbrirMenu', orig => function () { atualizarStatusLoja(); recarregarProdutos(); return orig.apply(this, arguments); });
 
   /* ══ Parado 4 minutos sem finalizar: recomeça do zero ══
      Limpa o que ficou no pedido, fecha o que estiver aberto e volta para a

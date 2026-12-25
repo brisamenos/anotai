@@ -3866,9 +3866,14 @@ async function handleREST(req, res, table, params, body) {
               : (typeof payload.items === 'string' ? JSON.parse(payload.items) : [])
             for (const it of orderItems) {
               if (it?.id == null) continue // item avulso sem id de catálogo (ex: taxa extra) — não valida
-              const catalogItem = db.prepare('SELECT name, price, item_type, custom_groups, cat, cat_key, allow_half FROM menu_items WHERE id=? AND tenant_id=?').get(it.id, tenantId)
+              const catalogItem = db.prepare('SELECT name, price, item_type, custom_groups, cat, cat_key, allow_half, status FROM menu_items WHERE id=? AND tenant_id=?').get(it.id, tenantId)
               if (!catalogItem) {
                 return send(res, 422, { error: `Item "${it.name || it.id}" não existe mais no cardápio.` })
+              }
+              // Produto pausado ou esgotado no gestor não entra (cardápio aberto
+              // há muito tempo, tablet da loja sem o aviso em tempo real...)
+              if (['pausado', 'esgotado'].includes(catalogItem.status)) {
+                return send(res, 422, { error: `"${catalogItem.name}" acabou agora. Tire do pedido para continuar.` })
               }
               const isKg = catalogItem.item_type === 'kg'
               let temGrupos = false
