@@ -6510,6 +6510,16 @@ Use no seu próximo pedido.</textarea>
     </div>
   </div>
 
+  <!-- Recesso: fechamento programado (gestor-recesso.js) -->
+  <div id="cp-recesso-card" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:20px;scroll-margin-top:16px">
+    <div style="font-size:13px;font-weight:700;margin-bottom:4px;display:flex;align-items:center;gap:7px">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--accent);flex-shrink:0"><rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M3 10h18M8 3v4M16 3v4M9 15h6"/></svg>
+      Recesso e fechamento programado
+    </div>
+    <div style="font-size:11.5px;color:var(--muted);margin-bottom:14px;line-height:1.5">Vai parar por uns dias? Escolha as datas: a loja fecha e reabre sozinha, e o cliente vê quando vocês voltam.</div>
+    <div id="cp-recesso-corpo"></div>
+  </div>
+
   <!-- Horários de funcionamento -->
   <div style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:20px">
     <div style="font-size:13px;font-weight:700;margin-bottom:4px;display:flex;align-items:center;gap:7px">
@@ -7539,6 +7549,7 @@ Use no seu próximo pedido.</textarea>
     'gestor-extras.js',
     'gestor-roleta.js',
     'gestor-raspadinha.js',
+    'gestor-recesso.js',
     'gestor-links.js',
     'gestor-treinamento.js',
     'estima-gestor.js'

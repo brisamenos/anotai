@@ -3957,6 +3957,7 @@ let _tempoDeliveryPedido = '';
 
 function _applyStoreConfigUpdate(cfg = {}) {
   let remapOrders = false;
+  if (Object.prototype.hasOwnProperty.call(cfg, 'recesso_config') && typeof recessoAtualizou === 'function') recessoAtualizou(cfg.recesso_config);
   if (Object.prototype.hasOwnProperty.call(cfg, 'store_name')) {
     _tenantStoreName = cfg.store_name || '';
     window._tenantStoreName = _tenantStoreName;

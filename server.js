@@ -1513,6 +1513,8 @@ Igor e toda a equipe EstimaFood','popup','#b4231f','#ffffff','serif','','',1,'[]
     `CREATE INDEX IF NOT EXISTS idx_wa_robo_log ON wa_robo_log(tenant_id, ts)`,
     `CREATE TABLE IF NOT EXISTS wa_lid (tenant_id TEXT NOT NULL, lid TEXT NOT NULL, phone TEXT NOT NULL, PRIMARY KEY(tenant_id, lid))`
   ]},
+  { version:124, description:'recesso: fechamento programado da loja (de um dia até outro)', up:
+    `ALTER TABLE store_config ADD COLUMN recesso_config TEXT` },
 ]
 
 function runMigrations() {
@@ -3075,6 +3077,54 @@ function _agendamentoConfigServer(tenantId) {
   } catch (e) { return pad }
 }
 
+// ── Recesso (fechamento programado) ────────────────────────────────────
+// recesso_config = { ativo, inicio, fim, msg, agendar }
+//   inicio / fim: 'AAAA-MM-DD' em Brasília, os dois dias fechados
+//   msg: recado opcional da loja para o cliente
+//   agendar: aceita, até o fim do recesso, pedido agendado para depois da volta
+// A loja fecha e reabre sozinha pelas datas; nada é regravado no banco.
+// Janela que começou no dia anterior ao recesso e passa da meia-noite segue
+// aberta até o horário dela. Mesma regra em cardapio-core.js (_recesso...).
+const _RE_YMD = /^\d{4}-\d{2}-\d{2}$/
+function _recessoLer(raw) {
+  let c = raw
+  if (typeof c === 'string') { try { c = JSON.parse(c) } catch (e) { c = null } }
+  if (!c || typeof c !== 'object' || !(c.ativo === true || c.ativo === 1)) return null
+  if (!_RE_YMD.test(c.inicio || '') || !_RE_YMD.test(c.fim || '') || c.fim < c.inicio) return null
+  return { inicio: c.inicio, fim: c.fim, msg: String(c.msg || '').trim().slice(0, 200), agendar: c.agendar === true || c.agendar === 1 }
+}
+function _recessoServer(tenantId) {
+  try { return _recessoLer(db.prepare('SELECT recesso_config FROM store_config WHERE tenant_id=?').get(tenantId)?.recesso_config) } catch (e) { return null }
+}
+// Dia em que não dá para agendar: o recesso e, se a loja não liberou, depois dele
+const _recessoBarraDia = (rec, ymd, hoje) => _diaNoRecesso(rec, ymd) || (!!rec && !rec.agendar && hoje <= rec.fim && ymd > rec.fim)
+const _diaNoRecesso = (rec, ymd) => !!rec && ymd >= rec.inicio && ymd <= rec.fim
+const _ymdBrasilia = (d = new Date()) => { const p = brasiliaParts(d); return `${p.year}-${p.month}-${p.day}` }
+const _ymdMais = (ymd, n) => new Date(Date.parse(ymd + 'T12:00:00Z') + n * 86400000).toISOString().slice(0, 10)
+const _ymdCurto = ymd => ymd.slice(8, 10) + '/' + ymd.slice(5, 7)
+// Primeiro dia que a loja abre depois do recesso: "segunda, 04/01, às 18:00"
+function _recessoVolta(rec, horarios) {
+  const dias = ['dom','seg','ter','qua','qui','sex','sab']
+  const nomes = ['domingo','segunda','terça','quarta','quinta','sexta','sábado']
+  const temH = horarios && Object.keys(horarios).length
+  for (let i = 1; i <= 7; i++) {
+    const ymd = _ymdMais(rec.fim, i), dow = new Date(ymd + 'T12:00:00Z').getUTCDay()
+    if (!temH) return `${nomes[dow]}, ${_ymdCurto(ymd)}`
+    const dc = horarios[dias[dow]]
+    if (!_horarioAtivoServer(dc)) continue
+    const abre = _janelasDiaServer(dc).map(j => _horaParaMinutosServer(j.abertura)).filter(m => m !== null).sort((a, b) => a - b)[0]
+    if (abre === undefined) continue
+    return `${nomes[dow]}, ${_ymdCurto(ymd)}, às ${String(Math.floor(abre / 60)).padStart(2, '0')}:${String(abre % 60).padStart(2, '0')}`
+  }
+  return ''
+}
+// "Estamos de recesso até 03/01. Voltamos segunda, 04/01, às 18:00."
+function _recessoTexto(rec, horarios) {
+  const volta = _recessoVolta(rec, horarios)
+  return (rec.inicio === rec.fim ? `Hoje, ${_ymdCurto(rec.fim)}, não vamos abrir.` : `Estamos de recesso até ${_ymdCurto(rec.fim)}.`)
+    + (volta ? ` Voltamos ${volta}.` : '') + (rec.msg ? ` ${rec.msg}` : '')
+}
+
 // Confere se o horário escolhido cai dentro do funcionamento da loja e do
 // limite de dias. A antecedência mínima fica só no cardápio (que já nem
 // mostra horário perto demais); aqui só barra horário que já passou, pra
@@ -3086,18 +3136,26 @@ function _validarHorarioAgendado(tenantId, iso, agCfg) {
   const pd = brasiliaParts(d), ph = brasiliaParts(new Date())
   const diaAg = Date.UTC(+pd.year, +pd.month - 1, +pd.day)
   const diaHoje = Date.UTC(+ph.year, +ph.month - 1, +ph.day)
-  if (Math.round((diaAg - diaHoje) / 86400000) > agCfg.dias) {
+  // Durante o recesso (com agendamento liberado) o limite de dias conta da volta
+  const rec = _recessoServer(tenantId), hojeYmd = _ymdBrasilia(), agYmd = _ymdBrasilia(d)
+  const limite = rec && rec.agendar && _diaNoRecesso(rec, hojeYmd)
+    ? Math.round((Date.parse(rec.fim) - diaHoje) / 86400000) + Math.max(1, agCfg.dias) : agCfg.dias
+  if (Math.round((diaAg - diaHoje) / 86400000) > limite) {
     return { ok: false, motivo: 'Esse dia passa do limite de agendamento. Escolha um dia mais próximo.' }
   }
   try {
     const cfg = db.prepare('SELECT horarios_config FROM store_config WHERE tenant_id=?').get(tenantId)
     const horarios = cfg?.horarios_config ? JSON.parse(cfg.horarios_config) : null
-    if (!horarios || !Object.keys(horarios).length) return { ok: true }
+    if (!_diaNoRecesso(rec, agYmd) && _recessoBarraDia(rec, agYmd, hojeYmd)) return { ok: false, motivo: `A loja estará de recesso de ${_ymdCurto(rec.inicio)} a ${_ymdCurto(rec.fim)} e ainda não aceita agendamento para depois da volta.` }
+    const recDia = _diaNoRecesso(rec, agYmd), recOntem = _diaNoRecesso(rec, _ymdMais(agYmd, -1))
+    const foraRecesso = { ok: false, motivo: rec ? `A loja estará de recesso nesse dia (${_ymdCurto(rec.inicio)} a ${_ymdCurto(rec.fim)}). Escolha outro dia.` : '' }
+    if (!horarios || !Object.keys(horarios).length) return recDia ? foraRecesso : { ok: true }
     const dias = ['dom','seg','ter','qua','qui','sex','sab']
     const idx = new Date(diaAg).getUTCDay()
     const minuto = (+pd.hour) * 60 + (+pd.minute)
-    const aberto = _horarioAbertoNoMinutoServer(horarios[dias[idx]], minuto, false)
-                || _horarioAbertoNoMinutoServer(horarios[dias[(idx + 6) % 7]], minuto, true)
+    const aberto = (!recDia && _horarioAbertoNoMinutoServer(horarios[dias[idx]], minuto, false))
+                || (!recOntem && _horarioAbertoNoMinutoServer(horarios[dias[(idx + 6) % 7]], minuto, true))
+    if (!aberto && recDia) return foraRecesso
     if (!aberto) return { ok: false, motivo: 'A loja estará fechada nesse horário. Escolha outro horário.' }
   } catch (e) { log('⚠️', 'validar horário agendado:', e.message) }
   return { ok: true }
@@ -3105,19 +3163,23 @@ function _validarHorarioAgendado(tenantId, iso, agCfg) {
 
 function isLojaAbertaServer(tenantId) {
   try {
-    const cfg = db.prepare('SELECT store_open, horarios_config FROM store_config WHERE tenant_id=?').get(tenantId)
+    const cfg = db.prepare('SELECT store_open, horarios_config, recesso_config FROM store_config WHERE tenant_id=?').get(tenantId)
     if (!cfg) return { aberto: true } // sem config cadastrada — não bloqueia (comportamento anterior)
-    if (!_storeOpenAtivoServer(cfg.store_open)) return { aberto: false, motivo: 'Loja fechada no momento.' }
     let horarios = null
     try { horarios = cfg.horarios_config ? JSON.parse(cfg.horarios_config) : null } catch(e) { horarios = null }
-    if (!horarios || !Object.keys(horarios).length) return { aberto: true } // sem horário configurado — só respeita o toggle manual
+    const rec = _recessoLer(cfg.recesso_config), hojeYmd = _ymdBrasilia()
+    const recHoje = _diaNoRecesso(rec, hojeYmd), recOntem = _diaNoRecesso(rec, _ymdMais(hojeYmd, -1))
+    const fechadaRecesso = () => ({ aberto: false, motivo: _recessoTexto(rec, horarios), recesso: rec })
+    if (!_storeOpenAtivoServer(cfg.store_open)) return recHoje ? fechadaRecesso() : { aberto: false, motivo: 'Loja fechada no momento.' }
+    if (!horarios || !Object.keys(horarios).length) return recHoje ? fechadaRecesso() : { aberto: true } // sem horário configurado — só respeita o toggle manual
     const agora = new Date(new Date().toLocaleString('en-US', { timeZone: BRASILIA_TZ }))
     const dias = ['dom','seg','ter','qua','qui','sex','sab']
     const idxHoje = agora.getDay()
     const minutoAtual = agora.getHours() * 60 + agora.getMinutes()
-    const abertoHoje  = _horarioAbertoNoMinutoServer(horarios[dias[idxHoje]], minutoAtual, false)
-    const abertoOntem = _horarioAbertoNoMinutoServer(horarios[dias[(idxHoje + 6) % 7]], minutoAtual, true)
+    const abertoHoje  = !recHoje && _horarioAbertoNoMinutoServer(horarios[dias[idxHoje]], minutoAtual, false)
+    const abertoOntem = !recOntem && _horarioAbertoNoMinutoServer(horarios[dias[(idxHoje + 6) % 7]], minutoAtual, true)
     if (abertoHoje || abertoOntem) return { aberto: true }
+    if (recHoje) return fechadaRecesso()
     return { aberto: false, motivo: 'Loja fechada no momento — fora do horário de funcionamento.' }
   } catch(e) {
     log('⚠️', 'isLojaAbertaServer erro:', e.message)
@@ -3208,7 +3270,7 @@ agendarResetDiarioPedidos()
 const TABLE_COLS = {
   tenants:      ['id','nome','plano','ativo','slug','segmento','expires_at','updated_at','created_at','valor_mensalidade','valor_mensalidade_expira_em','telefone_cobranca','cobranca_pct','taxa_pix_cliente','aviso_pct','aviso_pct_status','aviso_pct_em','aviso_pct_nome','voz_ativo','tv_ativo','tv_limite','ia_teste_ate','carteira_zerada_em','tablet_ativo','tablet_valor'],
   sys_users:    ['id','tenant_id','nome','email','senha_hash','role','ativo','ultimo_acesso','created_at'],
-  store_config: ['id','tenant_id','store_open','caixa_open','delivery_fee_config','fid_config','evo_automacoes','evo_aniv_last','wa_server_url','sidebar_state','evo_instance','store_name','store_descricao','store_logo_url','store_banner_url','store_banners','store_cor','store_cor_texto','store_tema','cats_carrossel','store_tempo_entrega','store_tempo_retirada','store_avaliacao','store_whatsapp','gestor_tema','ia_config','horarios_config','order_num_offset','order_auto_reset_daily','order_auto_reset_last_date','cashback_config','pedido_minimo','pedido_minimo_retirada','store_address','store_lat','store_lng','tipos_entrega','print_config','taxa_servico_pct','stamp_config','pickup_addresses','telegram_backup_config','promo_banner_ativo','promo_banner_titulo','promo_banner_destaque','promo_banner_subtitulo','promo_banner_cta_texto','promo_banner_image_url','promo_banner_selo','promo_banner_categoria','promo_banners','mostrar_indicacao_preparo','permitir_agendamento','tablet_splash_bg_url','promo_automatica','agendamento_config','ofertas_programadas','roleta_config','tablet_config','raspadinha_config'],
+  store_config: ['id','tenant_id','store_open','caixa_open','delivery_fee_config','fid_config','evo_automacoes','evo_aniv_last','wa_server_url','sidebar_state','evo_instance','store_name','store_descricao','store_logo_url','store_banner_url','store_banners','store_cor','store_cor_texto','store_tema','cats_carrossel','store_tempo_entrega','store_tempo_retirada','store_avaliacao','store_whatsapp','gestor_tema','ia_config','horarios_config','order_num_offset','order_auto_reset_daily','order_auto_reset_last_date','cashback_config','pedido_minimo','pedido_minimo_retirada','store_address','store_lat','store_lng','tipos_entrega','print_config','taxa_servico_pct','stamp_config','pickup_addresses','telegram_backup_config','promo_banner_ativo','promo_banner_titulo','promo_banner_destaque','promo_banner_subtitulo','promo_banner_cta_texto','promo_banner_image_url','promo_banner_selo','promo_banner_categoria','promo_banners','mostrar_indicacao_preparo','permitir_agendamento','tablet_splash_bg_url','promo_automatica','agendamento_config','ofertas_programadas','roleta_config','tablet_config','raspadinha_config','recesso_config'],
   categories:   ['id','tenant_id','name','label','type','promo','emoji','image_url','sort_order','ativo','garcom_oculto','cardapio_oculto'],
   menu_items:   ['id','tenant_id','name','description','price','price_old','price_mesa','category_id','cat','cat_key','emoji','image_url','video_url','promo','status','item_type','allow_half','max_flavors','days','ingredients','custom_groups','destaque','sort_order','hide_price','garcom_oculto','cardapio_oculto','fiscal_ncm','fiscal_cfop','fiscal_icms_origem','fiscal_icms_situacao','fiscal_cest','fiscal_unidade','fiscal_codigo_produto','fiscal_pis_situacao','fiscal_cofins_situacao','created_at','oferta_id','oferta_ate','oferta_preco','oferta_preco_original','oferta_price_old_original'],
   cupons:       ['id','tenant_id','code','type','value','min_order','uses_left','ativo','expires_at','vitrine','produto_id','produto_nome','cliente_phone','cliente_nome','origem'],
@@ -3272,7 +3334,7 @@ const JSON_FIELDS = {
   orders:       new Set(['items']),
   mesas:        new Set(['clientes_json','pagamentos_json']),
   menu_items:   new Set(['days','ingredients','custom_groups']),
-  store_config: new Set(['delivery_fee_config','fid_config','evo_automacoes','sidebar_state','horarios_config','cashback_config','tipos_entrega','stamp_config','promo_automatica','agendamento_config','ofertas_programadas']),
+  store_config: new Set(['delivery_fee_config','fid_config','evo_automacoes','sidebar_state','horarios_config','cashback_config','tipos_entrega','stamp_config','promo_automatica','agendamento_config','ofertas_programadas','recesso_config']),
   admin_audit_log: new Set(['detalhes']),
   admin_alerts: new Set(['target_tenants']),
 }
@@ -3843,7 +3905,15 @@ async function handleREST(req, res, table, params, body) {
             payload.scheduled_for = new Date(payload.scheduled_for).toISOString()
           }
 
+          // Agendado para um dia de recesso (página aberta antes de a loja programar)
+          const _recAg = payload.scheduled_for && !_agCfg.escolher_horario ? _recessoServer(tenantId) : null
+          if (_recAg && !isNaN(new Date(payload.scheduled_for)) && _recessoBarraDia(_recAg, _ymdBrasilia(new Date(payload.scheduled_for)), _ymdBrasilia())) {
+            return send(res, 422, { error: `A loja estará de recesso de ${_ymdCurto(_recAg.inicio)} a ${_ymdCurto(_recAg.fim)}. Atualize a página para ver quando dá para pedir.` })
+          }
+
           const _chk = isLojaAbertaServer(tenantId)
+          // De recesso, só entra agendado se a loja liberou essa opção
+          if (!_chk.aberto && _chk.recesso && !_chk.recesso.agendar) return send(res, 503, { error: _chk.motivo })
           if (!_chk.aberto) {
             // Loja fechada — mas se o cliente confirmou um pedido AGENDADO no
             // modal de loja fechada (scheduled_for preenchido) e o gestor não
@@ -5114,6 +5184,7 @@ async function checarPedidoPerdido() {
       const pp   = auto['pedido_perdido']||{}
       if (pp.on === false) continue                  // desligado
       if (!pp.msg || !pp.msg.trim()) continue        // sem template configurado
+      if (isLojaAbertaServer(t.id).recesso) continue // de recesso: não chama o cliente pra pedir
       const inst = _waInstanceFor(t.id, cfg)
       // Pega, por JID, a última mensagem (maior ts) dentro da janela, só se for do cliente (from_me=0)
       const rows = db.prepare(`
@@ -8670,7 +8741,7 @@ async function _vozRevalidarAntesDeCriar(tenantId, phone, inst, d) {
   const ab = isLojaAbertaServer(tenantId)
   if (!ab.aberto) {
     _vozApagarDraft(tenantId, phone)
-    await sendWA(phone, `${ab.motivo || 'A loja acabou de fechar.'} Seu pedido não foi enviado. Se quiser agendar, é só finalizar pelo cardápio: ${linkCardapioTenant(tenantId)}`, inst)
+    await sendWA(phone, `${ab.motivo || 'A loja acabou de fechar.'} Seu pedido não foi enviado.${ab.recesso && !ab.recesso.agendar ? '' : ` Se quiser agendar, é só finalizar pelo cardápio: ${linkCardapioTenant(tenantId)}`}`, inst)
     return null
   }
   const removidos = []
@@ -9689,7 +9760,7 @@ async function handleIAWebhook(req, res) {
             // suportado por voz ainda; nesse caso, direciona pro cardápio.
             const _abertaChk = isLojaAbertaServer(tenantId)
             if (!_abertaChk.aberto) {
-              await sendWA(phoneVoz, `${_abertaChk.motivo || 'Loja fechada no momento.'} Se quiser agendar o pedido, finalize pelo cardápio da loja.`, inst)
+              await sendWA(phoneVoz, `${_abertaChk.motivo || 'Loja fechada no momento.'}${_abertaChk.recesso && !_abertaChk.recesso.agendar ? '' : ' Se quiser agendar o pedido, finalize pelo cardápio da loja.'}`, inst)
               return
             }
             const extraido = await extrairPedidoDeTexto(tenantId, texto)
@@ -10095,8 +10166,11 @@ async function handleIAWebhook(req, res) {
       let proxAberturaStr = null  // ex: "hoje às 18h" / "amanhã às 18h" / "sexta às 18h"
       if (Object.keys(horariosCfg).length) {
         const idxHoje = agora.getDay()
+        const _rec = _recessoServer(tenantId), _hojeYmd = _ymdBrasilia()
         busca:
         for (let i = 0; i < 7; i++) {
+          // Chegou num dia de recesso sem achar abertura: só abre na volta
+          if (_diaNoRecesso(_rec, _ymdMais(_hojeYmd, i))) { proxAberturaStr = _recessoVolta(_rec, horariosCfg) || null; break }
           const idx = (idxHoje + i) % 7
           const dia = diasSemana[idx]
           const dc = horariosCfg[dia]
@@ -10117,8 +10191,12 @@ async function handleIAWebhook(req, res) {
           }
         }
       }
+      // De recesso: o aviso e a resposta de horário dizem até quando e quando volta
+      const _chkRecesso = isLojaAbertaServer(tenantId)
+      const _txtRecesso = !_chkRecesso.aberto && _chkRecesso.recesso ? _chkRecesso.motivo : ''
+      if (!_chkRecesso.aberto) lojaAbertaAgora = false
       // Aviso curto de "fechado" pra prefixar respostas de cardápio/saudação
-      const _avisoFechado = !lojaAbertaAgora
+      const _avisoFechado = _txtRecesso ? `⚠️ ${_txtRecesso}` : !lojaAbertaAgora
         ? `⚠️ No momento estamos fechados${proxAberturaStr ? ` — abrimos ${proxAberturaStr}` : ''}.`
         : ''
 
@@ -10214,7 +10292,9 @@ async function handleIAWebhook(req, res) {
       }
       // [3] HORÁRIO DE FUNCIONAMENTO ───────────────────────────
       else if (_kwHorario.test(_msgL)) {
-        if (lojaAbertaAgora && horarioHojeStr) {
+        if (_txtRecesso) {
+          resposta = `${_txtRecesso}\nCardápio: ${linkCardapio}`
+        } else if (lojaAbertaAgora && horarioHojeStr) {
           resposta = _pickOne([
             `Hoje funcionamos ${horarioHojeStr}. Estamos abertos agora ✅\nCardápio: ${linkCardapio}`,
             `Hoje atendemos ${horarioHojeStr}. Aberto agora ✅\nCardápio: ${linkCardapio}`,

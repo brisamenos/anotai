@@ -2153,7 +2153,7 @@ let _cpBanners   = []; // [{type:'image'|'video', url}] — até 5, formam slide
 
 async function loadCardapioPublico() {
   const { data } = await sb.from('store_config').select(
-    'store_name,store_descricao,store_logo_url,store_banner_url,store_banners,store_cor,store_tema,store_tempo_entrega,store_avaliacao,store_whatsapp,horarios_config,pedido_minimo,pedido_minimo_retirada,store_address,store_lat,store_lng,tipos_entrega,delivery_fee_config,pickup_addresses,mostrar_indicacao_preparo,permitir_agendamento,agendamento_config'
+    'store_name,store_descricao,store_logo_url,store_banner_url,store_banners,store_cor,store_tema,store_tempo_entrega,store_avaliacao,store_whatsapp,horarios_config,pedido_minimo,pedido_minimo_retirada,store_address,store_lat,store_lng,tipos_entrega,delivery_fee_config,pickup_addresses,mostrar_indicacao_preparo,permitir_agendamento,agendamento_config,recesso_config'
   ).single();
   if (!data) return;
 
@@ -2207,6 +2207,7 @@ async function loadCardapioPublico() {
     horarios = hc ? (typeof hc === 'string' ? JSON.parse(hc) : hc) : {};
   } catch(e) { horarios = {}; }
   cpRenderHorarios(horarios);
+  if (typeof recessoCarregar === 'function') recessoCarregar(data.recesso_config, horarios);
 
   const cor = data.store_cor || '#3b82f6';
   const corEl = document.getElementById('cp-cor');
@@ -3028,6 +3029,12 @@ async function salvarCardapioPublico() {
       pickup_addresses:    JSON.stringify(cpGetPickupAddresses()),
     };
     if (_cpLogoUrl)   payload.store_logo_url   = _cpLogoUrl;
+    // Datas de recesso preenchidas e ainda não salvas no botão do próprio card
+    if (typeof recessoPendente === 'function') {
+      const _rec = recessoPendente();
+      if (_rec && _rec.erro) { sbToast('err', _rec.erro); return; }
+      if (_rec) payload.recesso_config = JSON.stringify(_rec);
+    }
     // Banners NÃO vão aqui: já são gravados na hora em que são adicionados,
     // removidos ou reordenados (cpSalvarBanners). Reenviar aqui mandava o
     // vídeo do banner inteiro junto e estourava o limite (erro 502 ao salvar).

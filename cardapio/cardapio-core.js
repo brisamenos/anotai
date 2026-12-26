@@ -599,24 +599,46 @@ function _agoraLojaBR() {
       .formatToParts(new Date(_agoraMs())).forEach(x => { if (x.type !== 'literal') p[x.type] = x.value; });
   } catch (e) {
     const d = new Date(_agoraMs());
-    return { dia: d.getDay(), min: d.getHours() * 60 + d.getMinutes(), seg: d.getSeconds() };
+    return { dia: d.getDay(), min: d.getHours() * 60 + d.getMinutes(), seg: d.getSeconds(), ymd: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` };
   }
   const hora = p.hour === '24' ? 0 : +p.hour;
-  return { dia: new Date(Date.UTC(+p.year, +p.month - 1, +p.day)).getUTCDay(), min: hora * 60 + (+p.minute), seg: +p.second || 0 };
+  return { dia: new Date(Date.UTC(+p.year, +p.month - 1, +p.day)).getUTCDay(), min: hora * 60 + (+p.minute), seg: +p.second || 0, ymd: `${p.year}-${p.month}-${p.day}` };
 }
+
+// ── Recesso (fechamento programado) ──────────────────────────────────
+// O gestor programa em Cardápio público: de um dia até outro a loja não abre.
+// recesso_config = { ativo, inicio, fim, msg, agendar } — datas 'AAAA-MM-DD'
+// em Brasília, as duas fechadas. Mesma regra do servidor (_recessoLer etc.).
+let _recessoCfg = null;
+let _recessoAvisado = false;
+function _recessoAplicar(raw) {
+  let c = raw;
+  if (typeof c === 'string') { try { c = JSON.parse(c); } catch(e) { c = null; } }
+  const ymd = /^\d{4}-\d{2}-\d{2}$/;
+  const vale = c && typeof c === 'object' && (c.ativo === true || c.ativo === 1) && ymd.test(c.inicio || '') && ymd.test(c.fim || '') && c.fim >= c.inicio;
+  _recessoCfg = vale ? { inicio: c.inicio, fim: c.fim, msg: String(c.msg || '').trim(), agendar: c.agendar === true || c.agendar === 1 } : null;
+}
+function _recessoNoDia(ymd) { return !!_recessoCfg && ymd >= _recessoCfg.inicio && ymd <= _recessoCfg.fim; }
+function _recessoYmdMais(ymd, n) { return new Date(Date.parse(ymd + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10); }
+function _recessoCurto(ymd) { return ymd.slice(8, 10) + '/' + ymd.slice(5, 7); }
+// A loja não liberou agendar para depois da volta: até o fim do recesso, esses dias não aparecem
+function _recessoBarraDepois(ymd) { return !!_recessoCfg && !_recessoCfg.agendar && _agoraLojaBR().ymd <= _recessoCfg.fim && ymd > _recessoCfg.fim; }
+// Fechada agora por causa do recesso
+function _recessoAgora() { return !!_recessoCfg && !_lojaAberta && _recessoNoDia(_agoraLojaBR().ymd); }
 
 function isLojaAberta(horarios, store_open) {
   if (!_storeOpenAtivo(store_open)) return false;
   const h = _parseHorariosConfig(horarios);
-  if (!h || !Object.keys(h).length) return true;
-
   const _br = _agoraLojaBR();
+  const recHoje = _recessoNoDia(_br.ymd);
+  if (!h || !Object.keys(h).length) return !recHoje;
+
   const dias = ['dom','seg','ter','qua','qui','sex','sab'];
   const idxHoje = _br.dia;
   const minutoAtual = _br.min;
 
-  return _horarioAbertoNoMinuto(h[dias[idxHoje]], minutoAtual, false)
-      || _horarioAbertoNoMinuto(h[dias[(idxHoje + 6) % 7]], minutoAtual, true);
+  return (!recHoje && _horarioAbertoNoMinuto(h[dias[idxHoje]], minutoAtual, false))
+      || (!_recessoNoDia(_recessoYmdMais(_br.ymd, -1)) && _horarioAbertoNoMinuto(h[dias[(idxHoje + 6) % 7]], minutoAtual, true));
 }
 
 let _cachedHorarios = null;
@@ -629,14 +651,28 @@ let _cachedStoreOpen = undefined;
 // modal só fala "fechada no momento", sem prometer um horário).
 function _calcularProximaAbertura() {
   const h = _cachedHorarios;
-  if (!h || !Object.keys(h).length) return null;
   const dias = ['dom','seg','ter','qua','qui','sex','sab'];
   const nomesDia = { dom:'domingo', seg:'segunda', ter:'terça', qua:'quarta', qui:'quinta', sex:'sexta', sab:'sábado' };
   const _br = _agoraLojaBR();
   const minutoAtual = _br.min;
+  if (!h || !Object.keys(h).length) {
+    // Sem horário cadastrado, só dá para dizer quando volta do recesso
+    if (!_recessoNoDia(_br.ymd)) return null;
+    const volta = _recessoYmdMais(_recessoCfg.fim, 1);
+    return { data: new Date(volta + 'T09:00:00-03:00'), label: `${nomesDia[dias[new Date(volta + 'T12:00:00Z').getUTCDay()]]}, ${_recessoCurto(volta)}` };
+  }
 
-  for (let offset = 0; offset <= 7; offset++) {
+  let limite = 7, pulouRecesso = false;
+  for (let offset = 0; offset <= limite; offset++) {
     const idxDia = (_br.dia + offset) % 7;
+    const ymdDia = _recessoYmdMais(_br.ymd, offset);
+    // Dia de recesso não abre: pula para depois da volta e procura a partir dali
+    if (_recessoNoDia(ymdDia)) {
+      pulouRecesso = true;
+      offset = Math.round((Date.parse(_recessoCfg.fim) - Date.parse(_br.ymd)) / 864e5);
+      limite = offset + 7;
+      continue;
+    }
     const cfgDia = h[dias[idxDia]];
     if (!_horarioAtivo(cfgDia)) continue;
     const janelas = _cpJanelasDia(cfgDia).slice().sort((a, b) => (_horaParaMinutos(a.abertura) ?? 0) - (_horaParaMinutos(b.abertura) ?? 0));
@@ -650,10 +686,11 @@ function _calcularProximaAbertura() {
       data.setMilliseconds(0);
       const horaTxt = String(Math.floor(aberturaMin / 60)).padStart(2, '0') + ':' + String(aberturaMin % 60).padStart(2, '0');
       let label;
-      if (offset === 0) label = `hoje às ${horaTxt}`;
+      if (pulouRecesso) label = `${nomesDia[dias[idxDia]]}, ${_recessoCurto(ymdDia)}, às ${horaTxt}`;
+      else if (offset === 0) label = `hoje às ${horaTxt}`;
       else if (offset === 1) label = `amanhã às ${horaTxt}`;
       else label = `${nomesDia[dias[idxDia]]} às ${horaTxt}`;
-      return { data, label };
+      return { data, label, ymd: ymdDia };
     }
   }
   return null;
@@ -724,6 +761,7 @@ function _agAplicarConfig(raw) {
 }
 
 function _agEscolhaAtiva() {
+  if (_recessoAgora() && !_recessoCfg.agendar) return false;
   return typeof _agendamentoCfg !== 'undefined' && !!_agendamentoCfg.escolher_horario && deliveryType !== 'mesa';
 }
 
@@ -750,14 +788,21 @@ function _agGerarDias() {
   const dias = ['dom','seg','ter','qua','qui','sex','sab'];
   const nomes = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
   const out = [];
-  for (let off = 0; off <= cfg.dias; off++) {
+  // Durante o recesso (com agendamento liberado) o limite de dias conta da volta
+  const hojeYmd = agora.y + '-' + _agPad2(agora.m) + '-' + _agPad2(agora.d);
+  const ateDia = _recessoNoDia(hojeYmd) && _recessoCfg.agendar
+    ? Math.round((Date.parse(_recessoCfg.fim) - Date.parse(hojeYmd)) / 864e5) + Math.max(1, cfg.dias) : cfg.dias;
+  for (let off = 0; off <= ateDia; off++) {
     const dt = new Date(Date.UTC(agora.y, agora.m - 1, agora.d + off));
     const dow = dt.getUTCDay();
+    const ymdOff = dt.toISOString().slice(0, 10);
+    if (_recessoBarraDepois(ymdOff)) break;
+    const recDia = _recessoNoDia(ymdOff), recOntem = _recessoNoDia(_recessoYmdMais(ymdOff, -1));
     const faixas = []; // [inicio, fim) em minutos deste dia
-    if (!h) faixas.push([0, 1440]);
+    if (!h) { if (!recDia) faixas.push([0, 1440]); }
     else {
       const cfgDia = h[dias[dow]];
-      if (_horarioAtivo(cfgDia)) {
+      if (!recDia && _horarioAtivo(cfgDia)) {
         _cpJanelasDia(cfgDia).forEach(j => {
           const a = _horaParaMinutos(j.abertura) ?? 0, f = _horaParaMinutos(j.fechamento) ?? 1439;
           if (a === f) faixas.push([0, 1440]);
@@ -767,7 +812,7 @@ function _agGerarDias() {
       }
       // Janela do dia anterior que passou da meia-noite
       const cfgOntem = h[dias[(dow + 6) % 7]];
-      if (_horarioAtivo(cfgOntem)) {
+      if (!recOntem && _horarioAtivo(cfgOntem)) {
         _cpJanelasDia(cfgOntem).forEach(j => {
           const a = _horaParaMinutos(j.abertura) ?? 0, f = _horaParaMinutos(j.fechamento) ?? 1439;
           if (f < a && f > 0) faixas.push([0, f]);
@@ -932,7 +977,10 @@ function openStoreInfoModal() {
     </div>`;
   }).join('');
 
-  document.getElementById('sinfo-horarios').innerHTML = rows || '<div style="font-size:13px;color:var(--muted);padding:8px 0">Horários não cadastrados</div>';
+  // Recesso programado (o de agora ou o que ainda vai começar)
+  const aviRec = _recessoCfg && _recessoCfg.fim >= _agoraLojaBR().ymd
+    ? `<div style="margin:4px 0 8px;padding:11px 13px;border-radius:10px;background:var(--s2);border:1px solid var(--border);font-size:13.5px;line-height:1.45;color:var(--text)"><b>${_recessoCfg.inicio === _recessoCfg.fim ? 'Fechado em ' + _recessoCurto(_recessoCfg.inicio) : 'De recesso de ' + _recessoCurto(_recessoCfg.inicio) + ' a ' + _recessoCurto(_recessoCfg.fim)}</b></div>` : '';
+  document.getElementById('sinfo-horarios').innerHTML = aviRec + rows || '<div style="font-size:13px;color:var(--muted);padding:8px 0">Horários não cadastrados</div>';
   ov.style.display = 'flex';
 }
 
@@ -972,6 +1020,10 @@ function initScrollSpy() {
 
 // Agendamento disponível pra loja fechada (gestor permite ou cliente escolhe horário)
 function _agendamentoDisponivel() {
+  if (_recessoCfg && !_lojaAberta && !_recessoCfg.agendar) { // de recesso só agenda se a loja liberou
+    const prox = _calcularProximaAbertura();
+    if (_recessoAgora() || (prox && prox.ymd && _recessoBarraDepois(prox.ymd))) return false;
+  }
   const permitir = (typeof _permitirAgendamento !== 'undefined') ? _permitirAgendamento : false;
   const escolha = (typeof _agEscolhaAtiva === 'function') && _agEscolhaAtiva();
   return !!(permitir || escolha);
@@ -1021,10 +1073,47 @@ function _calcularFechamentoAtual() {
   return '';
 }
 
-function applyStatus(store_open, horarios) {
+// ── Aviso de recesso ao entrar no cardápio ───────────────────────────
+// Diz que a loja está de recesso e quando volta. O cliente fecha e continua
+// vendo o cardápio normalmente. Aparece uma vez por visita.
+function _recessoMostrarAviso() {
+  if (_recessoAvisado || window._tabletModo || !_recessoAgora()) return;
+  _recessoAvisado = true;
+  const prox = _calcularProximaAbertura();
+  const umDia = _recessoCfg.inicio === _recessoCfg.fim;
+  const podeAgendar = _agendamentoDisponivel();
+  const ov = document.createElement('div');
+  ov.id = 'recesso-aviso';
+  ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-labelledby', 'recesso-tit');
+  ov.style.cssText = 'position:fixed;inset:0;z-index:9250;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:18px';
+  ov.innerHTML = `
+    <div style="position:relative;width:min(400px,100%);max-height:92vh;overflow:auto;background:var(--s1,#fff);border-radius:20px;box-shadow:0 24px 70px rgba(0,0,0,.4)">
+      <img src="/recesso-cena.svg?v=1" alt="" style="display:block;width:100%;aspect-ratio:600/260;height:auto;border-radius:20px 20px 0 0">
+      <button type="button" id="recesso-x" aria-label="Fechar aviso" style="position:absolute;right:10px;top:10px;width:36px;height:36px;border-radius:50%;border:none;background:rgba(9,20,48,.6);color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center"><svg viewBox="0 0 16 16" fill="none" width="14" height="14"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+      <div style="padding:20px 22px 22px;text-align:center">
+        <div id="recesso-tit" style="font-family:'Fraunces',serif;font-size:22px;font-weight:900;line-height:1.2;color:var(--text)">${umDia ? 'Hoje não vamos abrir' : 'Estamos de recesso'}</div>
+        <div id="recesso-volta" style="font-size:15px;line-height:1.5;color:var(--text);margin-top:8px"></div>
+        <div id="recesso-msg" style="font-size:14px;line-height:1.5;color:var(--muted);margin-top:8px;white-space:pre-wrap"></div>
+        <button type="button" id="recesso-ok" class="agnd-btn-primary" style="width:100%;margin-top:18px">${podeAgendar ? 'Ver cardápio e agendar pedido' : 'Ver cardápio'}</button>
+      </div>
+    </div>`;
+  ov.querySelector('#recesso-volta').textContent = prox ? `Voltamos ${prox.label}.` : `Fechado até ${_recessoCurto(_recessoCfg.fim)}.`;
+  const m = ov.querySelector('#recesso-msg');
+  if (_recessoCfg.msg) m.textContent = _recessoCfg.msg; else m.remove();
+  const fecha = () => ov.remove();
+  ov.addEventListener('click', e => { if (e.target === ov) fecha(); });
+  ov.querySelector('#recesso-x').onclick = fecha;
+  ov.querySelector('#recesso-ok').onclick = fecha;
+  document.body.appendChild(ov);
+}
+
+function applyStatus(store_open, horarios, recesso) {
+  if (recesso !== undefined) _recessoAplicar(recesso);
   if (horarios !== undefined) _cachedHorarios = _parseHorariosConfig(horarios);
   if (store_open !== undefined) _cachedStoreOpen = store_open;
   _lojaAberta = isLojaAberta(_cachedHorarios, _cachedStoreOpen);
+  const _deRecesso = _recessoAgora();
+  if (!_deRecesso) document.getElementById('recesso-aviso')?.remove(); // loja reabriu com a página aberta
   const dot  = document.getElementById('status-dot');
   const txt  = document.getElementById('status-txt');
   const badge= document.getElementById('status-badge');
@@ -1041,7 +1130,7 @@ function applyStatus(store_open, horarios) {
   const _agSeguro = (typeof _pedidoAgendadoPara !== 'undefined') ? _pedidoAgendadoPara : null;
   const _podeAgendar = !_lojaAberta && _agendamentoDisponivel();
   if (txt) {
-    txt.textContent = _lojaAberta ? 'Aberto agora' : 'Fechado';
+    txt.textContent = _lojaAberta ? 'Aberto agora' : _deRecesso ? 'De recesso' : 'Fechado';
     txt.className = 'hero-meta-status ' + (_lojaAberta ? 'open' : 'closed');
   }
   const sub = document.getElementById('hero-status-sub');
@@ -1054,7 +1143,7 @@ function applyStatus(store_open, horarios) {
       t = '· pedido agendado';
     } else {
       const prox = _calcularProximaAbertura();
-      if (prox) t = '· abre ' + prox.label;
+      if (prox) t = (_deRecesso ? '· volta ' : '· abre ') + prox.label;
     }
     sub.textContent = t;
   }
@@ -1079,7 +1168,7 @@ function applyStatus(store_open, horarios) {
     const precisaAgendar = !_lojaAberta && !podeAgendado && _agendamentoDisponivel();
     btn.disabled = (!_lojaAberta && !podeAgendado && !precisaAgendar) || cart.length === 0;
     if (precisaAgendar && cart.length) btn.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M8 4v4l2.5 2.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.6"/></svg> Loja fechada · Agendar pedido';
-    else if (!_lojaAberta && !podeAgendado) btn.innerHTML = 'Loja fechada';
+    else if (!_lojaAberta && !podeAgendado) btn.innerHTML = _deRecesso ? 'Loja de recesso' : 'Loja fechada';
     else if (cart.length === 0) btn.innerHTML = podeAgendado ? 'Adicione itens para agendar' : 'Adicione itens ao carrinho';
     else if (podeAgendado || agendadoEscolhido) btn.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M8 4v4l2.5 2.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.6"/></svg> Confirmar Pedido Agendado';
     else btn.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M3 8l3.5 3.5L13 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg> Confirmar Pedido';
@@ -1140,7 +1229,7 @@ async function init() {
       sb.from('menu_items').select('*').not('status','eq','pausado').order('sort_order', { nullsFirst: false }).order('id'),
       sb.from('categories').select('*').eq('ativo', true).order('sort_order'),
       sb.from('cupons').select('*').eq('ativo', true),
-      sb.from('store_config').select('store_open,horarios_config,delivery_fee_config,store_whatsapp,order_num_offset,pedido_minimo,pedido_minimo_retirada,store_address,store_lat,store_lng,tipos_entrega,pickup_addresses,store_tempo_entrega,store_tempo_retirada,mostrar_indicacao_preparo,permitir_agendamento,promo_automatica,agendamento_config').single(),
+      sb.from('store_config').select('store_open,horarios_config,recesso_config,delivery_fee_config,store_whatsapp,order_num_offset,pedido_minimo,pedido_minimo_retirada,store_address,store_lat,store_lng,tipos_entrega,pickup_addresses,store_tempo_entrega,store_tempo_retirada,mostrar_indicacao_preparo,permitir_agendamento,promo_automatica,agendamento_config').single(),
       fetch('/api/pix/config', { headers: { 'x-tenant-id': _tenantId } }).then(r => r.ok ? r.json() : {}).catch(() => ({}))
     ]);
 
@@ -1192,7 +1281,8 @@ async function init() {
       _agAplicarConfig(c.agendamento_config);
       // Só agora, com _permitirAgendamento já certo, aplica o status —
       // é ele quem decide se mostra o modal de loja fechada + agendamento.
-      applyStatus(c.store_open, c.horarios_config);
+      applyStatus(c.store_open, c.horarios_config, c.recesso_config || null);
+      setTimeout(_recessoMostrarAviso, 500);
       _tiposEntrega = Array.isArray(c.tipos_entrega) ? c.tipos_entrega : ['delivery','retirada','mesa'];
       // Múltiplos endereços de retirada
       try {
@@ -1443,7 +1533,7 @@ function subscribeRealtime() {
       // Status aberto/fechado
       if (cfg.permitir_agendamento !== undefined) _permitirAgendamento = cfg.permitir_agendamento !== 0 && cfg.permitir_agendamento !== false;
       if (cfg.agendamento_config !== undefined) { _agAplicarConfig(cfg.agendamento_config); agRender(); }
-      applyStatus(cfg.store_open, cfg.horarios_config || _cachedHorarios);
+      applyStatus(cfg.store_open, cfg.horarios_config || _cachedHorarios, cfg.recesso_config);
       // Offset de numeração — atualiza imediatamente quando gestor zera a contagem
       if (cfg.order_num_offset !== undefined) {
         _orderNumOffset = parseInt(cfg.order_num_offset) || 0;

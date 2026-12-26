@@ -8391,12 +8391,16 @@ module.exports = async function handleRoutes(req, res, ctx) {
     return c
   }
 
+  // Loja de recesso: a roleta e a raspadinha somem do cardápio (o cliente
+  // ganharia um prêmio que não dá para usar) e voltam sozinhas na reabertura
+  const _deRecesso = (tid) => { try { return !!ctx.isLojaAbertaServer(tid).recesso } catch (_) { return false } }
+
   if (req.method === 'GET' && upath === '/api/roleta/config') {
     const tid = req.headers['x-tenant-id']
     if (!tid) { send(res, 400, { error: 'x-tenant-id obrigatório' }); return true }
     const c = _roletaCfg(tid)
     const somaChance = c ? c.fatias.reduce((a, f) => a + f.chance, 0) : 0
-    if (!c || !c.ativo || c.fatias.length < 2 || somaChance <= 0) { send(res, 200, { ativo: false }); return true }
+    if (!c || !c.ativo || c.fatias.length < 2 || somaChance <= 0 || _deRecesso(tid)) { send(res, 200, { ativo: false }); return true }
     // As chances de cada fatia NÃO vão para o cardápio (ninguém vê as probabilidades)
     send(res, 200, {
       ativo: true, titulo: c.titulo, subtitulo: c.subtitulo, pedir_whatsapp: c.pedir_whatsapp,
@@ -8663,7 +8667,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
     const tid = req.headers['x-tenant-id']
     if (!tid) { send(res, 400, { error: 'x-tenant-id obrigatório' }); return true }
     const c = _raspCfg(tid)
-    if (!c || !c.ativo) { send(res, 200, { ativo: false }); return true }
+    if (!c || !c.ativo || _deRecesso(tid)) { send(res, 200, { ativo: false }); return true }
     const vivos = _raspVivos(tid, c, _raspEstado(tid))
     if (!vivos.length) { send(res, 200, { ativo: false, acabou: true }); return true }
     // Quantos ganham e a cada quantos NÃO vão para o cardápio
