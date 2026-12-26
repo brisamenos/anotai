@@ -354,7 +354,7 @@ function roboTab(tab) {
   });
   if (tab==='msgs') evoCarregarHistorico();
   if (tab==='wp')   waProviderInit();
-  if (tab==='ia')   iaCarregarConfig();
+  if (tab==='ia')   { iaCarregarConfig(); iaAtendimentosCarregar(); }
 }
 
 // Carrega instância salva do store_config ao abrir o Robô
@@ -863,6 +863,30 @@ async function iaPedidoWhatsappLiberado() {
   el.dataset.bloqueado = liberado ? '' : '1';
   card.style.display = liberado ? '' : 'none';
 }
+
+// Quem recebeu o cardápio pelo robô e por que não recebeu
+async function iaAtendimentosCarregar() {
+  const el = document.getElementById('ia-atend-lista'); if (!el) return;
+  const esc = s => String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  try {
+    const r = await fetch('/api/robo/atendimentos', { headers: _upHeaders() });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'Não consegui carregar agora.');
+    if (!d.lista.length) { el.innerHTML = '<div style="color:var(--muted);padding:6px 0">Nenhum cliente chamou ainda. Os próximos aparecem aqui.</div>'; return; }
+    const cor = { enviado: 'var(--success,#16a34a)', pulado: 'var(--muted)', falhou: 'var(--danger,#dc2626)' };
+    const rot = { enviado: 'Enviado', pulado: 'Não enviado', falhou: 'Falhou' };
+    const fone = p => { if (/@lid$/.test(p)) return 'Número oculto'; const n = String(p).replace(/^55/, ''); return n.length >= 10 ? `(${n.slice(0, 2)}) ${n.slice(2, -4)}-${n.slice(-4)}` : n; };
+    const hoje = new Date().toLocaleDateString('pt-BR');
+    const quando = t => { const x = new Date(t), dia = x.toLocaleDateString('pt-BR'); return (dia === hoje ? '' : dia.slice(0, 5) + ' ') + x.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); };
+    el.innerHTML = `<div style="font-weight:700;margin-bottom:6px">Últimas 24 horas: ${d.enviados} enviados, ${d.pulados} não enviados, ${d.falhas} com falha</div>
+      <div style="max-height:340px;overflow:auto">${d.lista.map(l => `<div style="display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-top:1px solid var(--border)">
+        <span style="width:8px;height:8px;border-radius:50%;margin-top:5px;flex-shrink:0;background:${cor[l.resultado] || 'var(--muted)'}"></span>
+        <div style="flex:1;min-width:0"><div style="font-weight:600">${esc(l.nome || fone(l.phone))}${l.nome ? ` <span style="color:var(--muted);font-weight:500">${esc(fone(l.phone))}</span>` : ''}</div>
+        <div style="color:var(--muted)"><b style="color:${cor[l.resultado] || 'inherit'}">${rot[l.resultado] || ''}</b>: ${esc(l.motivo)}</div></div>
+        <span style="color:var(--muted);white-space:nowrap">${quando(l.ts)}</span></div>`).join('')}</div>`;
+  } catch (e) { el.innerHTML = `<div style="color:var(--danger,#dc2626)">${esc(e.message)}</div>`; }
+}
+window.iaAtendimentosCarregar = iaAtendimentosCarregar;
 
 function iaAtualizarStatus() {
   const on  = document.getElementById('ia-toggle-ativo')?.classList.contains('on');

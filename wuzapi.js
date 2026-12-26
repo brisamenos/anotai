@@ -135,9 +135,9 @@ async function logout(token) {
 // igual quando a pessoa cola um link no WhatsApp. Desliga com WUZAPI_LINK_PREVIEW=0.
 const LINK_PREVIEW = process.env.WUZAPI_LINK_PREVIEW !== '0';
 
-async function sendText(token, phone, text) {
+async function sendText(token, phone, text, { semPrevia = false } = {}) {
   const body = { Phone: phone, Body: text };
-  if (LINK_PREVIEW && /https?:\/\/\S+/i.test(String(text || ''))) body.LinkPreview = true;
+  if (LINK_PREVIEW && !semPrevia && /https?:\/\/\S+/i.test(String(text || ''))) body.LinkPreview = true;
   const data = await wzFetch('/chat/send/text', { method: 'POST', token, body });
   return data?.Id || null;
 }

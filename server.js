@@ -1506,6 +1506,13 @@ Igor e toda a equipe EstimaFood','popup','#b4231f','#ffffff','serif','','',1,'[]
     `ALTER TABLE tenants ADD COLUMN pix_plat_pular_min INTEGER`,
     `ALTER TABLE tenants ADD COLUMN pix_plat_pular_max INTEGER`
   ]},
+  { version:123, description:'robô do WhatsApp: quem recebeu o cardápio e por que não recebeu; contatos ocultos (LID)', up:[
+    `CREATE TABLE IF NOT EXISTS wa_robo_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id TEXT NOT NULL, phone TEXT, nome TEXT,
+      resultado TEXT NOT NULL, motivo TEXT, ts INTEGER NOT NULL)`,
+    `CREATE INDEX IF NOT EXISTS idx_wa_robo_log ON wa_robo_log(tenant_id, ts)`,
+    `CREATE TABLE IF NOT EXISTS wa_lid (tenant_id TEXT NOT NULL, lid TEXT NOT NULL, phone TEXT NOT NULL, PRIMARY KEY(tenant_id, lid))`
+  ]},
 ]
 
 function runMigrations() {
@@ -4815,12 +4822,13 @@ async function _wuzDigitando(tenantId, phone, delayMs) {
   if (delay) await new Promise(r => setTimeout(r, Math.min(delay, 2500)))
 }
 
-async function sendWA(phone, text, inst, delayMs) {
+async function sendWA(phone, text, inst, delayMs, opc = {}) {
   if (typeof inst === 'string' && inst.startsWith(WUZAPI_SENTINEL)) {
     const tenantId = inst.slice(WUZAPI_SENTINEL.length)
     await _wuzDigitando(tenantId, phone, delayMs)
+    const _fimEnvio = _tenantWa.marcarEnvio(tenantId, phone, text)
     try {
-      const r = await _tenantWa.sendText(tenantId, phone, text)
+      const r = await _tenantWa.sendText(tenantId, phone, text, { semPrevia: !!opc.semPrevia })
       const id = typeof r === 'string' ? r : (r?.Id || r?.id || null)
       if (id) _tenantWa.markBotSent(id)
       try {
@@ -4836,6 +4844,7 @@ async function sendWA(phone, text, inst, delayMs) {
       log('📤',`Enviado (WuzAPI) para ${phone}`)
       return { ok:true, data:{ id } }
     } catch(e) { log('❌','Erro WA (WuzAPI):',{error:e.message}); return { ok:false, error:e.message } }
+    finally { _fimEnvio() }
   }
   const instance = inst || EVO_INST
   const num      = phone.replace(/\D/g,'')
@@ -4843,17 +4852,27 @@ async function sendWA(phone, text, inst, delayMs) {
   const headers  = { 'Content-Type':'application/json', apikey: EVO_KEY }
   const delay    = typeof delayMs === 'number' ? Math.max(0, delayMs) : 1000
   const body     = { number, text, delay, linkPreview: false }
+  // Avisa que é o robô mandando: sem isso, o eco desta mensagem parecia ser o
+  // gestor e o robô ficava 30 min mudo para o cliente
+  const _tidEvo = _tenantDaInstancia(instance)
+  const _fimEnvio = _tidEvo ? _tenantWa.marcarEnvio(_tidEvo, number, text) : () => {}
   try {
     const r = await fetch(`${EVO_URL}/message/sendText/${instance}`, { method:'POST', headers, body:JSON.stringify(body) })
     const data = await r.json().catch(()=>({}))
     log('📬', `sendWA [${r.status}]:`, JSON.stringify(data).slice(0,200))
-    if (r.ok) { log('📤',`Enviado para ${number}`); return { ok:true, data } }
+    if (r.ok) { _tenantWa.markBotSent(data?.key?.id); log('📤',`Enviado para ${number}`); return { ok:true, data } }
     const legacyBody = { number, textMessage: { text }, options: { delay, presence:'composing', linkPreview:false } }
     const r2   = await fetch(`${EVO_URL}/message/sendText/${instance}`, { method:'POST', headers, body:JSON.stringify(legacyBody) })
     const data2 = await r2.json().catch(()=>({}))
-    if (r2.ok) { log('📤',`Enviado para ${number} (retry)`); return { ok:true, data:data2 } }
+    if (r2.ok) { _tenantWa.markBotSent(data2?.key?.id); log('📤',`Enviado para ${number} (retry)`); return { ok:true, data:data2 } }
     return { ok:false, data:data2 }
   } catch(e) { log('❌','Erro WA:',{error:e.message}); return { ok:false, error:e.message } }
+  finally { _fimEnvio() }
+}
+
+// Loja dona de uma instância da Evolution
+function _tenantDaInstancia(instance) {
+  try { return db.prepare('SELECT tenant_id FROM store_config WHERE evo_instance=? LIMIT 1').get(instance)?.tenant_id || '' } catch (e) { return '' }
 }
 
 // Envia uma imagem (ex: QR Code do PIX) via Evolution API.
@@ -4862,14 +4881,17 @@ async function sendWA(phone, text, inst, delayMs) {
 async function sendWAImage(phone, imageBase64, caption, inst) {
   if (typeof inst === 'string' && inst.startsWith(WUZAPI_SENTINEL)) {
     const tenantId = inst.slice(WUZAPI_SENTINEL.length)
+    let _fimEnvio = () => {}
     try {
       await _wuzDigitando(tenantId, phone)
+      _fimEnvio = _tenantWa.marcarEnvio(tenantId, phone, caption || '')
       const r = await _tenantWa.sendImage(tenantId, phone, imageBase64, caption)
       const id = typeof r === 'string' ? r : (r?.Id || r?.id || null)
       if (id) _tenantWa.markBotSent(id)
       log('📤',`Imagem enviada (WuzAPI) para ${phone}`)
       return { ok:true, data:{ id } }
     } catch(e) { log('❌','Erro WA imagem (WuzAPI):',{error:e.message}); return { ok:false, error:e.message } }
+    finally { _fimEnvio() }
   }
   const instance = inst || EVO_INST
   const num      = phone.replace(/\D/g,'')
@@ -4878,13 +4900,16 @@ async function sendWAImage(phone, imageBase64, caption, inst) {
   const media    = String(imageBase64 || '').replace(/^data:image\/\w+;base64,/, '')
   if (!media) return { ok:false, error:'imagem vazia' }
   const body = { number, mediatype:'image', mimetype:'image/png', media, caption: caption || '', fileName: 'pix-qrcode.png' }
+  const _tidEvo = _tenantDaInstancia(instance)
+  const _fimEnvio = _tidEvo ? _tenantWa.marcarEnvio(_tidEvo, number, caption || '') : () => {}
   try {
     const r = await fetch(`${EVO_URL}/message/sendMedia/${instance}`, { method:'POST', headers, body:JSON.stringify(body) })
     const data = await r.json().catch(()=>({}))
     log('📬', `sendWAImage [${r.status}]:`, JSON.stringify(data).slice(0,200))
-    if (r.ok) { log('📤',`Imagem enviada para ${number}`); return { ok:true, data } }
+    if (r.ok) { _tenantWa.markBotSent(data?.key?.id); log('📤',`Imagem enviada para ${number}`); return { ok:true, data } }
     return { ok:false, data }
   } catch(e) { log('❌','Erro WA imagem:',{error:e.message}); return { ok:false, error:e.message } }
+  finally { _fimEnvio() }
 }
 
 // Envia lista/botões interativos nativos do WhatsApp — só existe pra WuzAPI hoje
@@ -4897,7 +4922,8 @@ async function sendWAList(phone, inst, opts) {
   const tenantId = inst.slice(WUZAPI_SENTINEL.length)
   try {
     await _wuzDigitando(tenantId, phone)
-    const r = await _tenantWa.sendList(tenantId, phone, opts)
+    const _fimEnvio = _tenantWa.marcarEnvio(tenantId, phone, null)
+    const r = await _tenantWa.sendList(tenantId, phone, opts).finally(_fimEnvio)
     const id = typeof r === 'string' ? r : (r?.Id || r?.id || null)
     if (id) _tenantWa.markBotSent(id)
     return true
@@ -4908,7 +4934,8 @@ async function sendWAButtons(phone, inst, opts) {
   const tenantId = inst.slice(WUZAPI_SENTINEL.length)
   try {
     await _wuzDigitando(tenantId, phone)
-    const r = await _tenantWa.sendButtons(tenantId, phone, opts)
+    const _fimEnvio = _tenantWa.marcarEnvio(tenantId, phone, null)
+    const r = await _tenantWa.sendButtons(tenantId, phone, opts).finally(_fimEnvio)
     const id = typeof r === 'string' ? r : (r?.Id || r?.id || null)
     if (id) _tenantWa.markBotSent(id)
     return true
@@ -4923,7 +4950,8 @@ async function sendWACarousel(phone, inst, opts) {
   const tenantId = inst.slice(WUZAPI_SENTINEL.length)
   try {
     await _wuzDigitando(tenantId, phone)
-    const r = await _tenantWa.sendCarousel(tenantId, phone, opts)
+    const _fimEnvio = _tenantWa.marcarEnvio(tenantId, phone, null)
+    const r = await _tenantWa.sendCarousel(tenantId, phone, opts).finally(_fimEnvio)
     const id = typeof r === 'string' ? r : (r?.Id || r?.id || null)
     if (id) _tenantWa.markBotSent(id)
     return true
@@ -4971,6 +4999,7 @@ async function sendWALinkCardapio(phone, inst, tenantId, texto, link, delayMs, e
     } catch (e) {}
     await _wuzDigitando(tenantId, phone, delayMs)
     try {
+      setTimeout(_tenantWa.marcarEnvio(tenantId, phone, null), 60000)
       const r = await _tenantWa.sendButtons(tenantId, phone, {
         text: corpo || 'Confira nosso cardápio',
         image: imagem,
@@ -6183,6 +6212,14 @@ async function handleOrderStatus(req, res) {
 // ════════════════════════════════════════════════════════
 const _msgBuffer   = new Map()
 const _iaLoopGuard = new Map()
+const _iaRespostas = new Map() // "loja:telefone" -> quando o robô respondeu
+function _iaRespondeu(tenantId, phone) {
+  const k = `${tenantId}:${phone}`, agora = Date.now()
+  _iaRespostas.set(k, [...(_iaRespostas.get(k) || []).filter(t => agora - t < 20 * 60 * 1000), agora])
+  if (_iaRespostas.size > 5000) for (const [kk, l] of _iaRespostas) if (!l.some(t => agora - t < 20 * 60 * 1000)) _iaRespostas.delete(kk)
+}
+// Cliente pedindo o cardápio (aceita os erros de digitação mais comuns)
+const _RE_PEDE_CARDAPIO = /(card[aá]?p[ií]?[oa]s?\b|cadap[ií]o|cardaip|\bmenu\b|\bfome\b|\bpedir\b|\bfazer\s+(um\s+|o\s+|meu\s+|outro\s+|novo\s+)*pedido|\btem\s+o\s+que\b|\bt[ãa]o\s+servindo\b|\bpode\s+fazer\b|\b(manda|mande|mandar|envia|envie|enviar|passa|passe|qual)\b.{0,15}\blink\b|\b(lista|tabela)\s+de\s+pre[çc]os?\b)/i
 
 function _iaNormBotText(text) {
   return String(text || '')
@@ -6238,8 +6275,13 @@ function _iaAutoLoopDecision(tenantId, phone, text) {
   const burstRecent = !!(prev && now - prev.lastAt < 90 * 1000)
   const count = sameRecent ? (prev.count || 1) + 1 : 1
   const burst = burstRecent ? (prev.burst || 1) + 1 : 1
-  const repeatedAutoLoop = sameRecent && count >= 3 && norm.length >= 10
-  const burstLoop = burst >= 5
+  // Conversa em círculo é robô contra robô: só existe se ELE responde a cada
+  // resposta NOSSA. Cliente que escreve picado ("oi" / "boa noite" / "queria ver"
+  // / "o cardápio") manda 5 mensagens sem nenhuma resposta no meio: antes isso
+  // era tomado por robô e ele ficava 1 hora sem receber nada.
+  const respostas = (_iaRespostas.get(`${tenantId}:${phone}`) || []).filter(t => now - t < 20 * 60 * 1000).length
+  const repeatedAutoLoop = sameRecent && count >= 3 && norm.length >= 10 && respostas >= 2
+  const burstLoop = burst >= 5 && respostas >= 3
   const shouldPause = botLike || repeatedAutoLoop || burstLoop
 
   _iaLoopGuard.set(key, {
@@ -6540,10 +6582,85 @@ function _waTextFrom(message) {
     message.conversation ||
     message.extendedTextMessage?.text ||
     message.imageMessage?.caption ||
+    message.videoMessage?.caption ||
     message.listResponseMessage?.title ||
     message.buttonsResponseMessage?.selectedDisplayText ||
+    message.templateButtonReplyMessage?.selectedDisplayText ||
     ''
   ).trim()
+}
+// Conversa com mensagens temporárias, "ver uma vez" etc.: o conteúdo vem
+// dentro de outra mensagem. Tira de dentro.
+function _waDesembrulhar(message) {
+  let m = message
+  for (let i = 0; i < 5 && m; i++) {
+    const dentro = m.ephemeralMessage?.message || m.viewOnceMessage?.message || m.viewOnceMessageV2?.message ||
+      m.viewOnceMessageV2Extension?.message || m.documentWithCaptionMessage?.message || m.deviceSentMessage?.message
+    if (!dentro) break
+    m = dentro
+  }
+  return m
+}
+
+// ── Quem recebeu o cardápio e por que não recebeu (Robô > Agente IA) ──
+function _roboRegistrar(tenantId, phone, nome, resultado, motivo) {
+  try {
+    const agora = Date.now()
+    // o mesmo motivo para o mesmo cliente só entra de novo depois de 10 min
+    const ult = db.prepare('SELECT resultado, motivo, ts FROM wa_robo_log WHERE tenant_id=? AND phone=? ORDER BY id DESC LIMIT 1').get(tenantId, phone)
+    if (ult && ult.resultado === resultado && ult.motivo === motivo && agora - ult.ts < 10 * 60 * 1000) return
+    db.prepare('INSERT INTO wa_robo_log (tenant_id,phone,nome,resultado,motivo,ts) VALUES (?,?,?,?,?,?)').run(tenantId, phone, String(nome || '').slice(0, 60), resultado, motivo, agora)
+    if (Math.random() < 0.02) db.prepare('DELETE FROM wa_robo_log WHERE ts < ?').run(agora - 7 * 24 * 3600 * 1000)
+  } catch (e) {}
+}
+
+// Manda o link e confere se foi. Se a conexão falhar, tenta mais duas vezes
+// (sem o card do link, que é o que mais demora no envio).
+async function _enviarLinkComInsistencia(enviar, reenviar, quem) {
+  let r = await enviar()
+  for (const espera of [4000, 20000]) {
+    if (r?.ok) return true
+    log('🔁', `[IA] link do cardápio não foi para ${quem}, tentando de novo em ${espera / 1000}s`)
+    await sleep(espera)
+    r = await reenviar()
+  }
+  return !!r?.ok
+}
+
+// Só cumprimento? ("oi", "oi, boa noite", "olá tudo bem?")
+const _CUMPR = new Set('oi oie oii oiii oiiii ola olaa hey hi hello bom boa dia tarde noite e ai eai opa salve fala alo tudo td bem blz beleza com voce voces vc vcs pessoal gente amigo amiga querida querido moca moco por'.split(' '))
+function _soCumprimento(txt) {
+  const p = String(txt || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(Boolean)
+  return p.length > 0 && p.length <= 10 && p.every(x => _CUMPR.has(x)) && /\b(oi+e?|ola+|hey|hi|hello|opa|salve|alo|eai|e ai|bom dia|boa tarde|boa noite)\b/.test(p.join(' '))
+}
+
+// Contato que o WhatsApp mandou SEM o número (só um código @lid). Antes era
+// ignorado em silêncio. Manda a saudação com o link, uma vez por dia (ou
+// quando ele pede o cardápio), respondendo no próprio código.
+const _lidEspera = new Set()
+async function _roboContatoOculto(tenantId, jid, msg, nome) {
+  if (!_vozEhWuzapi(tenantId)) return
+  const cfg = db.prepare('SELECT ia_config,store_name FROM store_config WHERE tenant_id=?').get(tenantId)
+  if (!(jsonParse(cfg?.ia_config) || {}).ativo || _vozPausadoParaHumano(tenantId, jid)) return
+  const hoje = new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10), k = `${tenantId}:${jid}`
+  if (_lidEspera.has(k) || (_lastDayMsg.get(k) === hoje && !_soCumprimento(msg) && !_RE_PEDE_CARDAPIO.test(msg))) return
+  const lg = _iaAutoLoopDecision(tenantId, jid, msg)
+  if (lg.ignore) return
+  _lidEspera.add(k)
+  try {
+    await sleep(3000 + Math.floor(Math.random() * 2000))
+    if (_vozPausadoParaHumano(tenantId, jid)) return
+    const ab = isLojaAbertaServer(tenantId)
+    const texto = `Olá! 😊 Seja bem-vindo(a) ao *${cfg.store_name || 'Restaurante'}*!${ab.aberto ? '' : `\n⚠️ ${ab.motivo || 'No momento estamos fechados.'}`}\nNosso cardápio completo está aqui: ${linkCardapioTenant(tenantId)}`
+    const manda = opc => async () => {
+      const fim = _tenantWa.marcarEnvio(tenantId, jid, texto)
+      try { const id = await _tenantWa.sendText(tenantId, jid, texto, opc); _tenantWa.markBotSent(id); return { ok: true } }
+      catch (e) { log('⚠️', `[IA] contato oculto ${jid}: ${e.message}`); return { ok: false } } finally { fim() }
+    }
+    const ok = await _enviarLinkComInsistencia(manda({}), manda({ semPrevia: true }), jid)
+    if (ok) { _lastDayMsg.set(k, hoje); _iaRespondeu(tenantId, jid) }
+    _roboRegistrar(tenantId, jid, nome, ok ? 'enviado' : 'falhou', ok ? 'Contato com número oculto' : 'O WhatsApp não aceitou o envio')
+  } finally { _lidEspera.delete(k) }
 }
 
 // Mesma configuração de tamanho/meio-a-meio já usada no cardápio web e no chat
@@ -7145,6 +7262,7 @@ async function _destaqueResponderToque(tenantId, phone, inst, itemId) {
   if (typeof inst === 'string' && inst.startsWith(WUZAPI_SENTINEL)) {
     try {
       await _wuzDigitando(tenantId, phone, 900)
+      setTimeout(_tenantWa.marcarEnvio(tenantId, phone, null), 60000)
       const r = await _tenantWa.sendButtons(tenantId, phone, {
         text: texto,
         buttons: [{ type: 'url', id: 'abrir_produto', text: item ? 'Pedir agora' : 'Cardápio completo', url: link }]
@@ -9453,6 +9571,12 @@ function _ehNumeroAvisoAgendamento(jidOuFone) {
   } catch { return false }
 }
 
+const _MSG_SEM_TEXTO = '[mensagem sem texto]'
+function _roboPedidoRecente(tenantId, phone) {
+  if (!phone) return false
+  try { return !!db.prepare(`SELECT 1 FROM orders WHERE tenant_id=? AND ${phoneLookupSql('phone')} AND created_at >= datetime('now','-3 hours') LIMIT 1`).get(tenantId, ...phoneLookupArgs(phone)) } catch (e) { return false }
+}
+
 async function handleIAWebhook(req, res) {
   const body = req._parsedBody !== undefined ? req._parsedBody : await readBody(req)
   const upath = new URL(req.url,`http://x`).pathname
@@ -9465,7 +9589,9 @@ async function handleIAWebhook(req, res) {
     // não só texto puro — sem isso, um toque numa lista/botão do catálogo
     // interativo (aguardando_mais_itens etc.) chegava aqui como msg vazio e
     // era descartado logo no "if (!msg||!from)" abaixo.
-    const msg    = _waTextFrom(body?.data?.message)
+    if (body?.data?.message) body.data.message = _waDesembrulhar(body.data.message)
+    let msg      = _waTextFrom(body?.data?.message)
+    const nomeCli = body?.data?.pushName || ''
     const msgChoiceId = _waChoiceFrom(body?.data?.message)
     const data   = body?.data || {}
     const from   = [data?.key?.remoteJid, data?.key?.remoteJidAlt, data?.key?.participant, data?.key?.participantAlt, data?.participant, data?.sender].find(j => phoneUtils.cleanWhatsappJid(j)) || data?.key?.remoteJid || ''
@@ -9485,10 +9611,9 @@ async function handleIAWebhook(req, res) {
       if (phone) {
         const cfg2   = db.prepare("SELECT ia_config FROM store_config WHERE tenant_id=?").get(tenantId)
         const ia2    = jsonParse(cfg2?.ia_config)||{}
-        const cfgG2  = db.prepare("SELECT ia_config FROM store_config WHERE tenant_id='_global'").get()
-        const iaG2   = jsonParse(cfgG2?.ia_config)||{}
-        if (ia2.ativo) {
-          const pausaKey2 = `pausa:${tenantId}:${phone}`
+        const pausaKey2 = `pausa:${tenantId}:${phone}`
+        // O eco do próprio robô e a saudação automática do WhatsApp Business não pausam
+        if (ia2.ativo && _tenantWa.foiGestor(tenantId, phone, msgId, msg, _vozPausadoParaHumano(tenantId, phone))) {
           _pausaHumano.set(pausaKey2, Date.now())
           log('👤', `[PAUSA] Gestor enviou via WA — IA pausada para ${phone} [${tenantId}]`)
         }
@@ -9577,9 +9702,14 @@ async function handleIAWebhook(req, res) {
         })()
         return
       }
-      // Sem add-on ativo: ignora o áudio, igual já acontecia antes de existir essa função
-      send(res, 200, { ok: true }); return
+      // Sem o pedido por voz, o áudio não é entendido. Mas se for o PRIMEIRO
+      // contato do dia, o cliente recebe as boas-vindas com o link, igual a quem
+      // escreve. Quem já tem pedido recente está falando do pedido: fica com o gestor.
+      if (phoneVoz && !tRow?.voz_ativo && !_roboPedidoRecente(tenantId, phoneVoz)) msg = _MSG_SEM_TEXTO
+      else { send(res, 200, { ok: true }); return }
     }
+    // Figurinha como primeiro contato: mesma coisa
+    if (!msg && !msgChoiceId && body?.data?.message?.stickerMessage && from && tenantId && !_roboPedidoRecente(tenantId, phoneUtils.cleanWhatsappJid(from))) msg = _MSG_SEM_TEXTO
 
     // ── Comprovante de PIX manual (imagem) enviado pelo cliente ──────
     // Só reconhece/responde se houver um pedido por voz dele aguardando
@@ -9603,7 +9733,11 @@ async function handleIAWebhook(req, res) {
 
     if ((!msg && !msgChoiceId)||!from) { send(res,200,{ok:true}); return }
     const phone = phoneUtils.cleanWhatsappJid(from)
-    if (!phone) { send(res,200,{ok:true}); return }
+    if (!phone) {
+      send(res,200,{ok:true})
+      if (tenantId && !fromMe && String(from).endsWith('@lid')) _roboContatoOculto(tenantId, from, msg, nomeCli).catch(e => log('⚠️', '[IA] contato oculto:', e.message))
+      return
+    }
     if (!tenantId) { send(res,200,{ok:true}); return }
     const cfg = db.prepare("SELECT ia_config,evo_instance,store_name,store_descricao,store_whatsapp,store_tempo_entrega,store_tempo_retirada,delivery_fee_config,horarios_config,store_open,order_num_offset FROM store_config WHERE tenant_id=?").get(tenantId)
     if (!cfg) { send(res,200,{ok:true}); return }
@@ -9686,7 +9820,7 @@ async function handleIAWebhook(req, res) {
     log('🔍', `[PAUSA-DEBUG] Webhook — pausaKey verificada: "${pausaKey}"`)
     log('🔍', `[PAUSA-DEBUG] Webhook — pausaAt encontrado: ${pausaAt || 'NÃO ENCONTRADO'} | pausaMin config: ${pausaMin}min`)
     log('🔍', `[PAUSA-DEBUG] Webhook — chaves ativas no _pausaHumano: [${[..._pausaHumano.keys()].join(', ')||'nenhuma'}]`)
-    if (pausaAt&&(Date.now()-pausaAt)<pausaMin*60*1000) { log('🔇',`IA bloqueada (humano ativo) — ${phone} [${tenantId}]`); send(res,200,{ok:true}); return }
+    if (pausaAt&&(Date.now()-pausaAt)<pausaMin*60*1000) { log('🔇',`IA bloqueada (humano ativo) — ${phone} [${tenantId}]`); _roboRegistrar(tenantId, phone, nomeCli, 'pulado', `Atendente respondeu há menos de ${pausaMin} min`); send(res,200,{ok:true}); return }
     const bufKey=`buf:${tenantId}:${phone}`
     const loopGuard = _iaAutoLoopDecision(tenantId, phone, msg)
     if (loopGuard.ignore) {
@@ -9695,6 +9829,7 @@ async function handleIAWebhook(req, res) {
         _msgBuffer.delete(bufKey)
       }
       if (loopGuard.pause) _pausaHumano.set(pausaKey, Date.now())
+      _roboRegistrar(tenantId, phone, nomeCli, 'pulado', 'Parece outro robô respondendo (evita conversa em círculo)')
       log('[IA]', `[anti-loop] Silenciando ${phone} [${tenantId}] - ${loopGuard.reason}: "${String(msg).slice(0, 120)}"`)
       send(res,200,{ok:true, ignored:true, reason:loopGuard.reason}); return
     }
@@ -9709,7 +9844,7 @@ async function handleIAWebhook(req, res) {
     const timer = setTimeout(async () => {
       _msgBuffer.delete(bufKey)
       const pausaNow=_pausaHumano.get(pausaKey)
-      if (pausaNow&&(Date.now()-pausaNow)<pausaMin*60*1000) { log('🔇',`IA bloqueada no timer (humano assumiu durante buffer) — ${phone} [${tenantId}]`); return }
+      if (pausaNow&&(Date.now()-pausaNow)<pausaMin*60*1000) { log('🔇',`IA bloqueada no timer (humano assumiu durante buffer) — ${phone} [${tenantId}]`); _roboRegistrar(tenantId, phone, nomeCli, 'pulado', 'Atendente respondeu primeiro'); return }
       log('🔍', `[PAUSA-DEBUG] Timer — pausaKey: "${pausaKey}" | pausaNow: ${pausaNow || 'NÃO ENCONTRADO'} — IA vai responder`)
       const msgFull=msgs.join('\n'), inst=_waInstanceFor(tenantId, cfg), nomeLoja=cfg.store_name||'Restaurante'
 
@@ -9766,7 +9901,7 @@ async function handleIAWebhook(req, res) {
       const _isPrimeiraMsgDia = _lastDayMsg.get(_dayKey) !== _hoje
       _lastDayMsg.set(_dayKey, _hoje)
       const _saudacaoRegex = /^\s*(oi|olá|ola|hey|hi|hello|bom\s*dia|boa\s*(tarde|noite)|e\s*a[ií]|eai|opa|salve|fala|alo|alô|tudo\s*bem|td\s*bem|blz|beleza)\s*[!.,?☺😊🙂👋🤗]*\s*$/i
-      const _isSoSaudacao = _saudacaoRegex.test(msgFull.trim())
+      const _isSoSaudacao = _saudacaoRegex.test(msgFull.trim()) || _soCumprimento(msgFull)
       const _horaAtual = new Date(new Date().toLocaleString('en-US',{timeZone:'America/Sao_Paulo'})).getHours()
       const _saudacaoHora = _horaAtual >= 5 && _horaAtual < 12 ? 'Bom dia' : _horaAtual >= 12 && _horaAtual < 18 ? 'Boa tarde' : 'Boa noite'
       // ════════════════════════════════════════════════════════════════
@@ -9798,7 +9933,7 @@ async function handleIAWebhook(req, res) {
       // segue se a IA achar pelo menos 1 item de verdade, senão passa a
       // vez pro roteador normal (saudação/status/cupom/horário/silêncio).
       const _tRowTxt = _vozLiberadaRow(tenantId)
-      if (_tRowTxt?.voz_ativo && _vozDentroDoLimite(tenantId, phone)) {
+      if (_tRowTxt?.voz_ativo && msgFull !== _MSG_SEM_TEXTO && _vozDentroDoLimite(tenantId, phone)) {
         const _abertaChkTxt = isLojaAbertaServer(tenantId)
         if (_abertaChkTxt.aberto) {
           const extraidoTxt = await extrairPedidoDeTexto(tenantId, msgFull)
@@ -9878,7 +10013,7 @@ async function handleIAWebhook(req, res) {
       const _numMatch  = msgFull.match(/#\s*\*?\s*(\d{1,6})\s*\*?/) || _msgNum.match(/pedido\s*(?:n(?:umero|ro|o)?\.?\s*)?[*#:]?\s*(\d{1,6})/i) || _msgNum.match(/numero\s*(?:do\s+pedido)?\s*[*#:]?\s*(\d{1,6})/i)
       const _kwPedido  = /\b(acompanhar\s+(meu\s+|o\s+)?pedido|rastrear\s+(meu\s+|o\s+)?pedido|rastrei?o\s+(do\s+)?pedido|meu\s+pedido|fiz\s+(um\s+)?pedido|acabei\s+de\s+(fazer|pedir)|j[aá]\s+(fiz|pedi)\s+(meu\s+|um\s+)?pedido|pedido\s+(j[aá]|saiu|chegou|t[aá]|est[aá]|ainda|atrasou|atrasado|demorando|pronto|sair[aá]|sai)|me\s+avisa\s+(quando\s+)?(estiver|tiver|ficar)\s+pronto|me\s+avise\s+(quando\s+)?(estiver|tiver|ficar)\s+pronto|avis(a|e)\s+(quando\s+)?(estiver|tiver|ficar)\s+pronto|quando\s+(estiver|tiver|ficar)\s+pronto|status\s+(do\s+)?pedido|cad[eê]\s+(meu|o)\s+pedido|onde\s+(est[aá]|t[aá])\s+(meu|o)\s+pedido|quanto\s+(tempo|falta)|saiu\s+(da|para|pra)\s+entrega|j[aá]\s+saiu)\b/i
       const _kwCupom   = /\b(cupom|cupons|promo[çc][ãa]o|promo[çc][õo]es|desconto|descontos|oferta|ofertas)\b/i
-      const _kwCardapio= /\b(card[aá]pio|menu|fome|pedir|fazer\s+pedido|quero\s+pedir|tem\s+o\s+que|t[ãa]o\s+servindo|pode\s+fazer)\b/i
+      const _kwCardapio= _RE_PEDE_CARDAPIO
       const _kwHorario = /\b(hor[aá]rio|que\s+horas?|que\s+hora|abre|abrem|fecha|fecham|fechou|fecharam|fechad|abriu|abriram|t[ãa]o?\s+aberto|est[ãa]o?\s+aberto|aberto\s+(agora|hoje)|funciona|funcionam|funcionando|atendem|atendendo|trabalha|trabalham|at[eé]\s+que\s+horas?|de\s+que\s+horas?)\b/i
 
       // ── Loja aberta? + próximo horário de abertura ──
@@ -10140,6 +10275,7 @@ async function handleIAWebhook(req, res) {
       // contra banimento do número no WhatsApp.
       else {
         log('🔇', `[IA] Fora do escopo — silêncio | ${phone} [${tenantId}] | "${msgFull.slice(0, 80)}"`)
+        _roboRegistrar(tenantId, phone, nomeCli, 'pulado', 'Já recebeu hoje e escreveu outro assunto')
         return
       }
 
@@ -10186,8 +10322,18 @@ async function handleIAWebhook(req, res) {
         }
         // Se o carrossel já foi, o "digitando..." do link é curto (o cliente já esperou)
         const _delayLink = _carrosselFoi ? 1500 + Math.floor(Math.random() * 800) : _humanDelay
-        await sendWALinkCardapio(phone, inst, tenantId, resposta, linkCardapio, _delayLink,
-          _botaoPedirAqui ? [{ id: '__novo', text: 'Pedir por aqui' }] : [])
+        const _foi = await _enviarLinkComInsistencia(
+          () => sendWALinkCardapio(phone, inst, tenantId, resposta, linkCardapio, _delayLink, _botaoPedirAqui ? [{ id: '__novo', text: 'Pedir por aqui' }] : []),
+          () => sendWA(phone, resposta, inst, 0, { semPrevia: true }), phone)
+        if (!_foi) {
+          // Não chegou: a próxima mensagem dele ainda conta como a primeira do dia
+          _lastDayMsg.delete(_dayKey)
+          log('❌', `[IA] link do cardápio NÃO foi para ${phone} depois de 3 tentativas [${tenantId}]`)
+          _roboRegistrar(tenantId, phone, nomeCli, 'falhou', 'O WhatsApp não aceitou o envio (3 tentativas)')
+          return
+        }
+        _iaRespondeu(tenantId, phone)
+        _roboRegistrar(tenantId, phone, nomeCli, 'enviado', resposta.includes(linkCardapio) ? 'Cardápio enviado' : 'Respondeu sobre o pedido')
         log('🤖', `IA → ${phone} (delay ${_delayLink}ms): ${resposta.slice(0, 60).replace(/\n/g,' ')}`)
         convHist.push({ role: 'user', content: msgFull }, { role: 'assistant', content: resposta })
         if (convHist.length > 20) convHist.splice(0, convHist.length - 20)

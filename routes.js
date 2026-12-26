@@ -471,6 +471,12 @@ function _baseUrlFromReq(req) {
   return host ? `${proto}://${host}` : ''
 }
 
+// O gestor já está nesta conversa (respondeu há menos de 30 min)?
+function _pausaValendo(_pausaHumano, tid, phone) {
+  const at = _pausaHumano.get(`pausa:${tid}:${phone}`)
+  return !!at && Date.now() - at < 30 * 60 * 1000
+}
+
 // Salva no wa_messages + SSE + pausa a IA quando o gestor responde pelo proprio celular.
 // Usado pelos DOIS motores (Evolution e WuzAPI) — msgs ja normalizadas no formato Baileys
 // (m.key.remoteJid/id/fromMe, m.messageTimestamp, m.pushName, m.message.*).
@@ -484,7 +490,15 @@ function _ingestWaMessages(ctx, tid, msgs) {
     const jid    = m?.key?.remoteJid || ''
     const mid    = m?.key?.id || ''
     const ts     = +m?.messageTimestamp || 0
-    if (!jid || !mid || jid.startsWith('status@') || jid.endsWith('@lid')) continue
+    const txtMsg = m?.message?.conversation || m?.message?.extendedTextMessage?.text || m?.message?.imageMessage?.caption || ''
+    if (jid.endsWith('@lid') && mid) {
+      // Contato sem número: não entra na tela de conversas, mas a resposta do
+      // gestor também silencia o robô para ele
+      if (!fromMe) _tenantWa.clienteFalou(tid, jid)
+      else if (_tenantWa.foiGestor(tid, jid, mid, txtMsg, _pausaValendo(_pausaHumano, tid, jid))) _pausaHumano.set(`pausa:${tid}:${jid}`, Date.now())
+      continue
+    }
+    if (!jid || !mid || jid.startsWith('status@')) continue
     try {
       stmt.run(tid, jid, mid, JSON.stringify(m), fromMe ? 1 : 0, ts)
       marcarDirty()
@@ -493,12 +507,15 @@ function _ingestWaMessages(ctx, tid, msgs) {
       const phone = jid.replace('@s.whatsapp.net','').replace('@c.us','')
       // Se foi o ROBO que mandou (sendWA via WuzAPI), nao pausa a IA nela mesma —
       // so pausa quando quem mandou foi o gestor de verdade (pelo app ou pela tela de chat).
-      if (phone && !_tenantWa.wasBotSent(mid)) {
+      if (phone && _tenantWa.foiGestor(tid, phone, mid, txtMsg, _pausaValendo(_pausaHumano, tid, phone))) {
         _pausaHumano.set(`pausa:${tid}:${phone}`, Date.now())
         log('👤', `[PAUSA] Gestor enviou via WA — IA pausada para ${phone} [${tid}]`)
       }
     }
-    if (!fromMe) sseBroadcast(`wa-msgs:${tid}`, 'wa:msg', m)
+    if (!fromMe) {
+      _tenantWa.clienteFalou(tid, jid)
+      sseBroadcast(`wa-msgs:${tid}`, 'wa:msg', m)
+    }
   }
   try {
     const cutoff = Math.floor(Date.now()/1000) - 7*24*3600
@@ -8454,6 +8471,19 @@ module.exports = async function handleRoutes(req, res, ctx) {
     return true
   }
 
+  // Robô do WhatsApp: quem recebeu o cardápio e por que não recebeu (7 dias)
+  if (req.method === 'GET' && upath === '/api/robo/atendimentos') {
+    const tid = req.headers['x-tenant-id']
+    if (!tid || !validarSessaoGestor(req, tid)) { send(res, 401, { error: 'Sessão expirada. Entre de novo no painel.' }); return true }
+    try {
+      const desde = Date.now() - 24 * 3600 * 1000
+      const n = r => db.prepare('SELECT COUNT(*) AS c FROM wa_robo_log WHERE tenant_id=? AND resultado=? AND ts>=?').get(tid, r, desde).c
+      const lista = db.prepare('SELECT phone, nome, resultado, motivo, ts FROM wa_robo_log WHERE tenant_id=? ORDER BY id DESC LIMIT 60').all(tid)
+      send(res, 200, { enviados: n('enviado'), pulados: n('pulado'), falhas: n('falhou'), lista })
+    } catch (e) { send(res, 500, { error: e.message }) }
+    return true
+  }
+
   // Números da roleta para a tela do gestor
   if (req.method === 'GET' && upath === '/api/roleta/resumo') {
     const tid = req.headers['x-tenant-id']
@@ -10649,6 +10679,8 @@ module.exports = async function handleRoutes(req, res, ctx) {
           messageTimestamp: Math.floor(Date.now() / 1000),
           message: { conversation: text }
         }])
+        // Digitado na tela do gestor: é sempre uma pessoa, silencia o robô
+        _pausaHumano.set(`pausa:${tid}:${phone.startsWith('55') ? phone : `55${phone}`}`, Date.now())
         send(res, 200, { ok: true, id })
         return true
       }
@@ -10788,7 +10820,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
 
     ;(async () => {
       try {
-        const msgs = _tenantWa.normalizeWuzToBaileys(bodyWuz)
+        const msgs = _tenantWa.normalizeWuzToBaileys(bodyWuz, tidWuz)
         if (!msgs.length) {
           // Diagnostico: chegou algo que nao virou mensagem (formato desconhecido).
           // Registra no maximo 1 vez a cada 10 min por loja, para nao encher o log.

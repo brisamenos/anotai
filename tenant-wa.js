@@ -156,14 +156,18 @@ async function destino(tenantId, token, digits) {
   return digits;
 }
 
-async function sendText(tenantId, phone, text) {
+// opc.semPrevia: sem o card do link (segunda tentativa: a WuzAPI baixa o card
+// na hora do envio e, se o site demorar, o envio inteiro falha)
+async function sendText(tenantId, phone, text, opc = {}) {
   const cfg = getConfig(tenantId);
   if (!cfg.wuzapi_token) throw new Error('WhatsApp (WuzAPI) não conectado para esta loja');
+  // Contato que o WhatsApp mandou sem o número (só o código @lid): responde nele mesmo
+  if (/@lid$/.test(String(phone))) return wuzapi.sendText(cfg.wuzapi_token, String(phone), text, opc);
   const n = String(phone || '').replace(/\D/g, '');
   const digits = n.startsWith('55') ? n : `55${n}`;
   const first = await destino(tenantId, cfg.wuzapi_token, digits);
   try {
-    return await wuzapi.sendText(cfg.wuzapi_token, first, text);
+    return await wuzapi.sendText(cfg.wuzapi_token, first, text, opc);
   } catch (err) {
     if (!/no LID found|not (registered|on whatsapp)|not found|invalid/i.test(err.message)) throw err;
     const users = await wuzapi.checkUsers(cfg.wuzapi_token, phoneVariants(digits)).catch(() => []);
@@ -172,7 +176,7 @@ async function sendText(tenantId, phone, text) {
     const to = String(found.JID || found.jid || found.Query).split('@')[0];
     if (to === first) throw err;
     _resolved.set(`${tenantId}:${digits}`, { to, at: Date.now() });
-    return wuzapi.sendText(cfg.wuzapi_token, to, text);
+    return wuzapi.sendText(cfg.wuzapi_token, to, text, opc);
   }
 }
 
@@ -268,6 +272,63 @@ function wasBotSent(id) {
   return true;
 }
 
+// ── O eco às vezes chega ANTES da resposta do envio ──
+// Aí o ID ainda não está guardado e a mensagem do robô parecia ser do gestor:
+// o robô ficava 30 min mudo para aquele cliente. Por isso o envio é anotado
+// antes de começar (loja + 8 últimos dígitos + texto).
+const _emEnvio = new Map();
+const _fim8 = v => String(v || '').split('@')[0].split(':')[0].replace(/\D/g, '').slice(-8);
+const _soTexto = v => String(v || '').replace(/\s+/g, ' ').trim();
+function marcarEnvio(tenantId, phone, texto) {
+  const k = `${tenantId}:${_fim8(phone)}`;
+  const e = { texto: texto === undefined || texto === null ? null : _soTexto(texto), ate: Date.now() + 100 * 1000 };
+  const lista = (_emEnvio.get(k) || []).filter(x => x.ate > Date.now());
+  lista.push(e); _emEnvio.set(k, lista);
+  if (_emEnvio.size > 5000) for (const [kk, l] of _emEnvio) if (!l.some(x => x.ate > Date.now())) _emEnvio.delete(kk);
+  return () => { e.ate = Date.now() + 15 * 1000; }; // terminou: ainda espera o eco por 15 s
+}
+function _ehEcoDoRobo(tenantId, phone, texto) {
+  const t = _soTexto(texto);
+  return (_emEnvio.get(`${tenantId}:${_fim8(phone)}`) || []).some(e => e.ate > Date.now() && (e.texto === null || !t || e.texto === t));
+}
+
+// ── Mensagem que saiu da loja: foi o gestor digitando? ──
+// Só o gestor de verdade silencia o robô. Não conta:
+//  - o próprio robô (ID guardado ou envio em andamento);
+//  - a saudação/ausência automática do WhatsApp Business: sai até 5 s depois
+//    da mensagem do cliente, tempo em que ninguém lê e digita uma resposta.
+//    Se o gestor já estava na conversa, vale como mensagem dele.
+const _ultimaDoCliente = new Map();
+const _decididas = new Map(); // a mesma mensagem é avaliada em mais de um lugar
+function clienteFalou(tenantId, phone) {
+  _ultimaDoCliente.set(`${tenantId}:${_fim8(phone)}`, Date.now());
+  if (_ultimaDoCliente.size > 20000) _ultimaDoCliente.clear();
+}
+function foiGestor(tenantId, phone, msgId, texto, jaPausado) {
+  const k = `${tenantId}:${msgId}`;
+  if (msgId && _decididas.has(k)) return _decididas.get(k);
+  let r = true;
+  if (wasBotSent(msgId)) r = false;
+  else if (_ehEcoDoRobo(tenantId, phone, texto)) { markBotSent(msgId); r = false; }
+  else if (!jaPausado && Date.now() - (_ultimaDoCliente.get(`${tenantId}:${_fim8(phone)}`) || 0) <= 5000) {
+    r = false;
+    D?.log?.('ℹ️', `[PAUSA] mensagem automática do WhatsApp Business para ${phone}: o robô continua ativo [${tenantId}]`);
+  }
+  if (msgId) { _decididas.set(k, r); if (_decididas.size > 5000) _decididas.delete(_decididas.keys().next().value); }
+  return r;
+}
+
+// ── Contato oculto (LID) ──
+// O WhatsApp às vezes manda só um código no lugar do número. Quando o número
+// vem junto, guardamos o par para usar nas mensagens em que ele não vier.
+function _lidGuardar(tenantId, lid, phone) {
+  if (!tenantId || !lid || !phone) return;
+  try { D.db.prepare('INSERT INTO wa_lid (tenant_id,lid,phone) VALUES (?,?,?) ON CONFLICT(tenant_id,lid) DO UPDATE SET phone=excluded.phone WHERE phone<>excluded.phone').run(tenantId, lid, phone); } catch (e) {}
+}
+function _lidBuscar(tenantId, lid) {
+  try { return D.db.prepare('SELECT phone FROM wa_lid WHERE tenant_id=? AND lid=?').get(tenantId, lid)?.phone || ''; } catch (e) { return ''; }
+}
+
 // ==================== Webhook: WuzAPI -> formato Baileys ====================
 
 function webhookSecretMatches(tenantId, secret) {
@@ -281,7 +342,7 @@ function webhookSecretMatches(tenantId, secret) {
 // e devolve uma lista de mensagens no MESMO formato que o webhook da Evolution ja produz
 // (m.key.remoteJid/id/fromMe, m.messageTimestamp, m.pushName, m.message.*) — o resto do
 // sistema (salvar em wa_messages, SSE, pausa da IA) continua identico para os dois motores.
-function normalizeWuzToBaileys(body) {
+function normalizeWuzToBaileys(body, tenantId) {
   if (body?.type !== 'Message' || !body.event) return [];
   const info = body.event.Info || {};
   const message = body.event.Message || {};
@@ -301,8 +362,14 @@ function normalizeWuzToBaileys(body) {
   let remoteJid = chat || rawSender;
   if (remoteJid.endsWith('@lid')) {
     if (remoteJid === chat && recipientAlt.endsWith('@s.whatsapp.net')) remoteJid = recipientAlt;
-    else if (senderAlt.endsWith('@s.whatsapp.net')) remoteJid = senderAlt;
+    else if (senderAlt.endsWith('@s.whatsapp.net') && !info.IsFromMe) remoteJid = senderAlt;
+    else if (rawSender.endsWith('@s.whatsapp.net') && !info.IsFromMe) remoteJid = rawSender;
+    const lid = chat.split('@')[0].split(':')[0];
+    if (remoteJid.endsWith('@s.whatsapp.net')) _lidGuardar(tenantId, lid, remoteJid.split('@')[0].split(':')[0]);
+    else { const f = _lidBuscar(tenantId, lid); if (f) remoteJid = f + '@s.whatsapp.net'; }
   }
+  // Sem o número do aparelho ("5588...:12@s.whatsapp.net")
+  remoteJid = remoteJid.replace(/:\d+@/, '@');
 
   return [{
     key: {
@@ -335,5 +402,8 @@ module.exports = {
   webhookSecretMatches,
   normalizeWuzToBaileys,
   markBotSent,
-  wasBotSent
+  wasBotSent,
+  marcarEnvio,
+  clienteFalou,
+  foiGestor
 };
