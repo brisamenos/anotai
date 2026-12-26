@@ -5598,7 +5598,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
       )
       const r = localTest
         ? { ok: true, data: { local_test: true } }
-        : await sendWA(order.phone, msg, cfg?.evo_instance || EVO_INST, 900)
+        : await sendWA(order.phone, msg, _instAvisoPedido(db, sess.tenant_id, EVO_INST), 900)
       db.prepare(`INSERT INTO entrega_mensagens
         (tenant_id, entrega_id, order_id, entregador_id, tipo, message, ok, error, lat, lng)
         VALUES (?,?,?,?,?,?,?,?,?,?)`)
@@ -6219,7 +6219,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
         try {
           const cfg  = db.prepare('SELECT evo_instance, store_whatsapp, store_name, order_num_offset FROM store_config WHERE tenant_id=?').get(tid)
           if (cfg?.store_whatsapp) {
-            const inst   = cfg.evo_instance || EVO_INST
+            const inst   = _instAvisoPedido(db, tid, EVO_INST)
             const offset = parseInt(cfg.order_num_offset) || 0
             const idStr  = _numeroPedidoPad(order, offset)
             const msg    = `🔔 *Pedido cancelado pelo cliente*\n\nPedido *#${idStr}* — ${order.client}\nFoi cancelado pelo cliente via cardápio.${pagOnline ? '\n\n💰 Estorno financeiro registrado automaticamente.' : ''}`
@@ -7883,7 +7883,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
         setImmediate(async () => {
           try {
             const cfgWa  = db.prepare('SELECT evo_instance, evo_automacoes, order_num_offset, store_name FROM store_config WHERE tenant_id=?').get(tid)
-            const inst   = cfgWa?.evo_instance || EVO_INST
+            const inst   = _instAvisoPedido(db, tid, EVO_INST)
             const auto   = (() => { try { return JSON.parse(cfgWa?.evo_automacoes||'{}') } catch { return {} } })()
             const pixCop = auto['pix_copia_cola'] || {}
             if (pixCop.on === false) return
@@ -10536,7 +10536,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
     if (!phone || !text) { send(res, 400, { ok: false, error: 'phone e text obrigatórios' }); return true }
     const tid    = tenant_id || req.headers['x-tenant-id']
     const cfgEnv = tid ? db.prepare('SELECT evo_instance FROM store_config WHERE tenant_id=?').get(tid) : null
-    const r      = await sendWA(phone, text, cfgEnv?.evo_instance)
+    const r      = await sendWA(phone, text, tid ? _instAvisoPedido(db, tid, cfgEnv?.evo_instance) : undefined)
     send(res, r.ok ? 200 : 500, r)
     return true
   }
@@ -10548,7 +10548,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
     if (!msg) { send(res, 400, { ok: false, error: 'msg obrigatório' }); return true }
     const tid  = tenant_id || req.headers['x-tenant-id']
     const cfgP = tid ? db.prepare('SELECT evo_instance FROM store_config WHERE tenant_id=?').get(tid) : null
-    const instP = cfgP?.evo_instance || EVO_INST
+    const instP = tid ? _instAvisoPedido(db, tid, EVO_INST) : EVO_INST
     const baseUrl = String(process.env.PUBLIC_BASE_URL || process.env.APP_URL || process.env.BASE_URL || '').replace(/\/+$/,'') || (() => {
       const proto = String(req.headers['x-forwarded-proto'] || (req.socket?.encrypted ? 'https' : 'http')).split(',')[0].trim()
       const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'estimafood.evocrm.sbs').split(',')[0].trim()
@@ -10586,7 +10586,7 @@ module.exports = async function handleRoutes(req, res, ctx) {
     const { phone, order_id, tenant_id } = await readBody(req)
     if (!phone || !order_id || !tenant_id) { send(res, 400, { ok: false }); return true }
     const cfg         = db.prepare('SELECT evo_instance,store_name,ia_config,order_num_offset FROM store_config WHERE tenant_id=?').get(tenant_id)
-    const inst        = cfg?.evo_instance || EVO_INST
+    const inst        = _instAvisoPedido(db, tenant_id, EVO_INST)
     const ia          = cfg?.ia_config ? JSON.parse(cfg.ia_config) : {}
     if (!ia.ativo && !ia.resp_rastreio_manual) { send(res, 200, { ok: false, msg: 'IA inativa' }); return true }
     const phoneWhere  = phoneLookupSql('phone')

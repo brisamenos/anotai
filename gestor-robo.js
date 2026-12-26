@@ -443,21 +443,33 @@ async function evoCriarInstancia() {
   }
 }
 
+// Loja que ainda está na conexão antiga e caiu: mostra a mesma faixa "WhatsApp
+// desconectado" (o botão já conecta pela conexão nova). Só depois de duas
+// conferências seguidas, para não assustar com uma falha passageira.
+let _evoQuedas = 0;
+function _evoAvisarQueda(caiu) {
+  if (_waProvider === 'wuzapi') { _evoQuedas = 0; return; }
+  _evoQuedas = caiu ? _evoQuedas + 1 : 0;
+  if (!caiu) _waBarraDesconectado(false);
+  else if (_evoQuedas >= 2) { evoConnected = false; _waBarraDesconectado(true); }
+}
 async function evoCheckStatus() {
   if (!EVO.instance) return;
   _evoSetStatus('loading','Verificando...');
   // Salva o nome da instância no banco sempre que verificar (permite vincular instância existente)
   try { await sb.from('store_config').upsert({ tenant_id: _sessao?.tenant_id, evo_instance: EVO.instance }); } catch(e) {}
   const r = await EVO.req('GET', `/instance/connectionState/${EVO.instance}`);
-  if (!r.ok) { _evoSetStatus('disconnected','Desconectado'); return; }
+  if (!r.ok) { _evoSetStatus('disconnected','Desconectado'); _evoAvisarQueda(true); return; }
   const state = r.data?.instance?.state || r.data?.state || 'close';
   const naAbaRobo = document.getElementById('page-robo')?.classList.contains('on');
   if (state==='open') {
     evoConnected=true;
+    _evoAvisarQueda(false);
     _evoSetStatus('connected','Conectado');
     if (naAbaRobo) _evoShowConnected(r.data?.instance?.profileName||r.data?.me?.pushName||'WhatsApp');
   } else {
     evoConnected=false;
+    _evoAvisarQueda(true);
     _evoSetStatus('disconnected','Desconectado');
     if (naAbaRobo) _evoShowQRPrompt();
   }
